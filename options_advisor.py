@@ -187,16 +187,46 @@ def _time_checks(now: datetime, expiry_text=None):
         blockers.append(f"After {config.NO_NEW_TRADES_AFTER}: too little session left for a new intraday option buy.")
 
     if expiry_text and str(expiry_text)[:10] == now.date().isoformat():
-        warnings.append("Expiry day: premiums decay very fast; size down and keep stops tight.")
+        warnings.append("Expiry day: option premiums decay very fast today.")
 
     return blockers, warnings
+
+
+def _contract_with_levels(chain, side, spot, levels):
+    """pick_contract() plus delta-based premium stop/target."""
+
+    contract = pick_contract(chain, side, spot)
+
+    if contract and levels and contract["delta"] is not None and contract["ltp"]:
+        delta = abs(contract["delta"])
+        risk = delta * config.STOP_ATR_MULT * levels["atr_15m"]
+        reward = delta * config.TARGET_ATR_MULT * levels["atr_15m"]
+        contract["approx_premium_stop"] = round(max(contract["ltp"] - risk, 0.05), 2)
+        contract["approx_premium_target"] = round(contract["ltp"] + reward, 2)
+        contract["premium_note"] = (
+            "Delta-based estimate of where the premium would be when the underlying "
+            "hits the stop/target; ignores gamma, theta and IV changes."
+        )
+
+    return contract
+
+
+def _days_to_expiry(contract, now):
+    if not contract or not contract.get("expiry"):
+        return None
+    try:
+        expiry = pd.Timestamp(str(contract["expiry"])[:10]).date()
+    except ValueError:
+        return None
+    today = pd.Timestamp(now).date() if now is not None else datetime.now().date()
+    return (expiry - today).days
 
 
 # ============================================================
 # MAIN
 # ============================================================
 
-def recommend(symbol, overall, chain=None, now=None, apply_time_filters=False):
+def recommend(symbol, overall, chain=None, now=None, apply_time_filters=False, next_chain=None):
     """
     Returns:
         action        BUY_CALL | BUY_PUT | NO_TRADE
@@ -207,7 +237,11 @@ def recommend(symbol, overall, chain=None, now=None, apply_time_filters=False):
         blockers      why a trade is not suggested (empty when it is)
         warnings      caveats that do not block
         levels        underlying spot / stop / target (ATR based)
-        contract      suggested option contract (or None)
+        contract      suggested option contract, nearest expiry (or None)
+        next_contract same trade on the next expiry, only when the nearest
+                      expiry is within NEAR_EXPIRY_DAYS (or None)
+        expiry_alert  {"days_to_expiry", "headline", "detail"} when the
+                      nearest expiry is that close (or None)
         chain_summary PCR, OI walls, ATM IV (or None)
     """
 
@@ -371,23 +405,37 @@ def recommend(symbol, overall, chain=None, now=None, apply_time_filters=False):
 
     confidence = "HIGH" if points >= 5 else "MEDIUM" if points >= 3 else "LOW"
 
-    contract = None
-    if action != "NO_TRADE" and spot:
-        contract = pick_contract(chain, side, spot)
+    contract, next_contract, expiry_alert = None, None, None
 
-        if contract and levels and contract["delta"] is not None and contract["ltp"]:
-            delta = abs(contract["delta"])
-            risk = delta * config.STOP_ATR_MULT * levels["atr_15m"]
-            reward = delta * config.TARGET_ATR_MULT * levels["atr_15m"]
-            contract["approx_premium_stop"] = round(max(contract["ltp"] - risk, 0.05), 2)
-            contract["approx_premium_target"] = round(contract["ltp"] + reward, 2)
-            contract["premium_note"] = (
-                "Delta-based estimate of where the premium would be when the underlying "
-                "hits the stop/target; ignores gamma, theta and IV changes."
-            )
+    if action != "NO_TRADE" and spot:
+        contract = _contract_with_levels(chain, side, spot, levels)
 
         if contract is None and chain is None:
             warnings.append("No option chain, so no specific strike is suggested.")
+
+        days = _days_to_expiry(contract, now)
+
+        if contract and days is not None and days <= config.NEAR_EXPIRY_DAYS:
+            when = "today" if days <= 0 else "tomorrow" if days == 1 else f"in {days} days"
+            headline = "This is an EXPIRY-DAY trade" if days <= 0 else f"This option expires {when}"
+            expiry_alert = {
+                "days_to_expiry": days,
+                "headline": headline,
+                "detail": (
+                    "Very little time value left: the premium can fall sharply, even to zero by "
+                    "3:30 PM, if the move is slow or sideways, even when the direction is right. "
+                    "Cheap but high risk; size down and keep a tight stop."
+                ),
+            }
+
+            next_contract = _contract_with_levels(next_chain, side, spot, levels)
+            if next_contract:
+                next_contract["why"] = (
+                    "More time for the move to play out and much slower time decay; "
+                    "costs more premium up front."
+                )
+            else:
+                warnings.append("Next expiry's option chain was unavailable, so no later-expiry contract is shown.")
 
     if chain_summary and chain_summary.get("source") == "synthetic":
         warnings.append("Option chain is SYNTHETIC (dummy mode); strikes and premiums are not real.")
@@ -404,6 +452,8 @@ def recommend(symbol, overall, chain=None, now=None, apply_time_filters=False):
         "warnings": list(dict.fromkeys(warnings)),
         "levels": levels,
         "contract": contract,
+        "next_contract": next_contract,
+        "expiry_alert": expiry_alert,
         "chain_summary": chain_summary,
     }
 
@@ -427,14 +477,27 @@ def format_recommendation(result) -> str:
         f"Overall bias: {result['overall']['overall_bias']}   state: {result['overall']['market_state']}",
     ]
 
-    if rec["contract"]:
-        c = rec["contract"]
-        lines.append(
-            f"Contract: {c['trading_symbol']}  strike {c['strike']:.0f} {c['side']}  exp {c['expiry']}  "
+    def contract_lines(c, title):
+        out = [
+            f"{title}: {c['trading_symbol']}  strike {c['strike']:.0f} {c['side']}  exp {c['expiry']}  "
             f"LTP {c['ltp']}  delta {c['delta']}  IV {c['iv']}"
-        )
+        ]
         if "approx_premium_stop" in c:
-            lines.append(f"  approx premium stop {c['approx_premium_stop']}  target {c['approx_premium_target']}")
+            out.append(f"  approx premium stop {c['approx_premium_stop']}  target {c['approx_premium_target']}")
+        return out
+
+    alert = rec.get("expiry_alert")
+
+    if rec["contract"]:
+        if alert:
+            lines.append(f"!! {alert['headline']} - {alert['detail']}")
+            lines += contract_lines(rec["contract"], "  Nearest expiry (high risk)")
+        else:
+            lines += contract_lines(rec["contract"], "Contract")
+
+    if rec.get("next_contract"):
+        lines.append(f">> Buy next expiry for better chances - {rec['next_contract']['why']}")
+        lines += contract_lines(rec["next_contract"], "  Next expiry")
 
     if rec["levels"]:
         lv = rec["levels"]

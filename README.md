@@ -93,6 +93,26 @@ python backtester.py          # backtest, writes CSVs the dashboard reads
 python main_flow.py           # CrewAI flow with LLM explanation (needs OPENAI_API_KEY)
 ```
 
+### Open the dashboard on your phone
+
+1. Keep the laptop on, connected to the same Wi-Fi as the phone, and run `streamlit run app.py`.
+2. The terminal prints a **Network URL** such as `http://192.168.1.5:8501`. Open that on the phone.
+3. If Windows Firewall asks, allow Python on **Private networks** only.
+
+This only works on the same Wi-Fi, and only while the laptop is running it.
+
+### Expiry-day contracts
+
+When the nearest expiry is today or tomorrow (`NEAR_EXPIRY_DAYS` in `config.py`), the
+suggestion shows two contracts: the nearest expiry, labelled high risk, and the same trade on
+the next expiry, which loses value to time decay much more slowly.
+
+### Groww shortcuts
+
+The dashboard sidebar has buttons for the Groww **API keys** page and the **plan /
+subscription** page. With TOTP login a new access token is created on every start, so you only
+need them if the plan lapses or you replace your key.
+
 ## Backtesting
 
 `backtester.py` walks forward through 5m candles. At each candle close it runs the full

@@ -39,6 +39,14 @@ st.caption("Multi-timeframe technical analysis with a rule-based CALL / PUT / NO
 # DATA PROVIDER (created once per session; Groww login happens here)
 # ============================================================
 
+def groww_shortcuts(where=st, heading=True):
+    """Buttons that open the Groww pages needed for keys and the plan."""
+    if heading:
+        where.markdown("**Groww shortcuts**")
+    for label, url in config.GROWW_LINKS.items():
+        where.link_button(label, url, width="stretch")
+
+
 @st.cache_resource(show_spinner="Connecting to data source...")
 def load_provider(mode):
     return get_provider(mode)
@@ -48,7 +56,13 @@ try:
     provider = load_provider(config.DATA_MODE)
 except Exception as exc:
     st.error(f"Could not start the **{config.DATA_MODE}** data provider.\n\n{exc}")
-    st.info("Check your .env file (see env.example), or set DATA_MODE=dummy to test without Groww.")
+    st.info(
+        "If login failed: open **API keys**, generate a new TOTP key and put the long token in "
+        "`GROWW_TOTP_KEY` and the code under the QR in `GROWW_TOTP_SECRET` (.env), then restart. "
+        "If it says *Access forbidden*: check your **Plan / subscription**. "
+        "Or set DATA_MODE=dummy to test without Groww."
+    )
+    groww_shortcuts(heading=False)
     st.stop()
 
 
@@ -67,6 +81,13 @@ if provider.name == "groww":
 else:
     st.sidebar.warning("Data: SYNTHETIC (dummy mode)")
 
+st.sidebar.divider()
+groww_shortcuts(st.sidebar)
+st.sidebar.caption(
+    "With TOTP login a fresh access token is made on every start, so you only need "
+    "these pages if the plan lapses or you replace your key."
+)
+
 
 # ============================================================
 # ANALYSIS (kept in session state so button clicks don't refetch)
@@ -81,6 +102,9 @@ if refresh or cache_key not in st.session_state:
             st.session_state.pop(f"ai_{symbol}", None)
         except Exception as exc:
             st.error(f"Analysis failed: {exc}")
+            if "forbidden" in str(exc).lower() or "login" in str(exc).lower():
+                st.info("This usually means the Groww plan lapsed or the TOTP key changed.")
+                groww_shortcuts(heading=False)
             st.stop()
 
 result = st.session_state[cache_key]
@@ -113,22 +137,43 @@ else:
     box(f"### {action_text}\nConfidence: **{rec['confidence']}** ({rec['points']} points)")
 
 contract = rec.get("contract")
+next_contract = rec.get("next_contract")
+expiry_alert = rec.get("expiry_alert")
 levels = rec.get("levels")
 
-if contract:
+
+def show_contract(c):
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Contract", f"{contract['strike']:.0f} {contract['side']}", contract["expiry"], delta_color="off")
-    c2.metric("Premium (LTP)", f"₹{contract['ltp']}" if contract["ltp"] is not None else "N/A")
-    c3.metric("Delta", contract["delta"] if contract["delta"] is not None else "N/A")
-    c4.metric("IV", f"{contract['iv']}%" if contract["iv"] is not None else "N/A")
+    c1.metric("Contract", f"{c['strike']:.0f} {c['side']}", f"exp {c['expiry']}", delta_color="off")
+    c2.metric("Premium (LTP)", f"₹{c['ltp']}" if c["ltp"] is not None else "N/A")
+    c3.metric("Delta", c["delta"] if c["delta"] is not None else "N/A")
+    c4.metric("IV", f"{c['iv']}%" if c["iv"] is not None else "N/A")
 
-    st.caption(f"Symbol: `{contract['trading_symbol']}` · selected by {contract['selection']}")
+    st.caption(f"Symbol: `{c['trading_symbol']}` · selected by {c['selection']}")
 
-    if "approx_premium_stop" in contract:
+    if "approx_premium_stop" in c:
         st.write(
-            f"**Approx. premium stop:** ₹{contract['approx_premium_stop']} · "
-            f"**approx. premium target:** ₹{contract['approx_premium_target']}"
+            f"**Approx. premium stop:** ₹{c['approx_premium_stop']} · "
+            f"**approx. premium target:** ₹{c['approx_premium_target']}"
         )
+
+
+if contract and expiry_alert:
+    st.error(f"⚠️ **{expiry_alert['headline']}.** {expiry_alert['detail']}")
+    st.markdown("**Nearest expiry (high risk)**")
+    show_contract(contract)
+
+    if next_contract:
+        st.success(f"✅ **Buy next expiry for better chances.** {next_contract['why']}")
+        st.markdown("**Next expiry (recommended)**")
+        show_contract(next_contract)
+
+    if "premium_note" in contract:
+        st.caption(contract["premium_note"])
+
+elif contract:
+    show_contract(contract)
+    if "premium_note" in contract:
         st.caption(contract["premium_note"])
 
 if levels and rec["action"] != "NO_TRADE":

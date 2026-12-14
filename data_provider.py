@@ -72,7 +72,10 @@ class BaseDataProvider:
     def now(self) -> datetime:
         return now_ist()
 
-    def get_option_chain(self, symbol_key: str):
+    def get_upcoming_expiries(self, symbol_key: str, need: int = 2) -> list:
+        return []
+
+    def get_option_chain(self, symbol_key: str, expiry=None):
         return None
 
     # ---- shared ----
@@ -271,14 +274,21 @@ class DummyDataProvider(BaseDataProvider):
 
         return aggregated.reset_index()
 
-    def get_option_chain(self, symbol_key):
+    def get_upcoming_expiries(self, symbol_key, need=2):
+        """Synthetic weekly Tuesday expiries."""
+        first = self._end.normalize() + pd.Timedelta(days=(1 - self._end.weekday()) % 7 or 7)
+        return [(first + pd.Timedelta(days=7 * i)).date() for i in range(max(need, 2))]
+
+    def get_option_chain(self, symbol_key, expiry=None):
         """Black-Scholes synthetic chain around the last close. Labelled synthetic."""
 
         spot = float(self._base_data(symbol_key)["close"].iloc[-1])
         step = config.SYMBOLS[symbol_key]["strike_step"]
         sigma = self.iv[symbol_key]
 
-        expiry = self._end.normalize() + pd.Timedelta(days=(1 - self._end.weekday()) % 7 or 7)
+        if expiry is None:
+            expiry = self.get_upcoming_expiries(symbol_key)[0]
+        expiry = pd.Timestamp(expiry).normalize() + pd.Timedelta(hours=15, minutes=30)
         days = max((expiry - self._end).total_seconds() / 86400, 0.25)
         t = days / 365.0
         r = 0.065
@@ -510,7 +520,14 @@ class GrowwDataProvider(BaseDataProvider):
     # Options
     # --------------------------------------------------------
 
-    def get_nearest_expiry(self, symbol_key):
+    def get_upcoming_expiries(self, symbol_key, need=2):
+        """
+        Upcoming expiries, nearest first. Asks for the current month and,
+        only if it has fewer than `need`, for next month too. Groww may
+        refuse a future year/month (e.g. January from December); that is
+        only an error when nothing upcoming was found at all.
+        """
+
         sym = config.SYMBOLS[symbol_key]
         now = now_ist()
         today = now.date()
@@ -529,39 +546,42 @@ class GrowwDataProvider(BaseDataProvider):
             return (response or {}).get("expiries") or []
 
         def upcoming(expiries):
-            result = []
+            result = set()
             for text in expiries:
                 try:
                     expiry = datetime.strptime(str(text)[:10], "%Y-%m-%d").date()
                 except ValueError:
                     continue
                 if expiry > today or (expiry == today and not after_close):
-                    result.append(expiry)
+                    result.add(expiry)
             return result
 
-        # The current month normally still has an upcoming expiry.
-        candidates = upcoming(fetch(today.year, today.month))
+        found = upcoming(fetch(today.year, today.month))
 
-        # Only after the month's last expiry look at next month. Groww may
-        # refuse a future year/month (e.g. January from December).
-        if not candidates:
+        if len(found) < need:
             next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
             try:
-                candidates = upcoming(fetch(next_month.year, next_month.month))
+                found |= upcoming(fetch(next_month.year, next_month.month))
             except RuntimeError as exc:
-                raise RuntimeError(
-                    f"No upcoming {symbol_key} expiry left this month, and Groww "
-                    f"refused next month's list ({exc})."
-                ) from exc
+                if not found:
+                    raise RuntimeError(
+                        f"No upcoming {symbol_key} expiry left this month, and Groww "
+                        f"refused next month's list ({exc})."
+                    ) from exc
 
-        if not candidates:
+        if not found:
             raise RuntimeError(f"No upcoming expiry found for {symbol_key}.")
 
-        return min(candidates)
+        return sorted(found)
 
-    def get_option_chain(self, symbol_key):
+    def get_nearest_expiry(self, symbol_key):
+        return self.get_upcoming_expiries(symbol_key, need=1)[0]
+
+    def get_option_chain(self, symbol_key, expiry=None):
         sym = config.SYMBOLS[symbol_key]
-        expiry = self.get_nearest_expiry(symbol_key)
+
+        if expiry is None:
+            expiry = self.get_nearest_expiry(symbol_key)
 
         raw = self._call(
             "get_option_chain",
