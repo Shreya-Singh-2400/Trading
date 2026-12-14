@@ -110,6 +110,18 @@ MIN_CONFIDENCE_POINTS = 3
 # Option strike selection: pick the liquid strike whose |delta| is closest to this
 TARGET_DELTA = 0.55
 
+# If the nearest expiry is this many days away or fewer (0 = expires today,
+# 1 = tomorrow), also suggest the same trade on the NEXT expiry, which loses
+# value to time decay much more slowly.
+NEAR_EXPIRY_DAYS = 1
+
+# Groww pages linked from the dashboard sidebar
+GROWW_LINKS = {
+    "API keys (regenerate TOTP)": "https://groww.in/trade-api/api-keys",
+    "Plan / subscription": "https://groww.in/trade-api/strategies",
+    "API docs": "https://groww.in/trade-api/docs/python-sdk",
+}
+
 # Underlying stop / target as multiples of the 15m ATR
 STOP_ATR_MULT = 1.0
 TARGET_ATR_MULT = 2.0

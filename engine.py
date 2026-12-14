@@ -88,11 +88,20 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     if overall is None:
         raise RuntimeError(f"{symbol_key}: {timeframes}")
 
-    chain, chain_error = None, None
+    chain, next_chain, chain_error = None, None, None
 
     if include_chain:
         try:
-            chain = provider.get_option_chain(symbol_key)
+            expiries = provider.get_upcoming_expiries(symbol_key, need=2)
+            chain = provider.get_option_chain(symbol_key, expiries[0] if expiries else None)
+
+            # Nearest expiry is (almost) today: also load the next one so the
+            # advisor can offer a contract with more time left.
+            if len(expiries) > 1 and (expiries[0] - pd.Timestamp(asof).date()).days <= config.NEAR_EXPIRY_DAYS:
+                try:
+                    next_chain = provider.get_option_chain(symbol_key, expiries[1])
+                except Exception:
+                    next_chain = None
         except Exception as exc:  # chain is optional confirmation only
             chain_error = str(exc)
 
@@ -102,6 +111,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         chain=chain,
         now=asof,
         apply_time_filters=provider.uses_real_clock,
+        next_chain=next_chain,
     )
 
     if chain_error:
