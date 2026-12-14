@@ -107,7 +107,10 @@ action_text = {
 }[rec["action"]]
 
 box = {"BUY_CALL": st.success, "BUY_PUT": st.error, "NO_TRADE": st.warning}[rec["action"]]
-box(f"### {action_text}\nConfidence: **{rec['confidence']}** ({rec['points']} points)")
+if rec["action"] == "NO_TRADE":
+    box(f"### {action_text}\nSetup score {rec['points']} points, but blocked or too weak (see below)")
+else:
+    box(f"### {action_text}\nConfidence: **{rec['confidence']}** ({rec['points']} points)")
 
 contract = rec.get("contract")
 levels = rec.get("levels")

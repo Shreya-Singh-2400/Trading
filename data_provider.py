@@ -515,10 +515,10 @@ class GrowwDataProvider(BaseDataProvider):
         now = now_ist()
         today = now.date()
 
-        next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
+        close_h, close_m = _hhmm(config.MARKET_CLOSE)
+        after_close = (now.hour, now.minute) >= (close_h, close_m)
 
-        expiries = []
-        for year, month in [(today.year, today.month), (next_month.year, next_month.month)]:
+        def fetch(year, month):
             response = self._call(
                 "get_expiries",
                 exchange=self._const("EXCHANGE_NSE", "NSE"),
@@ -526,19 +526,33 @@ class GrowwDataProvider(BaseDataProvider):
                 year=year,
                 month=month,
             )
-            expiries.extend((response or {}).get("expiries") or [])
+            return (response or {}).get("expiries") or []
 
-        close_h, close_m = _hhmm(config.MARKET_CLOSE)
-        after_close = (now.hour, now.minute) >= (close_h, close_m)
+        def upcoming(expiries):
+            result = []
+            for text in expiries:
+                try:
+                    expiry = datetime.strptime(str(text)[:10], "%Y-%m-%d").date()
+                except ValueError:
+                    continue
+                if expiry > today or (expiry == today and not after_close):
+                    result.append(expiry)
+            return result
 
-        candidates = []
-        for text in expiries:
+        # The current month normally still has an upcoming expiry.
+        candidates = upcoming(fetch(today.year, today.month))
+
+        # Only after the month's last expiry look at next month. Groww may
+        # refuse a future year/month (e.g. January from December).
+        if not candidates:
+            next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
             try:
-                expiry = datetime.strptime(str(text)[:10], "%Y-%m-%d").date()
-            except ValueError:
-                continue
-            if expiry > today or (expiry == today and not after_close):
-                candidates.append(expiry)
+                candidates = upcoming(fetch(next_month.year, next_month.month))
+            except RuntimeError as exc:
+                raise RuntimeError(
+                    f"No upcoming {symbol_key} expiry left this month, and Groww "
+                    f"refused next month's list ({exc})."
+                ) from exc
 
         if not candidates:
             raise RuntimeError(f"No upcoming expiry found for {symbol_key}.")
