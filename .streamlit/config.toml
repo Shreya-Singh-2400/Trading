@@ -5,3 +5,14 @@ enableStaticServing = true
 [browser]
 # Don't send anonymous usage statistics to Streamlit
 gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#3DDC97"
+backgroundColor = "#0E1726"
+secondaryBackgroundColor = "#16233A"
+textColor = "#EAF0F8"
+
+[client]
+# Hide the developer "Deploy" button and menu items
+toolbarMode = "minimal"

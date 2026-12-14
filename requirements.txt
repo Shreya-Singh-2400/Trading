@@ -4,6 +4,7 @@ numpy
 python-dotenv
 streamlit>=1.50
 openai
+anthropic
 
 # Groww real data (DATA_MODE=groww)
 growwapi

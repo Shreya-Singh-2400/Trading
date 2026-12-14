@@ -122,11 +122,24 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     last_5m = frames["5m"]
     last_5m = last_5m[last_5m["close_time"] <= pd.Timestamp(asof)]
 
+    # Closes of the latest session (for the price line on the dashboard)
+    session_closes = []
+    if not last_5m.empty:
+        last_day = pd.Timestamp(last_5m["timestamp"].iloc[-1]).date()
+        today = last_5m[pd.to_datetime(last_5m["timestamp"]).dt.date == last_day]
+        if len(today) < 12:  # very early in a session: include the previous one too
+            today = last_5m.tail(len(today) + 75)
+        session_closes = [
+            (pd.Timestamp(t).strftime("%H:%M"), float(c))
+            for t, c in zip(today["timestamp"], today["close"])
+        ]
+
     return {
         "symbol": symbol_key,
         "data_mode": provider.name,
         "asof": asof,
         "last_candle": str(last_5m["timestamp"].iloc[-1]) if not last_5m.empty else None,
+        "session_closes": session_closes,
         "overall": overall,
         "timeframes": timeframes,
         "chain": chain,
