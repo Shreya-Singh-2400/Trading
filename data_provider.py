@@ -503,7 +503,7 @@ class GrowwDataProvider(BaseDataProvider):
             if chunk_start < end:
                 time.sleep(0.3)  # be gentle with rate limits
 
-        return _groww_candles_to_df(rows)
+        return _session_only(_groww_candles_to_df(rows))
 
     def close_times(self, df, minutes):
         # The last candle of a session closes at market close, not at
@@ -591,6 +591,28 @@ class GrowwDataProvider(BaseDataProvider):
         )
 
         return normalise_option_chain(raw or {}, expiry, source="groww")
+
+
+def _session_only(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Keep candles that start inside the trading session (09:15 to 15:30 IST).
+
+    After the close Groww can return an extra candle (e.g. stamped 15:35)
+    carrying the index's closing-price calculation. It isn't traded price
+    movement, and its jump distorts RSI, MACD and the levels, so drop it.
+    """
+
+    if df.empty:
+        return df
+
+    open_h, open_m = _hhmm(config.MARKET_OPEN)
+    close_h, close_m = _hhmm(config.MARKET_CLOSE)
+
+    stamps = pd.to_datetime(df["timestamp"])
+    minutes = stamps.dt.hour * 60 + stamps.dt.minute
+    in_session = (minutes >= open_h * 60 + open_m) & (minutes < close_h * 60 + close_m)
+
+    return df[in_session].reset_index(drop=True)
 
 
 def _groww_candles_to_df(rows) -> pd.DataFrame:
