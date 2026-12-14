@@ -267,10 +267,12 @@ def calculate_momentum_agreement(
         else:
             neutral_count += 1
 
-    if bullish_count == 3:
+    total = len(timeframe_analysis)
+
+    if total and bullish_count == total:
         return "FULL_BULLISH_MOMENTUM"
 
-    if bearish_count == 3:
+    if total and bearish_count == total:
         return "FULL_BEARISH_MOMENTUM"
 
     if bullish_count > bearish_count:
@@ -279,7 +281,7 @@ def calculate_momentum_agreement(
     if bearish_count > bullish_count:
         return "MOSTLY_BEARISH_MOMENTUM"
 
-    if neutral_count == 3:
+    if total and neutral_count == total:
         return "NEUTRAL_MOMENTUM"
 
     return "MIXED_MOMENTUM"

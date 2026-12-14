@@ -1,838 +1,309 @@
 """
-Backtesting engine for the NIFTY / BANKNIFTY
-multi-timeframe market analysis system.
+Walk-forward backtest of the CALL / PUT advisor.
 
-IMPORTANT:
-This project currently uses synthetic data.
+What it measures
+----------------
+Whether the advisor's DIRECTION calls were right, by trading the
+underlying index: BUY_CALL -> long the index, BUY_PUT -> short the index,
+with ATR-based stop/target, signal exits and (on real data) an intraday
+square-off. P&L is in index points x POSITION_SIZE.
 
-The backtester is intended to validate:
-    - point-in-time analysis
-    - signal generation
-    - trade execution
-    - risk management
-    - performance reporting
+What it does NOT measure
+------------------------
+Actual option P&L. Option premiums also move with theta, IV and gamma,
+so a correct direction can still lose money on an option buy. Treat a
+good result here as necessary, not sufficient.
 
-Synthetic results must NOT be interpreted
-as evidence of real-world profitability.
+Look-ahead protection
+---------------------
+At the close of each 5m candle the analysis only sees candles that had
+closed by then; entries fill at the NEXT candle's open. If a candle
+touches both stop and target, the stop is assumed to hit first.
+
+Synthetic-data results say nothing about real-world profitability.
+
+Run:  python backtester.py            (uses DATA_MODE from .env)
 """
 
 import pandas as pd
 
-from data_provider import DummyDataProvider
-from indicators import compute_all
-from trend_analyzer import analyze_trend
-from multi_timeframe_analyzer import (
-    analyze_multi_timeframe
-)
+import config
+from data_provider import get_provider
+from engine import analysis_asof, prepare_frames
+from options_advisor import recommend
 
 
 # ============================================================
-# SETTINGS
+# EXECUTION HELPERS
 # ============================================================
 
-TIMEFRAMES = {
-    "1h": 60,
-    "15m": 15,
-    "5m": 5,
-}
-
-INITIAL_CAPITAL = 100000.0
-
-STOP_LOSS_PCT = 0.005
-TAKE_PROFIT_PCT = 0.010
-
-POSITION_SIZE = 1
-
-# Simple placeholder assumptions for testing.
-# These are NOT broker-specific costs.
-SLIPPAGE_PCT = 0.0002
-TRANSACTION_COST_PCT = 0.0003
+def _hhmm(text):
+    hours, minutes = text.split(":")
+    return int(hours), int(minutes)
 
 
-# ============================================================
-# POINT-IN-TIME ANALYSIS
-# ============================================================
-
-def get_analysis_at_time(
-    provider,
-    symbol_key,
-    timestamp
-):
-    """
-    Build multi-timeframe analysis using only
-    information available at the given timestamp.
-    """
-
-    timeframe_analysis = {}
-
-    for timeframe, minutes in TIMEFRAMES.items():
-
-        df = provider.get_candles_asof(
-            symbol_key,
-            minutes,
-            timestamp
-        )
-
-        if df.empty:
-            return None
-
-        df = compute_all(df)
-
-        if len(df) < 60:
-            return None
-
-        analysis = analyze_trend(df)
-
-        timeframe_analysis[timeframe] = analysis
-
-    return analyze_multi_timeframe(
-        symbol_key,
-        timeframe_analysis
-    )
+def apply_entry_cost(price, direction):
+    """Adverse slippage + cost: longs pay more, shorts receive less."""
+    friction = price * (config.SLIPPAGE_PCT + config.TRANSACTION_COST_PCT)
+    return price + friction if direction == "LONG" else price - friction
 
 
-# ============================================================
-# SIGNAL DECISION
-# ============================================================
-
-def determine_position_decision(
-    analysis
-):
-    """
-    Convert the multi-timeframe analysis into:
-
-        LONG
-        EXIT
-        HOLD
-
-    The LLM is NOT involved in this decision.
-    """
-
-    if analysis is None:
-        return "HOLD"
-
-    overall_bias = analysis.get(
-        "overall_bias",
-        "NEUTRAL"
-    )
-
-    confirmation = analysis.get(
-        "higher_timeframe_confirmation",
-        ""
-    )
-
-    market_state = analysis.get(
-        "market_state",
-        ""
-    )
-
-    bullish_confirmation = [
-        "FULL_BULLISH_CONFIRMATION",
-        "PARTIAL_BULLISH_CONFIRMATION",
-        "LOWER_TF_BULLISH_EMERGENCE",
-    ]
-
-    bearish_states = [
-        "BEARISH_WITH_CONFIRMATION",
-        "STRONG_BEARISH_ENVIRONMENT",
-    ]
-
-    if (
-        overall_bias in [
-            "BULLISH",
-            "STRONGLY_BULLISH",
-        ]
-        and confirmation in bullish_confirmation
-        and market_state not in bearish_states
-    ):
-        return "LONG"
-
-    if overall_bias in [
-        "BEARISH",
-        "STRONGLY_BEARISH",
-    ]:
-        return "EXIT"
-
-    return "HOLD"
+def apply_exit_cost(price, direction):
+    friction = price * (config.SLIPPAGE_PCT + config.TRANSACTION_COST_PCT)
+    return price - friction if direction == "LONG" else price + friction
 
 
-# ============================================================
-# EXECUTION COSTS
-# ============================================================
+def check_stop_or_target(position, candle):
+    """Conservative: if both levels are inside one candle, the stop wins."""
 
-def apply_entry_cost(price):
-    """
-    Simulate adverse slippage and transaction cost
-    on entry.
-    """
-
-    slippage = price * SLIPPAGE_PCT
-    cost = price * TRANSACTION_COST_PCT
-
-    return price + slippage + cost
-
-
-def apply_exit_cost(price):
-    """
-    Simulate adverse slippage and transaction cost
-    on exit.
-    """
-
-    slippage = price * SLIPPAGE_PCT
-    cost = price * TRANSACTION_COST_PCT
-
-    return price - slippage - cost
-
-
-# ============================================================
-# STOP LOSS / TAKE PROFIT
-# ============================================================
-
-def check_stop_or_target(
-    position,
-    candle
-):
-    """
-    Check whether SL or TP was reached.
-
-    Conservative assumption:
-    If both are touched in one candle,
-    SL is assumed to occur first.
-    """
-
-    entry_price = position[
-        "entry_price"
-    ]
-
-    stop_price = (
-        entry_price
-        * (1 - STOP_LOSS_PCT)
-    )
-
-    target_price = (
-        entry_price
-        * (1 + TAKE_PROFIT_PCT)
-    )
-
-    if candle["low"] <= stop_price:
-
-        return "STOP", stop_price
-
-    if candle["high"] >= target_price:
-
-        return "TARGET", target_price
+    if position["direction"] == "LONG":
+        if candle["low"] <= position["stop"]:
+            return "STOP", position["stop"]
+        if candle["high"] >= position["target"]:
+            return "TARGET", position["target"]
+    else:
+        if candle["high"] >= position["stop"]:
+            return "STOP", position["stop"]
+        if candle["low"] <= position["target"]:
+            return "TARGET", position["target"]
 
     return None, None
 
 
-# ============================================================
-# CLOSE POSITION
-# ============================================================
-
-def close_position(
-    position,
-    raw_exit_price,
-    exit_time,
-    reason
-):
-    """
-    Close a long position and calculate P&L.
-    """
-
-    exit_price = apply_exit_cost(
-        raw_exit_price
-    )
-
-    entry_price = position[
-        "entry_price"
-    ]
-
-    pnl = (
-        exit_price - entry_price
-    ) * POSITION_SIZE
+def close_position(position, raw_exit_price, exit_time, reason):
+    exit_price = apply_exit_cost(raw_exit_price, position["direction"])
+    sign = 1 if position["direction"] == "LONG" else -1
+    pnl = sign * (exit_price - position["entry_price"]) * config.POSITION_SIZE
 
     return {
-        "entry_time":
-            position["entry_time"],
-
-        "entry_price":
-            entry_price,
-
-        "exit_time":
-            exit_time,
-
-        "exit_price":
-            exit_price,
-
-        "reason":
-            reason,
-
-        "pnl":
-            pnl,
+        "signal": position["signal"],
+        "direction": position["direction"],
+        "confidence": position["confidence"],
+        "entry_time": position["entry_time"],
+        "entry_price": round(position["entry_price"], 2),
+        "stop": round(position["stop"], 2),
+        "target": round(position["target"], 2),
+        "exit_time": exit_time,
+        "exit_price": round(exit_price, 2),
+        "reason": reason,
+        "pnl": round(pnl, 2),
     }
+
+
+def _should_exit_on_signal(position, rec, overall):
+    bias = overall.get("overall_bias", "NEUTRAL")
+    if position["direction"] == "LONG":
+        return rec["action"] == "BUY_PUT" or bias in ("BEARISH", "STRONGLY_BEARISH")
+    return rec["action"] == "BUY_CALL" or bias in ("BULLISH", "STRONGLY_BULLISH")
 
 
 # ============================================================
 # BACKTEST
 # ============================================================
 
-def run_backtest(symbol_key):
+def run_backtest(symbol_key, provider=None, days=None):
+    days = days or config.BACKTEST_DAYS
 
-    provider = DummyDataProvider()
+    if provider is None:
+        # Fetch enough history for the walk window plus indicator warm-up.
+        provider = get_provider(lookback_days={
+            5: days + 3,
+            15: days + 30,
+            60: days + 90,
+        })
 
     print()
     print("=" * 60)
-    print(
-        f"Running backtest: {symbol_key}"
-    )
+    print(f"Running backtest: {symbol_key} ({provider.name} data, last {days} days)")
     print("=" * 60)
 
-    base_5m = provider.get_candles(
-        symbol_key,
-        5
-    )
+    frames = prepare_frames(provider, symbol_key)
+    candles = frames["5m"]
 
-    if base_5m.empty:
-        raise ValueError(
-            f"No 5m data available for {symbol_key}"
-        )
+    if candles.empty:
+        raise ValueError(f"No 5m data available for {symbol_key}")
 
-    timestamps = base_5m[
-        "timestamp"
-    ].tolist()
+    start = candles["timestamp"].max() - pd.Timedelta(days=days)
+    walk = candles[candles["timestamp"] >= start].reset_index(drop=True)
 
-    capital = INITIAL_CAPITAL
+    squareoff = _hhmm(config.INTRADAY_SQUAREOFF) if provider.uses_real_clock else None
 
+    capital = config.INITIAL_CAPITAL
     position = None
-
     trades = []
-
     equity_records = []
+    skipped = 0
 
-    # --------------------------------------------------------
-    # Walk forward through historical data
-    # --------------------------------------------------------
+    for i in range(len(walk) - 1):
+        candle = walk.iloc[i]
+        next_candle = walk.iloc[i + 1]
+        bar_close = candle["close_time"]
 
-    for i in range(
-        len(timestamps) - 1
-    ):
+        # ---------- manage open position inside this candle ----------
+        if position is not None and candle["timestamp"] >= position["entry_time"]:
+            reason, price = check_stop_or_target(position, candle)
 
-        timestamp = timestamps[i]
-
-        candle = base_5m.iloc[i]
-
-        # ====================================================
-        # EXISTING POSITION
-        # ====================================================
-
-        if position is not None:
-
-            # ------------------------------------------------
-            # Check SL / TP
-            # ------------------------------------------------
-
-            reason, exit_price = (
-                check_stop_or_target(
-                    position,
-                    candle
-                )
-            )
+            if reason is None and squareoff:
+                t = pd.Timestamp(candle["timestamp"])
+                if (t.hour, t.minute) >= squareoff:
+                    reason, price = "INTRADAY_SQUAREOFF", candle["close"]
 
             if reason is not None:
-
-                trade = close_position(
-                    position,
-                    exit_price,
-                    timestamp,
-                    reason
-                )
-
+                trade = close_position(position, price, candle["timestamp"], reason)
                 capital += trade["pnl"]
-
                 trades.append(trade)
-
                 position = None
 
-                equity_records.append({
-                    "timestamp":
-                        timestamp,
+        # ---------- decide at this candle's close ----------
+        overall, _ = analysis_asof(symbol_key, frames, bar_close)
 
-                    "equity":
-                        capital,
-                })
-
-                continue
-
-            # ------------------------------------------------
-            # Check strategy exit signal
-            # ------------------------------------------------
-
-            analysis = get_analysis_at_time(
-                provider,
+        if overall is None:
+            skipped += 1
+        else:
+            rec = recommend(
                 symbol_key,
-                timestamp
+                overall,
+                chain=None,
+                now=bar_close,
+                apply_time_filters=provider.uses_real_clock,
             )
 
-            decision = (
-                determine_position_decision(
-                    analysis
-                )
-            )
-
-            if decision == "EXIT":
-
-                trade = close_position(
-                    position,
-                    candle["close"],
-                    timestamp,
-                    "SIGNAL_EXIT"
-                )
-
+            if position is not None and _should_exit_on_signal(position, rec, overall):
+                trade = close_position(position, candle["close"], bar_close, "SIGNAL_EXIT")
                 capital += trade["pnl"]
-
                 trades.append(trade)
-
                 position = None
 
-                equity_records.append({
-                    "timestamp":
-                        timestamp,
-
-                    "equity":
-                        capital,
-                })
-
-                continue
-
-        # ====================================================
-        # NEW ENTRY
-        # ====================================================
-
-        if position is None:
-
-            analysis = get_analysis_at_time(
-                provider,
-                symbol_key,
-                timestamp
+            same_session = (
+                pd.Timestamp(next_candle["timestamp"]).date()
+                == pd.Timestamp(candle["timestamp"]).date()
             )
 
-            decision = (
-                determine_position_decision(
-                    analysis
-                )
-            )
-
-            if decision == "LONG":
-
-                # ------------------------------------------------
-                # Execute on NEXT candle open.
-                # This prevents same-candle look-ahead.
-                # ------------------------------------------------
-
-                next_candle = (
-                    base_5m.iloc[i + 1]
-                )
-
-                raw_entry_price = (
-                    next_candle["open"]
-                )
-
-                entry_price = (
-                    apply_entry_cost(
-                        raw_entry_price
-                    )
-                )
+            if (
+                position is None
+                and rec["action"] in ("BUY_CALL", "BUY_PUT")
+                and rec["levels"]
+                and (same_session or not provider.uses_real_clock)
+            ):
+                direction = "LONG" if rec["action"] == "BUY_CALL" else "SHORT"
+                entry = apply_entry_cost(next_candle["open"], direction)
+                atr = rec["levels"]["atr_15m"]
+                sign = 1 if direction == "LONG" else -1
 
                 position = {
-                    "entry_time":
-                        next_candle[
-                            "timestamp"
-                        ],
-
-                    "entry_price":
-                        entry_price,
+                    "signal": rec["action"],
+                    "direction": direction,
+                    "confidence": rec["confidence"],
+                    "entry_time": next_candle["timestamp"],
+                    "entry_price": entry,
+                    "stop": next_candle["open"] - sign * config.STOP_ATR_MULT * atr,
+                    "target": next_candle["open"] + sign * config.TARGET_ATR_MULT * atr,
                 }
 
-        # ----------------------------------------------------
-        # Record current equity
-        # ----------------------------------------------------
+        # ---------- mark to market ----------
+        unrealized = 0.0
+        if position is not None and candle["timestamp"] >= position["entry_time"]:
+            sign = 1 if position["direction"] == "LONG" else -1
+            unrealized = sign * (candle["close"] - position["entry_price"]) * config.POSITION_SIZE
 
-        unrealized_pnl = 0.0
-
-        if position is not None:
-
-            unrealized_pnl = (
-                candle["close"]
-                - position["entry_price"]
-            ) * POSITION_SIZE
-
-        equity_records.append({
-            "timestamp":
-                timestamp,
-
-            "equity":
-                capital + unrealized_pnl,
-        })
-
-    # ========================================================
-    # CLOSE REMAINING POSITION
-    # ========================================================
+        equity_records.append({"timestamp": bar_close, "equity": round(capital + unrealized, 2)})
 
     if position is not None:
-
-        final_candle = (
-            base_5m.iloc[-1]
-        )
-
-        trade = close_position(
-            position,
-            final_candle["close"],
-            final_candle["timestamp"],
-            "END_OF_DATA"
-        )
-
+        last = walk.iloc[-1]
+        trade = close_position(position, last["close"], last["close_time"], "END_OF_DATA")
         capital += trade["pnl"]
-
         trades.append(trade)
+        equity_records.append({"timestamp": last["close_time"], "equity": round(capital, 2)})
 
-        equity_records.append({
-            "timestamp":
-                final_candle["timestamp"],
+    if skipped:
+        print(f"Skipped {skipped} candles without enough warm-up history.")
 
-            "equity":
-                capital,
-        })
-
-    return (
-        capital,
-        trades,
-        equity_records
-    )
+    return capital, trades, equity_records
 
 
 # ============================================================
-# PERFORMANCE METRICS
+# METRICS
 # ============================================================
 
-def calculate_metrics(
-    final_capital,
-    trades,
-    equity_records
-):
+def calculate_metrics(final_capital, trades, equity_records):
+    net_pnl = final_capital - config.INITIAL_CAPITAL
+    wins = [t for t in trades if t["pnl"] > 0]
+    losses = [t for t in trades if t["pnl"] < 0]
 
-    net_pnl = (
-        final_capital
-        - INITIAL_CAPITAL
-    )
-
-    return_pct = (
-        net_pnl
-        / INITIAL_CAPITAL
-        * 100
-    )
-
-    total_trades = len(trades)
-
-    wins = [
-        trade
-        for trade in trades
-        if trade["pnl"] > 0
-    ]
-
-    losses = [
-        trade
-        for trade in trades
-        if trade["pnl"] < 0
-    ]
-
-    if total_trades > 0:
-
-        win_rate = (
-            len(wins)
-            / total_trades
-            * 100
-        )
-
-    else:
-
-        win_rate = 0.0
-
-    total_profit = sum(
-        trade["pnl"]
-        for trade in wins
-    )
-
-    total_loss = abs(
-        sum(
-            trade["pnl"]
-            for trade in losses
-        )
-    )
-
-    if total_loss > 0:
-
-        profit_factor = (
-            total_profit
-            / total_loss
-        )
-
-    else:
-
-        profit_factor = None
-
-    if wins:
-
-        average_win = (
-            total_profit
-            / len(wins)
-        )
-
-    else:
-
-        average_win = 0.0
-
-    if losses:
-
-        average_loss = (
-            -total_loss
-            / len(losses)
-        )
-
-    else:
-
-        average_loss = 0.0
-
-    # --------------------------------------------------------
-    # Maximum drawdown
-    # --------------------------------------------------------
+    total_profit = sum(t["pnl"] for t in wins)
+    total_loss = abs(sum(t["pnl"] for t in losses))
 
     if equity_records:
-
-        equity_df = pd.DataFrame(
-            equity_records
-        )
-
-        equity_df[
-            "peak"
-        ] = equity_df[
-            "equity"
-        ].cummax()
-
-        equity_df[
-            "drawdown"
-        ] = (
-            equity_df["equity"]
-            - equity_df["peak"]
-        )
-
-        max_drawdown = (
-            equity_df["drawdown"].min()
-        )
-
+        equity = pd.DataFrame(equity_records)["equity"]
+        max_drawdown = float((equity - equity.cummax()).min())
     else:
-
         max_drawdown = 0.0
 
+    by_signal = {}
+    for signal in ("BUY_CALL", "BUY_PUT"):
+        subset = [t for t in trades if t["signal"] == signal]
+        if subset:
+            by_signal[signal] = {
+                "trades": len(subset),
+                "win_rate": sum(t["pnl"] > 0 for t in subset) / len(subset) * 100,
+                "pnl": sum(t["pnl"] for t in subset),
+            }
+
     return {
-        "initial_capital":
-            INITIAL_CAPITAL,
-
-        "final_capital":
-            final_capital,
-
-        "net_pnl":
-            net_pnl,
-
-        "return_pct":
-            return_pct,
-
-        "total_trades":
-            total_trades,
-
-        "winning_trades":
-            len(wins),
-
-        "losing_trades":
-            len(losses),
-
-        "win_rate":
-            win_rate,
-
-        "average_win":
-            average_win,
-
-        "average_loss":
-            average_loss,
-
-        "profit_factor":
-            profit_factor,
-
-        "max_drawdown":
-            max_drawdown,
+        "initial_capital": config.INITIAL_CAPITAL,
+        "final_capital": final_capital,
+        "net_pnl": net_pnl,
+        "return_pct": net_pnl / config.INITIAL_CAPITAL * 100,
+        "total_trades": len(trades),
+        "winning_trades": len(wins),
+        "losing_trades": len(losses),
+        "win_rate": len(wins) / len(trades) * 100 if trades else 0.0,
+        "average_win": total_profit / len(wins) if wins else 0.0,
+        "average_loss": -total_loss / len(losses) if losses else 0.0,
+        "profit_factor": total_profit / total_loss if total_loss > 0 else None,
+        "max_drawdown": max_drawdown,
+        "by_signal": by_signal,
     }
 
 
-# ============================================================
-# SAVE RESULTS
-# ============================================================
+def save_results(symbol_key, trades, equity_records):
+    pd.DataFrame(trades, columns=[
+        "signal", "direction", "confidence", "entry_time", "entry_price", "stop",
+        "target", "exit_time", "exit_price", "reason", "pnl",
+    ]).to_csv(f"{symbol_key}_backtest_trades.csv", index=False)
 
-def save_results(
-    symbol_key,
-    trades,
-    equity_records
-):
-
-    if trades:
-
-        trades_df = pd.DataFrame(
-            trades
-        )
-
-        trades_df.to_csv(
-            f"{symbol_key}_backtest_trades.csv",
-            index=False
-        )
-
-    if equity_records:
-
-        equity_df = pd.DataFrame(
-            equity_records
-        )
-
-        equity_df.to_csv(
-            f"{symbol_key}_equity_curve.csv",
-            index=False
-        )
+    pd.DataFrame(equity_records, columns=["timestamp", "equity"]).to_csv(
+        f"{symbol_key}_equity_curve.csv", index=False
+    )
 
 
-# ============================================================
-# PRINT RESULTS
-# ============================================================
-
-def print_results(
-    symbol_key,
-    metrics
-):
-
+def print_results(symbol_key, metrics):
     print()
     print("=" * 60)
-    print(
-        f"BACKTEST RESULTS: {symbol_key}"
-    )
+    print(f"BACKTEST RESULTS: {symbol_key}  (P&L in index points x {config.POSITION_SIZE})")
     print("=" * 60)
+    print(f"Net P&L         : {metrics['net_pnl']:,.2f}")
+    print(f"Total trades    : {metrics['total_trades']}")
+    print(f"Win rate        : {metrics['win_rate']:.2f}%")
+    print(f"Winning / losing: {metrics['winning_trades']} / {metrics['losing_trades']}")
+    print(f"Average win     : {metrics['average_win']:.2f}")
+    print(f"Average loss    : {metrics['average_loss']:.2f}")
+    pf = metrics["profit_factor"]
+    print(f"Profit factor   : {pf:.2f}" if pf is not None else "Profit factor   : N/A")
+    print(f"Max drawdown    : {metrics['max_drawdown']:.2f}")
+    for signal, stats in metrics["by_signal"].items():
+        print(f"  {signal:<9}: {stats['trades']} trades, {stats['win_rate']:.1f}% win, P&L {stats['pnl']:.2f}")
 
-    print(
-        f"Initial capital : "
-        f"₹{metrics['initial_capital']:,.2f}"
-    )
-
-    print(
-        f"Final capital   : "
-        f"₹{metrics['final_capital']:,.2f}"
-    )
-
-    print(
-        f"Net P&L         : "
-        f"₹{metrics['net_pnl']:,.2f}"
-    )
-
-    print(
-        f"Return          : "
-        f"{metrics['return_pct']:.2f}%"
-    )
-
-    print(
-        f"Total trades    : "
-        f"{metrics['total_trades']}"
-    )
-
-    print(
-        f"Win rate        : "
-        f"{metrics['win_rate']:.2f}%"
-    )
-
-    print(
-        f"Winning trades  : "
-        f"{metrics['winning_trades']}"
-    )
-
-    print(
-        f"Losing trades   : "
-        f"{metrics['losing_trades']}"
-    )
-
-    print(
-        f"Average win     : "
-        f"₹{metrics['average_win']:.2f}"
-    )
-
-    print(
-        f"Average loss    : "
-        f"₹{metrics['average_loss']:.2f}"
-    )
-
-    if metrics["profit_factor"] is not None:
-
-        print(
-            f"Profit factor   : "
-            f"{metrics['profit_factor']:.2f}"
-        )
-
-    else:
-
-        print(
-            "Profit factor   : N/A"
-        )
-
-    print(
-        f"Max drawdown    : "
-        f"₹{metrics['max_drawdown']:.2f}"
-    )
-
-
-# ============================================================
-# MAIN
-# ============================================================
 
 if __name__ == "__main__":
+    for symbol in config.SYMBOLS:
+        final_capital, trades, equity_records = run_backtest(symbol)
+        metrics = calculate_metrics(final_capital, trades, equity_records)
+        print_results(symbol, metrics)
+        save_results(symbol, trades, equity_records)
+        print(f"\nSaved: {symbol}_backtest_trades.csv, {symbol}_equity_curve.csv")
 
-    for symbol in [
-        "NIFTY",
-        "BANKNIFTY"
-    ]:
-
-        (
-            final_capital,
-            trades,
-            equity_records
-        ) = run_backtest(
-            symbol
-        )
-
-        metrics = calculate_metrics(
-            final_capital,
-            trades,
-            equity_records
-        )
-
-        print_results(
-            symbol,
-            metrics
-        )
-
-        save_results(
-            symbol,
-            trades,
-            equity_records
-        )
-
-        print()
-        print(
-            f"Saved: "
-            f"{symbol}_backtest_trades.csv"
-        )
-
-        print(
-            f"Saved: "
-            f"{symbol}_equity_curve.csv"
-        )
+    print(
+        "\nDirectional backtest on the underlying only; option premiums (theta, IV) "
+        "are not simulated. Synthetic-data results mean nothing for real trading."
+    )

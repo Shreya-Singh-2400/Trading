@@ -1,66 +1,116 @@
-# Nifty / BankNifty Signal Assistant
+# NIFTY / BANKNIFTY Options Signal Assistant
 
-A CrewAI **Flow**-based pipeline that:
+Analyses NIFTY and BANKNIFTY trend across 1h, 15m and 5m candles and suggests
+**BUY CALL**, **BUY PUT** or **NO TRADE**, with a suggested strike, approximate
+premium levels and stop/target on the underlying.
 
-1. Fetches Nifty/BankNifty price data (real via Groww API, or dummy data for testing)
-2. Computes technical indicators (EMA crossover, RSI, VWAP deviation)
-3. Generates a **rule-based** BUY / SELL / HOLD signal — deterministic, no LLM involved
-4. Uses an LLM *only* to explain the signal in plain English and flag conflicting indicators
+Every decision is rule-based and traceable. An LLM is used only to explain the
+result in plain English; it never decides the signal.
 
-**Important:** This is a decision-support scaffold, not a proven trading system, and nothing
-here is financial advice. The rules in `strategy.py` are simple starting points you should
-backtest and tune extensively before risking real capital. Options (F&O) trading carries high
-risk of loss.
+> **Not financial advice.** This is a decision-support tool. The rules are starting
+> points, not a proven strategy. Option buyers can lose the entire premium. Backtest
+> on real data and paper-trade before risking money.
+
+## How a suggestion is made
+
+1. **Per timeframe** (`trend_analyzer.py`): EMA 9/21/50 alignment, swing structure,
+   MACD, RSI, price vs session VWAP, ADX/DI, Bollinger position → a bias.
+2. **Across timeframes** (`multi_timeframe_analyzer.py`): 1h = direction (45%),
+   15m = confirmation (35%), 5m = timing (20%) → overall bias, agreement, market state.
+3. **Options advisor** (`options_advisor.py`):
+   - Direction comes only from the overall bias (bullish → CALL, bearish → PUT).
+   - **Blocks** the trade if lower timeframes don't confirm the 1h, timeframes or
+     structures conflict, the trend is weak (low ADX, premium decay risk), the 5m RSI
+     is stretched (no chasing), or it's before 09:30 / after 14:45 IST.
+   - **Confidence points** from market state, full confirmation, momentum, structure,
+     trend strength, and the option chain (PCR, heavy OI just ahead of price).
+     Fewer than 3 points → NO TRADE. The option chain can lower confidence but never
+     flips direction.
+   - **Contract**: nearest expiry, the traded strike whose |delta| is closest to 0.55.
+   - **Levels**: underlying stop = 1× 15m ATR, target = 2× 15m ATR; premium levels are
+     delta-based estimates.
+
+All thresholds live in `config.py`.
 
 ## Project structure
 
 ```
-nifty_bnf_strategy/
-├── .env.example        # copy to .env and fill in
+├── env.example                 # copy to .env and fill in
 ├── requirements.txt
-├── config.py            # symbols, thresholds, mode switch
-├── data_provider.py     # GrowwDataProvider (real) + DummyDataProvider (fake data)
-├── indicators.py         # EMA, RSI, VWAP deviation calculations
-├── strategy.py           # rule-based signal logic
-└── main_flow.py          # CrewAI Flow tying it all together
+├── config.py                   # symbols, thresholds, data and backtest settings
+├── data_provider.py            # GrowwDataProvider (real) + DummyDataProvider (synthetic)
+├── indicators.py               # EMA, RSI, MACD, ATR, ADX, Bollinger, session VWAP
+├── trend_analyzer.py           # single-timeframe analysis
+├── multi_timeframe_analyzer.py # 1h / 15m / 5m combination
+├── options_advisor.py          # CALL / PUT / NO-TRADE + strike + levels (also a CLI)
+├── engine.py                   # shared pipeline used by app, CLI and backtester
+├── backtester.py               # walk-forward directional backtest
+├── app.py                      # Streamlit dashboard
+├── main_flow.py                # CrewAI terminal flow with LLM explanation (optional)
+└── strategy.py                 # legacy single-timeframe rules (no longer used)
 ```
 
 ## Setup
 
-1. `python -m venv venv` then activate it
-2. `pip install -r requirements.txt`
-3. `cp .env.example .env` and fill in:
-   - `OPENAI_API_KEY` (or swap for Anthropic — see `main_flow.py`)
-   - `DATA_MODE=dummy` to start (no broker subscription needed)
-   - Later, `DATA_MODE=groww` + `GROWW_API_AUTH_TOKEN` once you have a Groww Trading API
-     subscription (₹499/month as of late 2025) and have generated a token per Groww's docs:
-     https://groww.in/trade-api/docs/python-sdk
+```bash
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt
+cp env.example .env               # then edit .env
+```
+
+Note: the template is `env.example` (not `.env.example`) because `.gitignore` ignores
+`.env.*`.
+
+Start with `DATA_MODE=dummy` to check everything runs without a broker.
+
+### Connecting Groww (real data)
+
+You need an active **Groww Trading API subscription** for market data.
+In `.env`, set `DATA_MODE=groww` and **one** of these:
+
+| Method | Variables | Notes |
+| --- | --- | --- |
+| TOTP (recommended) | `GROWW_TOTP_KEY`, `GROWW_TOTP_SECRET` | No daily approval; a fresh token is generated on every start |
+| API key + secret | `GROWW_API_KEY`, `GROWW_API_SECRET` | Requires daily approval in Groww |
+| Access token | `GROWW_ACCESS_TOKEN` | Expires daily around 6 AM IST |
+
+Keep keys only in your local `.env`. It is git-ignored; never commit it or share it.
+
+The provider fetches 1h / 15m / 5m index candles (chunked to respect Groww's per-request
+limits), the nearest expiry, and the option chain with greeks. If the token expires
+mid-session it logs in again automatically. Index candles have no volume, so VWAP falls
+back to a session time-weighted average; the dashboard labels this.
+
+Groww's API docs: https://groww.in/trade-api/docs/python-sdk
 
 ## Run
 
+```bash
+python options_advisor.py     # quick terminal suggestion for both indices
+streamlit run app.py          # dashboard
+python backtester.py          # backtest, writes CSVs the dashboard reads
+python main_flow.py           # CrewAI flow with LLM explanation (needs OPENAI_API_KEY)
 ```
-python main_flow.py
-```
 
-With `DATA_MODE=dummy`, this runs end-to-end immediately with synthetic candle data, so you can
-see the full pipeline (data → indicators → signal → LLM explanation) work before connecting
-anything real.
+## Backtesting
 
-## Switching to real Groww data
+`backtester.py` walks forward through 5m candles. At each candle close it runs the full
+analysis using only candles that had closed by then, enters at the next candle's open,
+and exits on stop, target, an opposite signal, or 15:15 square-off (real data).
 
-1. Buy the Groww Trading API subscription in the Groww app (Settings → Trading APIs)
-2. Generate a TOTP key + secret (recommended — no daily re-approval needed)
-3. `pip install growwapi`
-4. Set `DATA_MODE=groww` in `.env` and fill in the Groww auth fields
-5. `data_provider.py` already has the `GrowwDataProvider` class stubbed out — you'll fill in
-   the auth flow per Groww's current docs (auth flows occasionally change, so check
-   https://groww.in/trade-api/docs/python-sdk/authentication for the latest steps)
+It trades the **index itself** (CALL = long, PUT = short), so it tests whether the
+direction calls are right. It does not simulate option premiums, which also lose value to
+theta and IV changes, so a profitable directional backtest is necessary but not
+sufficient. Set `BACKTEST_DAYS` in `config.py` (Groww allows 30 days per 5m request; the
+provider chunks longer ranges).
 
-## Next steps once this works end-to-end
+On synthetic data (a random walk) the backtest should lose roughly the trading costs.
+That is the expected result and a useful check that there is no look-ahead bias.
 
-- **Backtest first.** Before trusting any signal, run `strategy.py`'s rules against months of
-  historical candles and measure hit rate / drawdown — don't paper-trade or live-trade an
-  unbacktested rule set.
-- Add option-chain-based signals (OI buildup, PCR) once you're comfortable with the price-based
-  rules — Groww's SDK added option chain retrieval in v1.3.0.
-- Consider a paper-trading mode before wiring up real order placement.
+## Next steps
+
+- Backtest on several months of real Groww data and tune `config.py` thresholds.
+- Simulate actual option P&L using Groww's historical FNO candles (`get_contracts` +
+  `get_historical_candles` with `SEGMENT_FNO`).
+- Paper-trade the suggestions for a few weeks before considering real orders.
