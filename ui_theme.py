@@ -28,14 +28,9 @@ MAX_POINTS = 7  # state 2 + full confirmation + momentum + structure + strength 
 CSS = """
 <style>
 @font-face {
-  font-family: 'Bricolage Grotesque';
-  src: url('app/static/fonts/bricolage-grotesque.woff2') format('woff2');
-  font-weight: 200 800; font-display: swap;
-}
-@font-face {
-  font-family: 'Manrope';
-  src: url('app/static/fonts/manrope.woff2') format('woff2');
-  font-weight: 200 800; font-display: swap;
+  font-family: 'Inter';
+  src: url('app/static/fonts/inter.woff2') format('woff2');
+  font-weight: 100 900; font-display: swap;
 }
 
 :root {
@@ -47,8 +42,8 @@ CSS = """
   --call: #3DDC97;
   --put: #FF6B81;
   --wait: #F2C14E;
-  --display: 'Bricolage Grotesque', 'Manrope', system-ui, sans-serif;
-  --body: 'Manrope', system-ui, sans-serif;
+  --display: 'Inter', system-ui, sans-serif;
+  --body: 'Inter', system-ui, sans-serif;
 }
 
 .stApp {
@@ -64,7 +59,7 @@ CSS = """
 [data-testid="stHeader"] { background: rgba(14, 23, 38, 0.72); backdrop-filter: blur(10px); }
 [data-testid="stSidebar"] { background: rgba(10, 18, 32, 0.92); border-right: 1px solid var(--line); }
 .block-container { max-width: 1080px; padding-top: 2.2rem; padding-bottom: 4rem; }
-/* Streamlit sets its own font on many elements; use Manrope everywhere
+/* Streamlit sets its own font on many elements; use Inter everywhere
    (icons keep their icon font because they set it on the icon itself). */
 .stApp p, .stApp li, .stApp label, .stApp button, .stApp input, .stApp textarea,
 .stApp [data-testid="stMarkdownContainer"],
