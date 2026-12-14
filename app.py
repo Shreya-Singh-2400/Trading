@@ -1,21 +1,15 @@
 """
 NIFTY / BANKNIFTY Market Intelligence Dashboard
 
-This application combines:
-    - Multi-timeframe technical analysis
-    - Trend and market-structure analysis
+    - CALL / PUT / NO-TRADE suggestion (rule-based, options_advisor.py)
+    - Multi-timeframe technical analysis (1h / 15m / 5m)
+    - Option-chain context (PCR, OI walls, suggested strike)
     - Backtest results
-    - AI-generated explanation
+    - AI explanation of the already-computed analysis
 
-IMPORTANT:
-The AI explains the deterministic analysis.
-It does NOT independently generate trading signals.
+The AI explains the deterministic analysis. It never generates the signal.
 
-Current market data mode:
-    Synthetic data
-
-This project is for research/software experimentation.
-Synthetic backtests do not demonstrate real-world profitability.
+Run:  streamlit run app.py
 """
 
 import os
@@ -23,46 +17,39 @@ import os
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
-from openai import OpenAI
 
-from data_provider import DummyDataProvider
-from indicators import compute_all
-from trend_analyzer import analyze_trend
-from multi_timeframe_analyzer import (
-    analyze_multi_timeframe
-)
-
-
-# ============================================================
-# ENVIRONMENT
-# ============================================================
+import config
+from data_provider import get_provider
+from engine import run_live_analysis
 
 load_dotenv()
 
 
 # ============================================================
-# PAGE CONFIGURATION
+# PAGE
 # ============================================================
 
-st.set_page_config(
-    page_title="NIFTY Market Agent",
-    page_icon="📈",
-    layout="wide"
-)
+st.set_page_config(page_title="NIFTY Market Agent", page_icon="📈", layout="wide")
+
+st.title("📈 NIFTY / BANKNIFTY Market Intelligence Agent")
+st.caption("Multi-timeframe technical analysis with a rule-based CALL / PUT / NO-TRADE suggestion")
 
 
 # ============================================================
-# CUSTOM HEADER
+# DATA PROVIDER (created once per session; Groww login happens here)
 # ============================================================
 
-st.title(
-    "📈 NIFTY / BANKNIFTY Market Intelligence Agent"
-)
+@st.cache_resource(show_spinner="Connecting to data source...")
+def load_provider(mode):
+    return get_provider(mode)
 
-st.caption(
-    "Multi-timeframe technical analysis, market structure "
-    "and AI-assisted market interpretation"
-)
+
+try:
+    provider = load_provider(config.DATA_MODE)
+except Exception as exc:
+    st.error(f"Could not start the **{config.DATA_MODE}** data provider.\n\n{exc}")
+    st.info("Check your .env file (see env.example), or set DATA_MODE=dummy to test without Groww.")
+    st.stop()
 
 
 # ============================================================
@@ -71,471 +58,268 @@ st.caption(
 
 st.sidebar.header("Analysis Settings")
 
-symbol = st.sidebar.selectbox(
-    "Select Index",
-    [
-        "NIFTY",
-        "BANKNIFTY"
-    ]
+symbol = st.sidebar.selectbox("Select Index", list(config.SYMBOLS))
+
+refresh = st.sidebar.button("🔄 Refresh Analysis", width="stretch")
+
+if provider.name == "groww":
+    st.sidebar.success("Data: Groww (live)")
+else:
+    st.sidebar.warning("Data: SYNTHETIC (dummy mode)")
+
+
+# ============================================================
+# ANALYSIS (kept in session state so button clicks don't refetch)
+# ============================================================
+
+cache_key = f"analysis_{symbol}"
+
+if refresh or cache_key not in st.session_state:
+    with st.spinner(f"Analysing {symbol}..."):
+        try:
+            st.session_state[cache_key] = run_live_analysis(provider, symbol)
+            st.session_state.pop(f"ai_{symbol}", None)
+        except Exception as exc:
+            st.error(f"Analysis failed: {exc}")
+            st.stop()
+
+result = st.session_state[cache_key]
+overall = result["overall"]
+timeframe_analysis = result["timeframes"]
+rec = result["recommendation"]
+
+st.caption(
+    f"As of {result['asof']:%d %b %Y %H:%M} IST · last completed 5m candle: "
+    f"{result['last_candle']} · data: {result['data_mode']}"
 )
 
-run_analysis = st.sidebar.button(
-    "🔄 Refresh Analysis",
-    width="stretch"
-)
-
 
 # ============================================================
-# ANALYSIS FUNCTION
+# RECOMMENDATION
 # ============================================================
 
-def run_market_analysis(symbol):
+st.header(f"🎯 {symbol}: What the rules say")
 
-    provider = DummyDataProvider()
+action_text = {
+    "BUY_CALL": "BUY CALL (CE)",
+    "BUY_PUT": "BUY PUT (PE)",
+    "NO_TRADE": "NO TRADE",
+}[rec["action"]]
 
-    timeframe_analysis = {}
+box = {"BUY_CALL": st.success, "BUY_PUT": st.error, "NO_TRADE": st.warning}[rec["action"]]
+box(f"### {action_text}\nConfidence: **{rec['confidence']}** ({rec['points']} points)")
 
-    timeframes = {
-        "1h": 60,
-        "15m": 15,
-        "5m": 5
-    }
+contract = rec.get("contract")
+levels = rec.get("levels")
 
-    for timeframe, minutes in timeframes.items():
+if contract:
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Contract", f"{contract['strike']:.0f} {contract['side']}", contract["expiry"], delta_color="off")
+    c2.metric("Premium (LTP)", f"₹{contract['ltp']}" if contract["ltp"] is not None else "N/A")
+    c3.metric("Delta", contract["delta"] if contract["delta"] is not None else "N/A")
+    c4.metric("IV", f"{contract['iv']}%" if contract["iv"] is not None else "N/A")
 
-        df = provider.get_candles(
-            symbol,
-            minutes
+    st.caption(f"Symbol: `{contract['trading_symbol']}` · selected by {contract['selection']}")
+
+    if "approx_premium_stop" in contract:
+        st.write(
+            f"**Approx. premium stop:** ₹{contract['approx_premium_stop']} · "
+            f"**approx. premium target:** ₹{contract['approx_premium_target']}"
         )
+        st.caption(contract["premium_note"])
 
-        df = compute_all(df)
+if levels and rec["action"] != "NO_TRADE":
+    l1, l2, l3, l4 = st.columns(4)
+    l1.metric(f"{symbol} spot", f"{levels['spot']:,.2f}")
+    l2.metric("Underlying stop", f"{levels['stop']:,.2f}")
+    l3.metric("Underlying target", f"{levels['target']:,.2f}")
+    l4.metric("15m ATR", f"{levels['atr_15m']:,.2f}")
 
-        analysis = analyze_trend(
-            df
-        )
+col_a, col_b = st.columns(2)
 
-        timeframe_analysis[
-            timeframe
-        ] = analysis
+with col_a:
+    if rec["reasons"]:
+        st.markdown("**Why**")
+        for item in rec["reasons"]:
+            st.write(f"✅ {item}")
 
-    overall = analyze_multi_timeframe(
-        symbol,
-        timeframe_analysis
-    )
-
-    return overall, timeframe_analysis
-
-
-# ============================================================
-# AI EXPLANATION
-# ============================================================
-
-def generate_ai_explanation(
-    symbol,
-    overall,
-    timeframe_analysis
-):
-    """
-    Ask the LLM to explain the already-computed
-    deterministic market analysis.
-
-    The LLM is explicitly instructed NOT to invent
-    a new trading signal.
-    """
-
-    api_key = os.getenv(
-        "OPENAI_API_KEY"
-    )
-
-    if not api_key:
-
-        return (
-            "AI explanation unavailable.\n\n"
-            "Add OPENAI_API_KEY to your .env file "
-            "to enable this feature."
-        )
-
-    model = os.getenv(
-        "OPENAI_MODEL",
-        "gpt-5.6-luna"
-    )
-
-    client = OpenAI(
-        api_key=api_key
-    )
-
-    analysis_payload = {
-        "symbol": symbol,
-
-        "overall_bias":
-            overall.get(
-                "overall_bias"
-            ),
-
-        "weighted_score":
-            overall.get(
-                "weighted_score"
-            ),
-
-        "market_state":
-            overall.get(
-                "market_state"
-            ),
-
-        "timeframe_agreement":
-            overall.get(
-                "timeframe_agreement"
-            ),
-
-        "structure_agreement":
-            overall.get(
-                "structure_agreement"
-            ),
-
-        "momentum_agreement":
-            overall.get(
-                "momentum_agreement"
-            ),
-
-        "higher_timeframe_confirmation":
-            overall.get(
-                "higher_timeframe_confirmation"
-            ),
-
-        "overall_trend_strength":
-            overall.get(
-                "overall_trend_strength"
-            ),
-
-        "timeframes":
-            timeframe_analysis,
-
-        "evidence":
-            overall.get(
-                "evidence",
-                []
-            ),
-    }
-
-    prompt = f"""
-You are the explanation layer of a market intelligence
-software system.
-
-Your job is to explain the technical analysis that has
-ALREADY been calculated by the deterministic analysis engine.
-
-Do NOT:
-- invent indicators
-- invent prices
-- invent signals
-- claim certainty
-- make guaranteed profit claims
-- override the calculated market bias
-- provide personalized financial advice
-
-Explain the result clearly for a technical user.
-
-Mention:
-1. Overall market interpretation
-2. What the 1h timeframe says
-3. What the 15m timeframe says
-4. What the 5m timeframe says
-5. Whether the timeframes agree or conflict
-6. Momentum / structure considerations
-7. Important caution or uncertainty
-
-Keep the explanation concise and readable.
-
-Calculated analysis:
-
-{analysis_payload}
-"""
-
-    try:
-
-        response = client.responses.create(
-            model=model,
-            input=prompt
-        )
-
-        return response.output_text
-
-    except Exception as exc:
-
-        return (
-            "AI explanation could not be generated.\n\n"
-            f"Reason: {exc}"
-        )
+with col_b:
+    if rec["blockers"]:
+        st.markdown("**Blocked by**")
+        for item in rec["blockers"]:
+            st.write(f"⛔ {item}")
+    if rec["warnings"]:
+        st.markdown("**Caution**")
+        for item in rec["warnings"]:
+            st.write(f"⚠️ {item}")
 
 
 # ============================================================
-# LOAD MARKET ANALYSIS
+# OPTION CHAIN CONTEXT
 # ============================================================
 
-overall, timeframe_analysis = (
-    run_market_analysis(symbol)
-)
+summary = rec.get("chain_summary")
+
+if summary:
+    st.subheader("🧾 Option Chain Context")
+    if summary["source"] == "synthetic":
+        st.caption("Synthetic chain generated for testing (dummy mode). Not real market data.")
+
+    o1, o2, o3, o4, o5 = st.columns(5)
+    o1.metric("Expiry", summary["expiry"])
+    o2.metric("PCR (OI)", summary["pcr"] if summary["pcr"] is not None else "N/A")
+    o3.metric("Call OI wall", f"{summary['call_oi_wall']:.0f}" if summary["call_oi_wall"] else "N/A")
+    o4.metric("Put OI wall", f"{summary['put_oi_wall']:.0f}" if summary["put_oi_wall"] else "N/A")
+    o5.metric("ATM IV", f"{summary['atm_iv']}%" if summary["atm_iv"] is not None else "N/A")
+
+    chain_rows = result["chain"]["rows"] if result.get("chain") else None
+    if chain_rows is not None and not chain_rows.empty:
+        with st.expander("Strikes near the money"):
+            atm = summary["atm_strike"]
+            near = chain_rows.iloc[(chain_rows["strike"] - atm).abs().argsort()[:15]].sort_values("strike")
+            st.dataframe(
+                near[["ce_oi", "ce_volume", "ce_ltp", "ce_delta", "strike", "pe_delta", "pe_ltp", "pe_volume", "pe_oi"]],
+                width="stretch",
+                hide_index=True,
+            )
+elif result.get("chain_error"):
+    st.info(f"Option chain unavailable: {result['chain_error']}")
 
 
 # ============================================================
 # MARKET OVERVIEW
 # ============================================================
 
-st.header(
-    f"{symbol} Market View"
-)
+st.divider()
+st.header(f"{symbol} Market View")
 
-col1, col2, col3, col4 = st.columns(4)
-
-col1.metric(
-    "Overall Bias",
-    overall.get(
-        "overall_bias",
-        "N/A"
-    )
-)
-
-col2.metric(
-    "Market State",
-    overall.get(
-        "market_state",
-        "N/A"
-    )
-)
-
-col3.metric(
-    "Trend Strength",
-    overall.get(
-        "overall_trend_strength",
-        "N/A"
-    )
-)
-
-col4.metric(
-    "Weighted Score",
-    f"{overall.get('weighted_score', 0):.2f}"
-)
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Overall Bias", overall.get("overall_bias", "N/A"))
+m2.metric("Market State", overall.get("market_state", "N/A"))
+m3.metric("Trend Strength", overall.get("overall_trend_strength", "N/A"))
+m4.metric("Weighted Score", f"{overall.get('weighted_score', 0):.2f}")
 
 
-# ============================================================
-# MULTI-TIMEFRAME ANALYSIS
-# ============================================================
+st.subheader("⏱️ Multi-Timeframe Analysis")
 
-st.subheader(
-    "⏱️ Multi-Timeframe Analysis"
-)
-
-columns = st.columns(3)
-
-for column, timeframe in zip(
-    columns,
-    ["1h", "15m", "5m"]
-):
-
-    analysis = timeframe_analysis[
-        timeframe
-    ]
+for column, timeframe in zip(st.columns(3), ["1h", "15m", "5m"]):
+    analysis = timeframe_analysis[timeframe]
 
     with column:
+        st.markdown(f"### {timeframe}")
+        st.metric("Bias", analysis.get("bias", "N/A"))
+        st.write("**Trend:**", analysis.get("trend_strength", "N/A"))
+        st.write("**Structure:**", analysis.get("structure", "N/A"))
 
-        st.markdown(
-            f"### {timeframe}"
-        )
+        for label, key in [("Close", "close"), ("RSI", "rsi"), ("ADX", "adx"), ("ATR", "atr")]:
+            value = analysis.get(key)
+            st.write(f"**{label}:** {value:,.2f}" if isinstance(value, (int, float)) else f"**{label}:** N/A")
 
-        st.metric(
-            "Bias",
-            analysis.get(
-                "bias",
-                "N/A"
-            )
-        )
-
-        st.write(
-            "**Trend:**",
-            analysis.get(
-                "trend_strength",
-                "N/A"
-            )
-        )
-
-        st.write(
-            "**Structure:**",
-            analysis.get(
-                "structure",
-                "N/A"
-            )
-        )
-
-        rsi = analysis.get(
-            "rsi"
-        )
-
-        adx = analysis.get(
-            "adx"
-        )
-
-        if isinstance(
-            rsi,
-            (int, float)
-        ):
-
-            st.write(
-                f"**RSI:** {rsi:.2f}"
-            )
-
-        else:
-
-            st.write(
-                "**RSI:** N/A"
-            )
-
-        if isinstance(
-            adx,
-            (int, float)
-        ):
-
-            st.write(
-                f"**ADX:** {adx:.2f}"
-            )
-
-        else:
-
-            st.write(
-                "**ADX:** N/A"
-            )
+        st.write(f"**Support / Resistance:** {analysis.get('support')} / {analysis.get('resistance')}")
 
 
-# ============================================================
-# MARKET STRUCTURE
-# ============================================================
+st.subheader("🧭 Market Structure & Confirmation")
 
-st.subheader(
-    "🧭 Market Structure & Confirmation"
-)
+s1, s2 = st.columns(2)
 
-c1, c2 = st.columns(2)
+with s1:
+    for label, key in [
+        ("Timeframe Agreement", "timeframe_agreement"),
+        ("Structure Agreement", "structure_agreement"),
+        ("Momentum Agreement", "momentum_agreement"),
+    ]:
+        st.write(f"**{label}**")
+        st.info(overall.get(key, "N/A"))
 
-with c1:
-
-    st.write(
-        "**Timeframe Agreement**"
-    )
-
-    st.info(
-        overall.get(
-            "timeframe_agreement",
-            "N/A"
-        )
-    )
-
-    st.write(
-        "**Structure Agreement**"
-    )
-
-    st.info(
-        overall.get(
-            "structure_agreement",
-            "N/A"
-        )
-    )
-
-    st.write(
-        "**Momentum Agreement**"
-    )
-
-    st.info(
-        overall.get(
-            "momentum_agreement",
-            "N/A"
-        )
-    )
+with s2:
+    for label, key in [
+        ("Higher-Timeframe Confirmation", "higher_timeframe_confirmation"),
+        ("Overall Trend Strength", "overall_trend_strength"),
+    ]:
+        st.write(f"**{label}**")
+        st.info(overall.get(key, "N/A"))
 
 
-with c2:
+st.subheader("🔎 Analysis Evidence")
 
-    st.write(
-        "**Higher-Timeframe Confirmation**"
-    )
-
-    st.info(
-        overall.get(
-            "higher_timeframe_confirmation",
-            "N/A"
-        )
-    )
-
-    st.write(
-        "**Overall Trend Strength**"
-    )
-
-    st.info(
-        overall.get(
-            "overall_trend_strength",
-            "N/A"
-        )
-    )
-
-
-# ============================================================
-# EVIDENCE
-# ============================================================
-
-st.subheader(
-    "🔎 Analysis Evidence"
-)
-
-for evidence in overall.get(
-    "evidence",
-    []
-):
-
-    st.write(
-        f"• {evidence}"
-    )
+for evidence in overall.get("evidence", []):
+    st.write(f"• {evidence}")
 
 
 # ============================================================
 # AI EXPLANATION
 # ============================================================
 
+def generate_ai_explanation(symbol, overall, timeframe_analysis, rec):
+    """Ask the LLM to explain the already-computed analysis. It must not invent a signal."""
+
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return "AI explanation unavailable.\n\nAdd OPENAI_API_KEY to your .env file to enable this feature."
+
+    try:
+        from openai import OpenAI
+    except ImportError:
+        return "AI explanation unavailable: run `pip install openai`."
+
+    payload = {
+        "symbol": symbol,
+        "recommendation": {
+            k: rec.get(k) for k in
+            ["action", "confidence", "points", "reasons", "blockers", "warnings", "levels", "contract", "chain_summary"]
+        },
+        "overall": {k: v for k, v in overall.items() if k != "timeframes"},
+        "timeframes": {
+            tf: {k: v for k, v in data.items() if k != "evidence"}
+            for tf, data in timeframe_analysis.items()
+        },
+    }
+
+    prompt = f"""
+You are the explanation layer of a market intelligence system for NIFTY/BANKNIFTY options.
+
+A deterministic rules engine has ALREADY produced the analysis and the
+CALL / PUT / NO-TRADE suggestion below. Explain it; do not change it.
+
+Do NOT:
+- invent indicators, prices, strikes or signals
+- override or second-guess the action
+- claim certainty or promise profits
+- give personalised financial advice
+
+Cover, concisely, for a technical reader:
+1. The suggested action and the main reasons (or what blocked a trade)
+2. What 1h, 15m and 5m each say, and whether they agree
+3. Momentum, structure and option-chain context (PCR, OI walls) if present
+4. Key risks: stop level, time decay, anything in the warnings
+5. A one-line reminder that this is rule-based decision support, not advice
+
+Calculated analysis:
+{payload}
+"""
+
+    try:
+        client = OpenAI(api_key=api_key)
+        response = client.responses.create(model=config.LLM_MODEL, input=prompt)
+        return response.output_text
+    except Exception as exc:
+        return f"AI explanation could not be generated.\n\nReason: {exc}"
+
+
 st.divider()
+st.header("🤖 AI Market Interpretation")
+st.caption("The AI explains the deterministic analysis; it does not generate the signal.")
 
-st.header(
-    "🤖 AI Market Interpretation"
-)
+ai_key = f"ai_{symbol}"
 
-st.caption(
-    "The AI explains the deterministic technical analysis; "
-    "it does not independently generate the market signal."
-)
+if st.button("✨ Generate AI Explanation", width="stretch"):
+    with st.spinner("Generating market interpretation..."):
+        st.session_state[ai_key] = generate_ai_explanation(symbol, overall, timeframe_analysis, rec)
 
-if st.button(
-    "✨ Generate AI Explanation",
-    width="stretch"
-):
-
-    with st.spinner(
-        "Generating market interpretation..."
-    ):
-
-        explanation = (
-            generate_ai_explanation(
-                symbol,
-                overall,
-                timeframe_analysis
-            )
-        )
-
-    st.markdown(
-        explanation
-    )
-
+if ai_key in st.session_state:
+    st.markdown(st.session_state[ai_key])
 else:
-
-    st.info(
-        "Click 'Generate AI Explanation' to have the "
-        "AI summarize the current multi-timeframe analysis."
-    )
+    st.info("Click 'Generate AI Explanation' to have the AI summarise the current analysis.")
 
 
 # ============================================================
@@ -543,202 +327,73 @@ else:
 # ============================================================
 
 st.divider()
-
-st.header(
-    "📊 Backtest Results"
-)
-
-trades_file = (
-    f"{symbol}_backtest_trades.csv"
-)
-
-equity_file = (
-    f"{symbol}_equity_curve.csv"
+st.header("📊 Backtest Results")
+st.caption(
+    "Directional backtest on the index itself (CALL = long, PUT = short). "
+    "Option premium effects (theta, IV) are not simulated."
 )
 
 try:
+    trades = pd.read_csv(f"{symbol}_backtest_trades.csv")
+    equity = pd.read_csv(f"{symbol}_equity_curve.csv")
 
-    trades = pd.read_csv(
-        trades_file
-    )
+    total_trades = len(trades)
+    winning_trades = int((trades["pnl"] > 0).sum()) if total_trades else 0
+    win_rate = winning_trades / total_trades * 100 if total_trades else 0
 
-    equity = pd.read_csv(
-        equity_file
-    )
+    b1, b2, b3, b4 = st.columns(4)
+    b1.metric("Total Trades", total_trades)
+    b2.metric("Win Rate", f"{win_rate:.1f}%")
+    b3.metric("Winning Trades", winning_trades)
+    b4.metric("Net P&L (points)", f"{trades['pnl'].sum():,.2f}" if total_trades else "0.00")
 
-    # --------------------------------------------------------
-    # Metrics
-    # --------------------------------------------------------
+    if not equity.empty:
+        st.subheader("Equity Curve")
+        equity["timestamp"] = pd.to_datetime(equity["timestamp"])
+        st.line_chart(equity.set_index("timestamp")["equity"], width="stretch")
 
-    total_trades = len(
-        trades
-    )
-
-    winning_trades = int(
-        (
-            trades["pnl"] > 0
-        ).sum()
-    )
-
-    losing_trades = int(
-        (
-            trades["pnl"] < 0
-        ).sum()
-    )
-
-    net_pnl = trades[
-        "pnl"
-    ].sum()
-
-    if total_trades > 0:
-
-        win_rate = (
-            winning_trades
-            / total_trades
-            * 100
-        )
-
-    else:
-
-        win_rate = 0
-
-    # --------------------------------------------------------
-    # Display
-    # --------------------------------------------------------
-
-    c1, c2, c3, c4 = st.columns(4)
-
-    c1.metric(
-        "Total Trades",
-        total_trades
-    )
-
-    c2.metric(
-        "Win Rate",
-        f"{win_rate:.1f}%"
-    )
-
-    c3.metric(
-        "Winning Trades",
-        winning_trades
-    )
-
-    c4.metric(
-        "Net P&L",
-        f"₹{net_pnl:,.2f}"
-    )
-
-    # --------------------------------------------------------
-    # Equity curve
-    # --------------------------------------------------------
-
-    st.subheader(
-        "Equity Curve"
-    )
-
-    equity[
-        "timestamp"
-    ] = pd.to_datetime(
-        equity["timestamp"]
-    )
-
-    equity = equity.set_index(
-        "timestamp"
-    )
-
-    st.line_chart(
-        equity["equity"],
-        width="stretch"
-    )
-
-    # --------------------------------------------------------
-    # Trade table
-    # --------------------------------------------------------
-
-    st.subheader(
-        "Trade Log"
-    )
-
-    st.dataframe(
-        trades,
-        width="stretch",
-        hide_index=True
-    )
+    st.subheader("Trade Log")
+    st.dataframe(trades, width="stretch", hide_index=True)
 
 except FileNotFoundError:
-
-    st.warning(
-        "Backtest CSV files were not found. "
-        "Run backtester.py first."
-    )
+    st.warning("Backtest CSV files were not found. Run `python backtester.py` first.")
 
 
 # ============================================================
-# SYSTEM ARCHITECTURE
+# ARCHITECTURE
 # ============================================================
 
 st.divider()
 
-st.header(
-    "🏗️ System Architecture"
-)
-
-st.code(
-    """
-Market Data
+with st.expander("🏗️ System Architecture"):
+    st.code(
+        """
+Market data (Groww API or synthetic)
     │
-    ├── Synthetic Data
-    └── Groww API
-          │
-          ▼
-    Data Provider
-          │
-          ▼
-    Indicator Engine
-    ├── EMA
-    ├── RSI
-    ├── MACD
-    ├── ATR
-    ├── ADX
-    ├── Bollinger Bands
-    └── VWAP
-          │
-          ▼
-    Trend Analyzer
-          │
-          ▼
-    Multi-Timeframe Analyzer
-    ├── 1H Macro Direction
-    ├── 15M Confirmation
-    └── 5M Timing
-          │
-          ▼
-    Deterministic Market View
-          │
-          ├───────────────┐
-          ▼               ▼
-    Dashboard       AI Explanation
-                          │
-                          ▼
-                    Human-readable
-                    interpretation
-    """,
-    language="text"
-)
+    ▼
+Data provider ── completed candles only (no look-ahead)
+    │
+    ▼
+Indicators: EMA, RSI, MACD, ATR, ADX, Bollinger, session VWAP/TWAP
+    │
+    ▼
+Trend analyzer (per timeframe) ──► Multi-timeframe analyzer
+                                      1h macro · 15m confirm · 5m timing
+    │
+    ▼
+Options advisor ◄── option chain (PCR, OI walls, delta)
+    │   BUY CALL / BUY PUT / NO TRADE + strike + levels
+    ├──────────────► Dashboard
+    └──────────────► AI explanation (explains, never decides)
+""",
+        language="text",
+    )
 
-
-# ============================================================
-# DISCLAIMER
-# ============================================================
 
 st.divider()
 
 st.caption(
-    "⚠️ Research / software experimentation only. "
-    "The current dashboard uses synthetic market data. "
-    "Synthetic backtest results do not demonstrate "
-    "real-world profitability. Real deployment would "
-    "require appropriate historical data, out-of-sample "
-    "testing, transaction-cost modelling, slippage "
-    "modelling and risk controls."
+    "⚠️ Decision support and research only, not financial advice. Option buyers can "
+    "lose the entire premium. Backtest on real data, paper-trade, and size positions "
+    "you can afford to lose before acting on any suggestion."
 )

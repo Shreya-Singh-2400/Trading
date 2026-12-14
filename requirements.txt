@@ -1,6 +1,14 @@
-crewai
-litellm
-python-dotenv
+# Core
 pandas
 numpy
-# growwapi   # uncomment once you have a Groww Trading API subscription
+python-dotenv
+streamlit>=1.50
+openai
+
+# Groww real data (DATA_MODE=groww)
+growwapi
+pyotp
+
+# Optional: terminal CrewAI flow (main_flow.py)
+crewai
+litellm

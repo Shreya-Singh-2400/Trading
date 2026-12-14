@@ -1,31 +1,140 @@
 """
-Central place for symbols and strategy thresholds.
-Tune these once you start backtesting -- don't treat these defaults as "the strategy",
-they're just reasonable starting points for a classic EMA/RSI/VWAP setup.
+Central place for symbols, data settings and analysis thresholds.
+
+Treat every number here as a starting point to tune with backtesting,
+not as "the strategy".
 """
 
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
 
-DATA_MODE = os.getenv("DATA_MODE", "dummy")  # "dummy" or "groww"
+
+# ============================================================
+# DATA SOURCE
+# ============================================================
+
+# "dummy" (synthetic data, no broker needed) or "groww" (real data)
+DATA_MODE = os.getenv("DATA_MODE", "dummy").strip().lower()
 
 SYMBOLS = {
-    "NIFTY": {"exchange": "NSE", "segment": "CASH", "trading_symbol": "NIFTY"},
-    "BANKNIFTY": {"exchange": "NSE", "segment": "CASH", "trading_symbol": "BANKNIFTY"},
+    "NIFTY": {
+        "exchange": "NSE",
+        "segment": "CASH",
+        "trading_symbol": "NIFTY",
+        "groww_symbol": "NSE-NIFTY",
+        "strike_step": 50,
+    },
+    "BANKNIFTY": {
+        "exchange": "NSE",
+        "segment": "CASH",
+        "trading_symbol": "BANKNIFTY",
+        "groww_symbol": "NSE-BANKNIFTY",
+        "strike_step": 100,
+    },
 }
 
-# Indicator settings
+# Timeframes analysed (label -> minutes). Higher timeframes carry more weight
+# in multi_timeframe_analyzer.py.
+TIMEFRAMES = {
+    "1h": 60,
+    "15m": 15,
+    "5m": 5,
+}
+
+# Candles kept per timeframe after indicators are computed
+# (indicators are computed on the full fetched history first).
+CANDLE_LIMITS = {
+    60: 200,
+    15: 300,
+    5: 375,
+}
+
+# Minimum completed candles per timeframe before analysis is trusted.
+MIN_CANDLES_FOR_ANALYSIS = 60
+
+# Calendar days of history fetched from Groww for live analysis.
+# 5m:  10 days  ~ 7 sessions x 75 candles
+# 15m: 30 days  ~ 21 sessions x 25 candles
+# 1h:  90 days  ~ 62 sessions x 7 candles
+GROWW_LOOKBACK_DAYS = {
+    5: 10,
+    15: 30,
+    60: 90,
+}
+
+# Groww's maximum span per historical-candles request (from their docs).
+GROWW_MAX_DAYS_PER_REQUEST = {
+    1: 30, 2: 30, 3: 30, 5: 30,
+    10: 90, 15: 90, 30: 90,
+    60: 180, 240: 180, 1440: 180,
+}
+
+# NSE cash session (IST)
+MARKET_OPEN = "09:15"
+MARKET_CLOSE = "15:30"
+
+# Legacy settings used by main_flow / data_provider.get_candles default
+CANDLE_INTERVAL_MINUTES = 5
+
+
+# ============================================================
+# INDICATORS
+# ============================================================
+
 EMA_FAST = 9
 EMA_SLOW = 21
 RSI_PERIOD = 14
 RSI_OVERBOUGHT = 70
 RSI_OVERSOLD = 30
-VWAP_DEVIATION_PCT_THRESHOLD = 0.3  # % distance from VWAP considered "stretched"
+VWAP_DEVIATION_PCT_THRESHOLD = 0.3
 
-# Candle fetch settings
-CANDLE_INTERVAL_MINUTES = 5
-LOOKBACK_HOURS = 6
 
-LLM_MODEL = "gpt-4o-mini"
+# ============================================================
+# CALL / PUT ADVISOR
+# ============================================================
+
+# Don't chase: skip a CALL if 5m RSI is above this (PUT if below the mirror).
+RSI_CHASE_LIMIT_LONG = 72
+RSI_CHASE_LIMIT_SHORT = 28
+
+# Time-of-day gates (only applied to real-clock data, i.e. Groww mode)
+NO_TRADE_BEFORE = "09:30"       # skip the opening auction volatility
+NO_NEW_TRADES_AFTER = "14:45"   # little time left for an intraday option buy
+
+# Minimum confidence points for a trade (see options_advisor.py)
+MIN_CONFIDENCE_POINTS = 3
+
+# Option strike selection: pick the liquid strike whose |delta| is closest to this
+TARGET_DELTA = 0.55
+
+# Underlying stop / target as multiples of the 15m ATR
+STOP_ATR_MULT = 1.0
+TARGET_ATR_MULT = 2.0
+
+# Option-chain filters (used as confirmation only, never to flip direction)
+PCR_SUPPORTS_CALL = 1.0     # put/call OI ratio at or above -> supports a CALL
+PCR_SUPPORTS_PUT = 0.75     # at or below -> supports a PUT
+OI_WALL_PROXIMITY_PCT = 0.3 # heavy opposing OI within this % of spot -> caution
+OI_WALL_STRIKE_WINDOW = 10  # strikes either side of ATM considered for OI walls
+
+
+# ============================================================
+# BACKTEST
+# ============================================================
+
+BACKTEST_DAYS = 5               # days of 5m candles to walk through
+INITIAL_CAPITAL = 100000.0
+POSITION_SIZE = 1               # units of the index (P&L in index points)
+SLIPPAGE_PCT = 0.0002           # placeholder, not broker-specific
+TRANSACTION_COST_PCT = 0.0003   # placeholder, not broker-specific
+INTRADAY_SQUAREOFF = "15:15"    # applied to real (Groww) data only
+
+
+# ============================================================
+# LLM (explanation layer only)
+# ============================================================
+
+LLM_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.6-luna")

@@ -2,375 +2,605 @@
 Data providers for NIFTY / BANKNIFTY market analysis.
 
 DummyDataProvider:
-    Generates one underlying synthetic market path and
-    aggregates it into multiple timeframes.
+    Generates one synthetic 1-minute market path per symbol and
+    aggregates it into any timeframe. Also produces a synthetic
+    option chain so the whole pipeline can be exercised offline.
+    For testing the software only -- never for judging a strategy.
 
 GrowwDataProvider:
-    Fetches real historical candles from Groww.
+    Real historical candles, expiries and option chains from the
+    Groww Trading API (requires the paid Trading API subscription).
+
+All timestamps are naive datetimes in IST.
 """
 
+import math
+import os
 import time
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import numpy as np
 import pandas as pd
 
 import config
 
 
+IST = ZoneInfo("Asia/Kolkata")
+
+CANDLE_COLUMNS = ["timestamp", "open", "high", "low", "close", "volume"]
+
+
+def now_ist() -> datetime:
+    """Current time in IST as a naive datetime."""
+    return datetime.now(IST).replace(tzinfo=None)
+
+
+def _hhmm(value: str):
+    hours, minutes = value.split(":")
+    return int(hours), int(minutes)
+
+
+# ============================================================
+# BASE PROVIDER
+# ============================================================
+
+class BaseDataProvider:
+    """
+    Shared behaviour:
+        get_history()       full fetched history for a timeframe (cached)
+        close_times()       when each candle closes (for look-ahead-free slicing)
+        get_candles()       completed candles up to now
+        get_candles_asof()  completed candles up to a given time
+        get_option_chain()  normalised option chain or None
+    """
+
+    name = "base"
+    uses_real_clock = False
+
+    def __init__(self, lookback_days=None):
+        self.lookback_days = dict(config.GROWW_LOOKBACK_DAYS)
+        if lookback_days:
+            self.lookback_days.update(lookback_days)
+        self._history = {}
+
+    # ---- to be implemented by subclasses ----
+
+    def _fetch_history(self, symbol_key: str, minutes: int) -> pd.DataFrame:
+        raise NotImplementedError
+
+    def now(self) -> datetime:
+        return now_ist()
+
+    def get_option_chain(self, symbol_key: str):
+        return None
+
+    # ---- shared ----
+
+    def get_history(self, symbol_key, minutes, refresh=False) -> pd.DataFrame:
+        if symbol_key not in config.SYMBOLS:
+            raise ValueError(f"Unknown symbol: {symbol_key}")
+
+        key = (symbol_key, int(minutes))
+
+        if refresh or key not in self._history:
+            df = _clean_candles(self._fetch_history(symbol_key, int(minutes)))
+            self._history[key] = df
+
+        return self._history[key].copy()
+
+    def close_times(self, df: pd.DataFrame, minutes: int) -> pd.Series:
+        return pd.to_datetime(df["timestamp"]) + pd.Timedelta(minutes=minutes)
+
+    def get_candles_asof(self, symbol_key, interval_minutes=None, end_time=None):
+        if interval_minutes is None:
+            interval_minutes = config.CANDLE_INTERVAL_MINUTES
+        if end_time is None:
+            raise ValueError("end_time is required for get_candles_asof()")
+
+        df = self.get_history(symbol_key, interval_minutes)
+        if df.empty:
+            return df
+
+        mask = self.close_times(df, interval_minutes) <= pd.Timestamp(end_time)
+        limit = config.CANDLE_LIMITS.get(interval_minutes, 300)
+
+        return df[mask].tail(limit).reset_index(drop=True)
+
+    def get_candles(self, symbol_key, interval_minutes=None, refresh=True):
+        """Completed candles up to now (the forming candle is dropped)."""
+        if interval_minutes is None:
+            interval_minutes = config.CANDLE_INTERVAL_MINUTES
+
+        self.get_history(symbol_key, interval_minutes, refresh=refresh)
+
+        return self.get_candles_asof(
+            symbol_key, interval_minutes, end_time=self.now()
+        )
+
+
+def _clean_candles(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or len(df) == 0:
+        return pd.DataFrame(columns=CANDLE_COLUMNS)
+
+    df = df.copy()
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+
+    for column in ["open", "high", "low", "close", "volume"]:
+        if column not in df:
+            df[column] = 0.0
+        df[column] = pd.to_numeric(df[column], errors="coerce")
+
+    df["volume"] = df["volume"].fillna(0)
+    df = df.dropna(subset=["open", "high", "low", "close"])
+    df = df.drop_duplicates(subset="timestamp", keep="last")
+    df = df.sort_values("timestamp").reset_index(drop=True)
+
+    return df
+
+
+# ============================================================
+# OPTION CHAIN NORMALISATION
+# ============================================================
+
+def normalise_option_chain(raw: dict, expiry, source: str) -> dict:
+    """
+    Convert Groww's option-chain payload
+        {"underlying_ltp": ..., "strikes": {"24000": {"CE": {...}, "PE": {...}}}}
+    into {"source", "expiry", "underlying_ltp", "rows": DataFrame}.
+    """
+
+    rows = []
+
+    for strike, legs in (raw.get("strikes") or {}).items():
+        row = {"strike": float(strike)}
+
+        for side in ["CE", "PE"]:
+            leg = (legs or {}).get(side) or {}
+            greeks = leg.get("greeks") or {}
+            prefix = side.lower()
+
+            row[f"{prefix}_symbol"] = leg.get("trading_symbol")
+            row[f"{prefix}_ltp"] = leg.get("ltp")
+            row[f"{prefix}_oi"] = leg.get("open_interest")
+            row[f"{prefix}_volume"] = leg.get("volume")
+            row[f"{prefix}_delta"] = greeks.get("delta")
+            row[f"{prefix}_iv"] = greeks.get("iv")
+            row[f"{prefix}_theta"] = greeks.get("theta")
+
+        rows.append(row)
+
+    table = pd.DataFrame(rows)
+
+    if not table.empty:
+        table = table.sort_values("strike").reset_index(drop=True)
+        numeric = [c for c in table.columns if not c.endswith("_symbol")]
+        table[numeric] = table[numeric].apply(pd.to_numeric, errors="coerce")
+
+    expiry_text = expiry.isoformat() if isinstance(expiry, date) else str(expiry)
+
+    return {
+        "source": source,
+        "expiry": expiry_text,
+        "underlying_ltp": raw.get("underlying_ltp"),
+        "rows": table,
+    }
+
+
 # ============================================================
 # DUMMY DATA PROVIDER
 # ============================================================
 
-class DummyDataProvider:
+class DummyDataProvider(BaseDataProvider):
     """
-    Generates synthetic market data.
+    Synthetic data for exercising the software end to end.
 
-    IMPORTANT:
-    This is ONLY for testing the software architecture.
-
-    It must NOT be used to evaluate whether a trading
-    strategy is profitable.
+    Must NOT be used to evaluate whether a strategy is profitable.
     """
 
-    def __init__(self):
+    name = "dummy"
+    uses_real_clock = False
 
-        # Fixed seeds make the synthetic market reproducible.
-        self.seeds = {
-            "NIFTY": 12345,
-            "BANKNIFTY": 67890,
-        }
+    BASE_MINUTES = 20 * 24 * 60  # 20 days of 1-minute data
 
-        self.base_prices = {
-            "NIFTY": 24000,
-            "BANKNIFTY": 51000,
-        }
+    def __init__(self, lookback_days=None):
+        super().__init__(lookback_days)
 
-        # Cache the underlying 1-minute market.
-        self._base_data = {}
+        self.seeds = {"NIFTY": 12345, "BANKNIFTY": 67890}
+        self.base_prices = {"NIFTY": 24000, "BANKNIFTY": 51000}
+        self.iv = {"NIFTY": 0.13, "BANKNIFTY": 0.16}
 
-    # --------------------------------------------------------
-    # Generate underlying 1-minute data
-    # --------------------------------------------------------
+        self._end = pd.Timestamp(now_ist()).floor("min")
+        self._base = {}
 
-    def _generate_base_data(self, symbol_key):
+    def now(self) -> datetime:
+        # Synthetic market "now" is fixed when the provider is created.
+        return self._end.to_pydatetime()
 
-        if symbol_key in self._base_data:
-            return self._base_data[symbol_key].copy()
+    def _base_data(self, symbol_key):
+        if symbol_key in self._base:
+            return self._base[symbol_key]
 
-        rng = np.random.default_rng(
-            self.seeds[symbol_key]
-        )
+        rng = np.random.default_rng(self.seeds[symbol_key])
+        n = self.BASE_MINUTES
+        base_price = self.base_prices[symbol_key]
 
-        # Enough 1-minute candles for:
-        #
-        # 5m  → 300 candles
-        # 15m → 200 candles
-        # 1h  → 120 candles
-        #
-        # 120 hours × 60 minutes = 7200 candles
-        #
-
-        n = 7200
-
-        base_price = self.base_prices[
-            symbol_key
-        ]
-
-        # Small 1-minute movements.
-        returns = rng.normal(
-            loc=0.0,
-            scale=0.00035,
-            size=n
-        )
-
-        closes = (
-            base_price
-            * np.cumprod(
-                1 + returns
-            )
-        )
-
-        # Generate realistic-ish OHLC around close.
-        highs = closes * (
-            1
-            + rng.uniform(
-                0.0001,
-                0.0006,
-                size=n
-            )
-        )
-
-        lows = closes * (
-            1
-            - rng.uniform(
-                0.0001,
-                0.0006,
-                size=n
-            )
-        )
+        returns = rng.normal(0.0, 0.00035, size=n)
+        closes = base_price * np.cumprod(1 + returns)
 
         opens = np.empty(n)
-
         opens[0] = base_price
-
         opens[1:] = closes[:-1]
 
-        volumes = rng.integers(
-            5_000,
-            50_000,
-            size=n
-        )
+        body_high = np.maximum(opens, closes)
+        body_low = np.minimum(opens, closes)
+
+        highs = body_high * (1 + rng.uniform(0.0001, 0.0006, size=n))
+        lows = body_low * (1 - rng.uniform(0.0001, 0.0006, size=n))
+
+        volumes = rng.integers(5_000, 50_000, size=n)
 
         timestamps = pd.date_range(
-            end=pd.Timestamp.now(),
+            end=self._end - pd.Timedelta(minutes=1),
             periods=n,
-            freq="1min"
+            freq="1min",
         )
 
-        df = pd.DataFrame(
-            {
-                "timestamp": timestamps,
-                "open": opens,
-                "high": highs,
-                "low": lows,
-                "close": closes,
-                "volume": volumes,
-            }
-        )
+        df = pd.DataFrame({
+            "timestamp": timestamps,
+            "open": opens,
+            "high": highs,
+            "low": lows,
+            "close": closes,
+            "volume": volumes,
+        })
 
-        self._base_data[symbol_key] = df
+        self._base[symbol_key] = df
+        return df
 
-        return df.copy()
+    def _fetch_history(self, symbol_key, minutes):
+        base = self._base_data(symbol_key).set_index("timestamp")
 
-    # --------------------------------------------------------
-    # Aggregate 1-minute data into timeframe
-    # --------------------------------------------------------
-
-    def get_candles(
-        self,
-        symbol_key: str,
-        interval_minutes: int = None
-    ) -> pd.DataFrame:
-
-        if interval_minutes is None:
-            interval_minutes = (
-                config.CANDLE_INTERVAL_MINUTES
-            )
-
-        base = self._generate_base_data(
-            symbol_key
-        )
-
-        df = base.copy()
-
-        df["timestamp"] = pd.to_datetime(
-            df["timestamp"]
-        )
-
-        df = df.set_index("timestamp")
-
-        rule = f"{interval_minutes}min"
-
-        aggregated = df.resample(rule).agg(
-            {
-                "open": "first",
-                "high": "max",
-                "low": "min",
-                "close": "last",
-                "volume": "sum",
-            }
-        )
-
-        aggregated = aggregated.dropna()
-
-        if interval_minutes == 5:
-            aggregated = aggregated.tail(300)
-
-        elif interval_minutes == 15:
-            aggregated = aggregated.tail(200)
-
-        elif interval_minutes == 60:
-            aggregated = aggregated.tail(120)
-
-        else:
-            aggregated = aggregated.tail(200)
+        aggregated = base.resample(f"{minutes}min").agg({
+            "open": "first",
+            "high": "max",
+            "low": "min",
+            "close": "last",
+            "volume": "sum",
+        }).dropna()
 
         return aggregated.reset_index()
 
-    # --------------------------------------------------------
-    # Get historical candles up to a specific timestamp
-    # --------------------------------------------------------
+    def get_option_chain(self, symbol_key):
+        """Black-Scholes synthetic chain around the last close. Labelled synthetic."""
 
-    def get_candles_asof(
-        self,
-        symbol_key: str,
-        interval_minutes: int = None,
-        end_time=None
-    ) -> pd.DataFrame:
+        spot = float(self._base_data(symbol_key)["close"].iloc[-1])
+        step = config.SYMBOLS[symbol_key]["strike_step"]
+        sigma = self.iv[symbol_key]
 
-        if interval_minutes is None:
-            interval_minutes = (
-                config.CANDLE_INTERVAL_MINUTES
-            )
+        expiry = self._end.normalize() + pd.Timedelta(days=(1 - self._end.weekday()) % 7 or 7)
+        days = max((expiry - self._end).total_seconds() / 86400, 0.25)
+        t = days / 365.0
+        r = 0.065
 
-        if end_time is None:
-            raise ValueError(
-                "end_time is required for get_candles_asof()"
-            )
+        rng = np.random.default_rng(self.seeds[symbol_key] + 1)
+        atm = round(spot / step) * step
 
-        base = self._generate_base_data(
-            symbol_key
-        )
+        strikes = {}
+        for k in range(-15, 16):
+            strike = atm + k * step
+            ce, pe, ce_delta, pe_delta = _black_scholes(spot, strike, t, r, sigma)
 
-        df = base.copy()
+            # OI peaks: puts below spot, calls above spot
+            ce_oi = int(rng.integers(20_000, 60_000) * (1 + max(k, 0) * 0.3) / (1 + 0.15 * abs(k - 4)))
+            pe_oi = int(rng.integers(20_000, 60_000) * (1 + max(-k, 0) * 0.3) / (1 + 0.15 * abs(k + 4)))
 
-        df["timestamp"] = pd.to_datetime(
-            df["timestamp"]
-        )
-
-        end_time = pd.Timestamp(end_time)
-
-        df = df[
-            df["timestamp"] < end_time
-        ]
-
-        if df.empty:
-            return pd.DataFrame()
-
-        df = df.set_index("timestamp")
-
-        rule = f"{interval_minutes}min"
-
-        aggregated = df.resample(rule).agg(
-            {
-                "open": "first",
-                "high": "max",
-                "low": "min",
-                "close": "last",
-                "volume": "sum",
+            strikes[str(int(strike))] = {
+                "CE": {
+                    "trading_symbol": f"{symbol_key}-SYN-{int(strike)}-CE",
+                    "ltp": round(ce, 2),
+                    "open_interest": ce_oi,
+                    "volume": int(rng.integers(1_000, 100_000)),
+                    "greeks": {"delta": round(ce_delta, 4), "iv": sigma * 100},
+                },
+                "PE": {
+                    "trading_symbol": f"{symbol_key}-SYN-{int(strike)}-PE",
+                    "ltp": round(pe, 2),
+                    "open_interest": pe_oi,
+                    "volume": int(rng.integers(1_000, 100_000)),
+                    "greeks": {"delta": round(pe_delta, 4), "iv": sigma * 100},
+                },
             }
-        )
 
-        aggregated = aggregated.dropna()
+        raw = {"underlying_ltp": round(spot, 2), "strikes": strikes}
+        return normalise_option_chain(raw, expiry.date(), source="synthetic")
 
-        if interval_minutes == 5:
-            limit = 300
 
-        elif interval_minutes == 15:
-            limit = 200
+def _norm_cdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
 
-        elif interval_minutes == 60:
-            limit = 120
 
-        else:
-            limit = 200
+def _black_scholes(spot, strike, t, r, sigma):
+    d1 = (math.log(spot / strike) + (r + sigma ** 2 / 2) * t) / (sigma * math.sqrt(t))
+    d2 = d1 - sigma * math.sqrt(t)
 
-        aggregated = aggregated.tail(limit)
+    call = spot * _norm_cdf(d1) - strike * math.exp(-r * t) * _norm_cdf(d2)
+    put = strike * math.exp(-r * t) * _norm_cdf(-d2) - spot * _norm_cdf(-d1)
 
-        return (
-            aggregated
-            .reset_index()
-            .reset_index(drop=True)
-        )
+    return max(call, 0.05), max(put, 0.05), _norm_cdf(d1), _norm_cdf(d1) - 1
+
+
 # ============================================================
 # GROWW DATA PROVIDER
 # ============================================================
 
-class GrowwDataProvider:
+GROWW_INTERVAL_ATTRS = {
+    1: ("CANDLE_INTERVAL_MIN_1", "1minute"),
+    2: ("CANDLE_INTERVAL_MIN_2", "2minute"),
+    3: ("CANDLE_INTERVAL_MIN_3", "3minute"),
+    5: ("CANDLE_INTERVAL_MIN_5", "5minute"),
+    10: ("CANDLE_INTERVAL_MIN_10", "10minute"),
+    15: ("CANDLE_INTERVAL_MIN_15", "15minute"),
+    30: ("CANDLE_INTERVAL_MIN_30", "30minute"),
+    60: ("CANDLE_INTERVAL_HOUR_1", "1hour"),
+    240: ("CANDLE_INTERVAL_HOUR_4", "4hour"),
+    1440: ("CANDLE_INTERVAL_DAY", "1day"),
+}
+
+
+class GrowwDataProvider(BaseDataProvider):
     """
-    Real market-data provider using Groww.
+    Real market data from the Groww Trading API.
 
-    Requires a Groww Trading API subscription with
-    market-data access.
+    Authentication (first match wins), all read from .env:
+        1. GROWW_TOTP_KEY + GROWW_TOTP_SECRET   TOTP flow, no daily approval (recommended)
+        2. GROWW_API_KEY  + GROWW_API_SECRET    key/secret flow, needs daily approval in Groww
+        3. GROWW_ACCESS_TOKEN                   a ready-made token (expires daily ~6 AM IST)
     """
 
-    def __init__(self):
+    name = "groww"
+    uses_real_clock = True
 
-        from growwapi import GrowwAPI
+    def __init__(self, lookback_days=None):
+        super().__init__(lookback_days)
 
-        import os
-
-        auth_token = os.getenv(
-            "GROWW_ACCESS_TOKEN"
-        )
-
-        if not auth_token:
-
+        try:
+            from growwapi import GrowwAPI
+        except ImportError as exc:
             raise RuntimeError(
-                "GROWW_API_AUTH_TOKEN not set."
+                "growwapi is not installed. Run: pip install growwapi pyotp"
+            ) from exc
+
+        self._GrowwAPI = GrowwAPI
+        self.client = None
+        self._authenticate()
+
+    # --------------------------------------------------------
+    # Auth
+    # --------------------------------------------------------
+
+    def _authenticate(self):
+        GrowwAPI = self._GrowwAPI
+
+        totp_key = os.getenv("GROWW_TOTP_KEY", "").strip()
+        totp_secret = os.getenv("GROWW_TOTP_SECRET", "").strip()
+        api_key = os.getenv("GROWW_API_KEY", "").strip()
+        api_secret = os.getenv("GROWW_API_SECRET", "").strip()
+        token = (
+            os.getenv("GROWW_ACCESS_TOKEN", "").strip()
+            or os.getenv("GROWW_API_AUTH_TOKEN", "").strip()
+        )
+
+        try:
+            if totp_key and totp_secret:
+                try:
+                    import pyotp
+                except ImportError as exc:
+                    raise RuntimeError("pyotp is required for TOTP login: pip install pyotp") from exc
+
+                code = pyotp.TOTP(totp_secret.replace(" ", "")).now()
+                token = GrowwAPI.get_access_token(api_key=totp_key, totp=code)
+
+            elif api_key and api_secret:
+                token = GrowwAPI.get_access_token(api_key=api_key, secret=api_secret)
+
+            elif not token:
+                raise RuntimeError(
+                    "No Groww credentials found. Set GROWW_TOTP_KEY and GROWW_TOTP_SECRET "
+                    "(recommended), or GROWW_API_KEY and GROWW_API_SECRET, or "
+                    "GROWW_ACCESS_TOKEN in your .env file."
+                )
+
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"Groww login failed: {exc}") from exc
+
+        if isinstance(token, dict):
+            token = token.get("token") or token.get("access_token") or token.get("accessToken")
+
+        if not token:
+            raise RuntimeError("Groww login returned no access token.")
+
+        self.client = GrowwAPI(token)
+
+    def _call(self, method, **kwargs):
+        """Call an SDK method, re-authenticating once if the token has expired."""
+
+        for attempt in range(2):
+            try:
+                return getattr(self.client, method)(**kwargs)
+            except Exception as exc:
+                text = f"{type(exc).__name__} {exc}".lower()
+                auth_problem = any(
+                    word in text
+                    for word in ["auth", "token", "401", "unauthor", "expired"]
+                )
+
+                if attempt == 0 and auth_problem:
+                    self._authenticate()
+                    continue
+
+                if "forbidden" in text or "403" in text:
+                    raise RuntimeError(
+                        f"Groww refused {method}: {exc}. Market data needs an active "
+                        "Trading API subscription."
+                    ) from exc
+
+                raise RuntimeError(f"Groww {method} failed: {exc}") from exc
+
+    def _const(self, name, fallback):
+        return getattr(self.client, name, None) or getattr(self._GrowwAPI, name, None) or fallback
+
+    # --------------------------------------------------------
+    # Candles
+    # --------------------------------------------------------
+
+    def _interval(self, minutes):
+        if minutes not in GROWW_INTERVAL_ATTRS:
+            raise ValueError(f"Groww does not support a {minutes}-minute candle interval.")
+        attr, fallback = GROWW_INTERVAL_ATTRS[minutes]
+        return self._const(attr, fallback)
+
+    def _fetch_history(self, symbol_key, minutes):
+        sym = config.SYMBOLS[symbol_key]
+
+        days = self.lookback_days.get(minutes, 30)
+        max_days = config.GROWW_MAX_DAYS_PER_REQUEST.get(minutes, 30)
+
+        end = now_ist()
+        start = end - timedelta(days=days)
+
+        rows = []
+        chunk_start = start
+
+        while chunk_start < end:
+            chunk_end = min(chunk_start + timedelta(days=max_days), end)
+
+            response = self._call(
+                "get_historical_candles",
+                exchange=self._const("EXCHANGE_NSE", "NSE"),
+                segment=self._const("SEGMENT_CASH", "CASH"),
+                groww_symbol=sym["groww_symbol"],
+                start_time=chunk_start.strftime("%Y-%m-%d %H:%M:%S"),
+                end_time=chunk_end.strftime("%Y-%m-%d %H:%M:%S"),
+                candle_interval=self._interval(minutes),
             )
 
-        self.client = GrowwAPI(
-            auth_token
-        )
+            rows.extend((response or {}).get("candles") or [])
 
-    def get_candles(
-        self,
-        symbol_key: str,
-        interval_minutes: int = None
-    ) -> pd.DataFrame:
+            chunk_start = chunk_end
+            if chunk_start < end:
+                time.sleep(0.3)  # be gentle with rate limits
 
-        import time as _time
+        return _groww_candles_to_df(rows)
 
-        if interval_minutes is None:
+    def close_times(self, df, minutes):
+        # The last candle of a session closes at market close, not at
+        # timestamp + interval (e.g. the 15:15 hourly candle ends at 15:30).
+        timestamps = pd.to_datetime(df["timestamp"])
+        nominal = timestamps + pd.Timedelta(minutes=minutes)
 
-            interval_minutes = (
-                config.CANDLE_INTERVAL_MINUTES
+        close_h, close_m = _hhmm(config.MARKET_CLOSE)
+        session_end = timestamps.dt.normalize() + pd.Timedelta(hours=close_h, minutes=close_m)
+
+        return nominal.where(nominal <= session_end, session_end)
+
+    # --------------------------------------------------------
+    # Options
+    # --------------------------------------------------------
+
+    def get_nearest_expiry(self, symbol_key):
+        sym = config.SYMBOLS[symbol_key]
+        now = now_ist()
+        today = now.date()
+
+        next_month = (today.replace(day=1) + timedelta(days=32)).replace(day=1)
+
+        expiries = []
+        for year, month in [(today.year, today.month), (next_month.year, next_month.month)]:
+            response = self._call(
+                "get_expiries",
+                exchange=self._const("EXCHANGE_NSE", "NSE"),
+                underlying_symbol=sym["trading_symbol"],
+                year=year,
+                month=month,
             )
+            expiries.extend((response or {}).get("expiries") or [])
 
-        sym = config.SYMBOLS[
-            symbol_key
-        ]
+        close_h, close_m = _hhmm(config.MARKET_CLOSE)
+        after_close = (now.hour, now.minute) >= (close_h, close_m)
 
-        end_ms = int(
-            _time.time() * 1000
+        candidates = []
+        for text in expiries:
+            try:
+                expiry = datetime.strptime(str(text)[:10], "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if expiry > today or (expiry == today and not after_close):
+                candidates.append(expiry)
+
+        if not candidates:
+            raise RuntimeError(f"No upcoming expiry found for {symbol_key}.")
+
+        return min(candidates)
+
+    def get_option_chain(self, symbol_key):
+        sym = config.SYMBOLS[symbol_key]
+        expiry = self.get_nearest_expiry(symbol_key)
+
+        raw = self._call(
+            "get_option_chain",
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            underlying=sym["trading_symbol"],
+            expiry_date=expiry.isoformat(),
         )
 
-        start_ms = (
-            end_ms
-            - config.LOOKBACK_HOURS
-            * 60
-            * 60
-            * 1000
-        )
+        return normalise_option_chain(raw or {}, expiry, source="groww")
 
-        response = self.client.get_historical_candles(
-            exchange=self.client.EXCHANGE_NSE,
-            segment=self.client.SEGMENT_CASH,
-            groww_symbol=f"NSE-{sym['trading_symbol']}",
-            start_time=start_ms,
-            end_time=end_ms,
-            candle_interval=self.client.CANDLE_INTERVAL_MIN_5,
-        )
-        print("Response type:", type(response))
-        print("Response:", response)
-        print("Symbol:", f"NSE-{sym['trading_symbol']}")
-        print("Start:", start_ms)
-        print("End:", end_ms)
-        print("Interval:", self.client.CANDLE_INTERVAL_MIN_5)
-        
-        candles = response["candles"]
 
-        return pd.DataFrame(
-            candles,
-            columns=[
-                "timestamp",
-                "open",
-                "high",
-                "low",
-                "close",
-                "volume",
-            ]
-        )
+def _groww_candles_to_df(rows) -> pd.DataFrame:
+    """
+    Groww candles: [timestamp, open, high, low, close, volume, open_interest]
+    timestamp is "yyyy-MM-ddTHH:mm:ss" (IST) or epoch seconds.
+    """
+
+    if not rows:
+        return pd.DataFrame(columns=CANDLE_COLUMNS)
+
+    records = []
+    for row in rows:
+        row = list(row) + [None] * (7 - len(row))
+        records.append(row[:7])
+
+    df = pd.DataFrame(records, columns=CANDLE_COLUMNS + ["open_interest"])
+
+    stamps = df["timestamp"]
+    if pd.api.types.is_numeric_dtype(stamps):
+        unit = "ms" if stamps.max() > 1e12 else "s"
+        parsed = pd.to_datetime(stamps, unit=unit, utc=True).dt.tz_convert(IST).dt.tz_localize(None)
+    else:
+        parsed = pd.to_datetime(stamps)
+        if parsed.dt.tz is not None:
+            parsed = parsed.dt.tz_convert(IST).dt.tz_localize(None)
+
+    df["timestamp"] = parsed
+    df["volume"] = pd.to_numeric(df["volume"], errors="coerce").fillna(0)
+
+    return df
 
 
 # ============================================================
 # PROVIDER FACTORY
 # ============================================================
 
-def get_provider():
+def get_provider(mode=None, lookback_days=None):
+    mode = (mode or config.DATA_MODE).lower()
 
-    if config.DATA_MODE == "groww":
+    if mode == "groww":
+        return GrowwDataProvider(lookback_days=lookback_days)
 
-        return GrowwDataProvider()
+    if mode != "dummy":
+        raise ValueError(f"Unknown DATA_MODE '{mode}'. Use 'dummy' or 'groww'.")
 
-    return DummyDataProvider()
+    return DummyDataProvider(lookback_days=lookback_days)
