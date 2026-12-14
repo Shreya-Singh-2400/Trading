@@ -16,7 +16,6 @@ import os
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 from dotenv import load_dotenv
 
 import config
@@ -39,24 +38,25 @@ st.set_page_config(
 )
 
 # Home-screen icon for "Add to Home Screen" on iPhone/Android. Streamlit has no
-# setting for it, so add the <link> tags to the page head from a tiny iframe.
-components.html(
+# setting for it, so a small script adds the <link> tags to the page head.
+st.html(
     """
     <script>
-    const doc = window.parent.document;
-    const add = (tag, attrs) => {
-        const el = doc.createElement(tag);
-        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
-        doc.head.appendChild(el);
-    };
-    if (!doc.querySelector('link[rel="apple-touch-icon"]')) {
+    (() => {
+        const doc = document;
+        if (doc.querySelector('link[rel="apple-touch-icon"]')) return;
+        const add = (tag, attrs) => {
+            const el = doc.createElement(tag);
+            Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+            doc.head.appendChild(el);
+        };
         add("link", {rel: "apple-touch-icon", href: "app/static/apple-touch-icon.png"});
         add("link", {rel: "icon", type: "image/png", sizes: "180x180", href: "app/static/apple-touch-icon.png"});
         add("meta", {name: "apple-mobile-web-app-title", content: "Trading"});
-    }
+    })();
     </script>
     """,
-    height=0,
+    unsafe_allow_javascript=True,
 )
 
 st.markdown(ui.CSS, unsafe_allow_html=True)
