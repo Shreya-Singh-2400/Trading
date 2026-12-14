@@ -1,0 +1,362 @@
+"""
+Visual layer for the dashboard: CSS theme and small HTML building blocks.
+
+Kept separate from app.py so the page logic stays readable. Everything here
+returns HTML strings for st.markdown(..., unsafe_allow_html=True). Lines are
+joined without indentation because Markdown treats indented lines as code.
+"""
+
+import re
+from datetime import datetime
+from html import escape
+
+ACCENTS = {
+    "BUY_CALL": "#3DDC97",
+    "BUY_PUT": "#FF6B81",
+    "NO_TRADE": "#F2C14E",
+}
+
+VERDICTS = {
+    "BUY_CALL": "Buy call",
+    "BUY_PUT": "Buy put",
+    "NO_TRADE": "Sit out",
+}
+
+MAX_POINTS = 7  # state 2 + full confirmation + momentum + structure + strength + PCR
+
+
+CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400..700&display=swap');
+
+:root {
+  --ink: #0E1726;
+  --surface: rgba(22, 35, 58, 0.72);
+  --line: rgba(148, 170, 210, 0.16);
+  --text: #EAF0F8;
+  --muted: #93A4BE;
+  --call: #3DDC97;
+  --put: #FF6B81;
+  --wait: #F2C14E;
+  --display: 'Bricolage Grotesque', 'Manrope', system-ui, sans-serif;
+  --body: 'Manrope', system-ui, sans-serif;
+}
+
+.stApp {
+  background:
+    radial-gradient(1100px 560px at 8% -12%, rgba(20, 184, 166, 0.24), transparent 62%),
+    radial-gradient(900px 520px at 108% 6%, rgba(99, 102, 241, 0.24), transparent 60%),
+    radial-gradient(800px 600px at 50% 115%, rgba(16, 185, 129, 0.10), transparent 60%),
+    linear-gradient(180deg, #0E1726 0%, #0A1220 100%);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--body);
+}
+[data-testid="stHeader"] { background: rgba(14, 23, 38, 0.72); backdrop-filter: blur(10px); }
+[data-testid="stSidebar"] { background: rgba(10, 18, 32, 0.92); border-right: 1px solid var(--line); }
+.block-container { max-width: 1080px; padding-top: 2.2rem; padding-bottom: 4rem; }
+.stApp p, .stApp li, .stApp label { font-family: var(--body); }
+.stApp h1, .stApp h2, .stApp h3 { font-family: var(--display); letter-spacing: -0.01em; }
+
+/* ---------- header ---------- */
+.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 1rem; }
+.brand img { width: 40px; height: 40px; border-radius: 11px; }
+.brand .name { font-family: var(--display); font-size: 1.6rem; font-weight: 700; line-height: 1; }
+.brand .pill {
+  margin-left: auto; font-size: 0.78rem; font-weight: 600; padding: 5px 10px;
+  border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+}
+.brand .pill.live { color: var(--call); border-color: rgba(61, 220, 151, 0.35); }
+.brand .pill.fake { color: var(--wait); border-color: rgba(242, 193, 78, 0.35); }
+.stApp p.asof { color: var(--muted); font-size: 0.86rem; margin: 0.2rem 0 1rem; }
+
+/* ---------- signal card (the hero) ---------- */
+.signal {
+  position: relative; overflow: hidden;
+  border-radius: 26px; padding: 22px 22px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  background:
+    radial-gradient(500px 220px at 0% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    var(--surface);
+  backdrop-filter: blur(6px);
+  margin-bottom: 1.1rem;
+}
+.signal .top { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 0.9rem; }
+.signal .top b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.signal .verdict {
+  font-family: var(--display); font-weight: 800; color: var(--accent);
+  font-size: clamp(3rem, 11vw, 5.2rem); line-height: 0.95; letter-spacing: -0.035em;
+  margin: 14px 0 10px;
+}
+.signal .sub { font-size: 1rem; color: var(--text); max-width: 60ch; }
+.pips { display: flex; align-items: center; gap: 5px; margin-top: 12px; color: var(--muted); font-size: 0.85rem; }
+.pips i { width: 18px; height: 6px; border-radius: 3px; background: rgba(148, 170, 210, 0.22); display: inline-block; }
+.pips i.on { background: var(--accent); }
+.pips span { margin-left: 8px; }
+.spark { width: 100%; max-width: 640px; height: auto; margin-top: 14px; display: block; }
+.spark line, .spark .price { vector-effect: non-scaling-stroke; }
+.spark .price { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round;
+  stroke-dasharray: 2000; stroke-dashoffset: 2000; animation: draw 1.4s ease-out 0.15s forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .spark .price { animation: none; stroke-dashoffset: 0; } }
+.levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.levels div { border-top: 1px solid var(--line); padding-top: 8px; }
+.levels small { display: block; color: var(--muted); font-size: 0.78rem; }
+.levels strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+
+/* ---------- contract tickets ---------- */
+.tickets { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 1.1rem; }
+.ticket {
+  border-radius: 20px; padding: 16px 18px; background: var(--surface);
+  border: 1px solid var(--line); border-left: 4px solid var(--edge);
+}
+.ticket .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.ticket .tag { font-size: 0.82rem; font-weight: 700; color: var(--edge); }
+.ticket .exp { font-size: 0.82rem; color: var(--muted); }
+.ticket .strike { font-family: var(--display); font-weight: 700; font-size: 2rem; margin: 6px 0 2px; letter-spacing: -0.02em; }
+.ticket .note { color: var(--muted); font-size: 0.86rem; margin: 4px 0 10px; }
+.ticket .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.ticket .row small { display: block; color: var(--muted); font-size: 0.74rem; }
+.ticket .row strong { font-variant-numeric: tabular-nums; font-size: 0.98rem; }
+.ticket .sym { color: var(--muted); font-size: 0.75rem; margin-top: 10px; word-break: break-all; }
+
+/* ---------- reasons ---------- */
+.reasons { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 1.1rem; }
+.reasons section { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px; }
+.reasons h4 { font-family: var(--display); font-size: 1.05rem; margin: 0 0 8px; color: var(--dot); }
+.reasons ul { margin: 0; padding: 0; list-style: none; }
+.reasons li { position: relative; padding-left: 16px; margin: 6px 0; font-size: 0.92rem; line-height: 1.45; }
+.reasons li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
+
+/* ---------- timeframe tiles ---------- */
+.tfs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 1.3rem; }
+.tf { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; }
+.tf small { color: var(--muted); font-size: 0.78rem; }
+.tf .bias { font-family: var(--display); font-weight: 700; font-size: 1.08rem; color: var(--tone); margin: 2px 0 6px; line-height: 1.15; }
+.tf .nums { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tf .nums b { color: var(--text); font-weight: 600; }
+@media (max-width: 520px) {
+  .tfs { gap: 8px; }
+  .tf { padding: 10px; }
+  .tf .bias { font-size: 0.95rem; }
+  .ticket .row { grid-template-columns: repeat(2, 1fr); }
+}
+
+.section-title { font-family: var(--display); font-size: 1.25rem; font-weight: 700; margin: 0.4rem 0 0.6rem; }
+[data-testid="stExpander"] { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+[data-testid="stExpander"] details { border: none; }
+.stApp p.fineprint { color: var(--muted); font-size: 0.8rem; line-height: 1.5; margin-top: 1.4rem; max-width: 70ch; }
+</style>
+"""
+
+
+def html(*lines):
+    """Join HTML without leading indentation (Markdown would make it a code block)."""
+    return "".join(line.strip() for line in lines)
+
+
+def fmt(value, digits=2, prefix=""):
+    if not isinstance(value, (int, float)):
+        return "–"
+    return f"{prefix}{value:,.{digits}f}"
+
+
+def short_date(text):
+    try:
+        return datetime.strptime(str(text)[:10], "%Y-%m-%d").strftime("%d %b")
+    except ValueError:
+        return str(text)
+
+
+def bias_words(bias):
+    bias = str(bias or "NEUTRAL")
+    tone = "var(--call)" if "BULL" in bias else "var(--put)" if "BEAR" in bias else "var(--muted)"
+    return bias.replace("_", " ").capitalize(), tone
+
+
+# ============================================================
+# BLOCKS
+# ============================================================
+
+def brand(provider_name):
+    live = provider_name == "groww"
+    pill = '<span class="pill live">Live from Groww</span>' if live else '<span class="pill fake">Synthetic test data</span>'
+    return html(
+        '<div class="brand">',
+        '<img src="app/static/apple-touch-icon.png" alt="">',
+        '<span class="name">Trading</span>',
+        pill,
+        "</div>",
+    )
+
+
+def asof_line(asof, last_candle):
+    candle = f", last candle {escape(str(last_candle)[11:16])}" if last_candle else ""
+    return f'<p class="asof">Updated {asof:%d %b, %H:%M} IST{candle}</p>'
+
+
+def plain(text):
+    """STRONGLY_BULLISH -> strongly bullish (rule codes read better in sentences)."""
+    return re.sub(r"\b[A-Z]+(?:_[A-Z]+)+\b", lambda m: m.group(0).replace("_", " ").lower(), str(text))
+
+
+def sparkline(closes, levels, accent):
+    """SVG price line for the latest session, with stop and target marked."""
+
+    if len(closes) < 2:
+        return ""
+
+    prices = [c for _, c in closes]
+    marks = []
+    if levels:
+        marks = [("Stop", levels.get("stop"), "var(--put)"), ("Target", levels.get("target"), "var(--call)")]
+        marks = [(n, v, col) for n, v, col in marks if isinstance(v, (int, float))]
+
+    lo = min(prices + [v for _, v, _ in marks])
+    hi = max(prices + [v for _, v, _ in marks])
+    pad = (hi - lo) * 0.08 or 1
+    lo, hi = lo - pad, hi + pad
+
+    w, h, right = 360.0, 136.0, 300.0  # room on the right for labels, below for the time
+    plot_h = 118.0
+    def y(v):
+        return plot_h - (v - lo) / (hi - lo) * plot_h
+
+    step = right / (len(prices) - 1)
+    pts = " ".join(f"{i * step:.1f},{y(v):.1f}" for i, v in enumerate(prices))
+    area = f"0,{plot_h} {pts} {right:.1f},{plot_h}"
+
+    parts = [
+        f'<svg class="spark" viewBox="0 0 {w:.0f} {h:.0f}" role="img" aria-label="Price today">',
+        '<defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">',
+        f'<stop offset="0%" stop-color="{accent}" stop-opacity="0.28"/>',
+        f'<stop offset="100%" stop-color="{accent}" stop-opacity="0"/>',
+        "</linearGradient></defs>",
+        f'<polygon points="{area}" fill="url(#fill)"/>',
+    ]
+    for name, value, colour in marks:
+        yy = y(value)
+        parts.append(f'<line x1="0" x2="{right}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="{colour}" stroke-width="1" stroke-dasharray="4 4" opacity="0.8"/>')
+        parts.append(f'<text x="{right + 6}" y="{yy + 4:.1f}" fill="{colour}" font-size="11" font-family="Manrope, sans-serif">{name}</text>')
+    lx, ly = right, y(prices[-1])
+    parts += [
+        f'<polyline class="price" points="{pts}"/>',
+        f'<circle cx="{lx}" cy="{ly:.1f}" r="4" fill="{accent}"/>',
+        f'<text x="0" y="{h - 3}" fill="#93A4BE" font-size="10" font-family="Manrope, sans-serif">{escape(closes[0][0])}</text>',
+        f'<text x="{right}" y="{h - 3}" fill="#93A4BE" font-size="10" text-anchor="end" font-family="Manrope, sans-serif">{escape(closes[-1][0])}</text>',
+        "</svg>",
+    ]
+    return "".join(parts)
+
+
+def signal_card(symbol, rec, closes):
+    action = rec["action"]
+    accent = ACCENTS[action]
+    levels = rec.get("levels") or {}
+
+    if action == "NO_TRADE":
+        reason = rec["blockers"][0] if rec["blockers"] else "The rules see no clear edge right now."
+        sub = escape(plain(reason))
+        meter = ""
+    else:
+        side = "rise" if action == "BUY_CALL" else "fall"
+        sub = f"The trend on all three timeframes points to {symbol} continuing to {side}."
+        filled = max(0, min(rec["points"], MAX_POINTS))
+        pips = "".join('<i class="on"></i>' if i < filled else "<i></i>" for i in range(MAX_POINTS))
+        meter = f'<div class="pips">{pips}<span>Confidence {rec["confidence"].lower()}, {rec["points"]} of {MAX_POINTS}</span></div>'
+
+    show_levels = action != "NO_TRADE" and levels
+    level_row = ""
+    if show_levels:
+        level_row = html(
+            '<div class="levels">',
+            f'<div><small>Stop ({symbol})</small><strong>{fmt(levels.get("stop"))}</strong></div>',
+            f'<div><small>Target ({symbol})</small><strong>{fmt(levels.get("target"))}</strong></div>',
+            f'<div><small>15m ATR</small><strong>{fmt(levels.get("atr_15m"))}</strong></div>',
+            "</div>",
+        )
+
+    spot = levels.get("spot") if levels else None
+    if spot is None and closes:
+        spot = closes[-1][1]
+
+    return html(
+        f'<div class="signal" style="--accent:{accent}">',
+        f'<div class="top"><span>{escape(symbol)}</span><span>Spot <b>{fmt(spot)}</b></span></div>',
+        f'<div class="verdict">{VERDICTS[action]}</div>',
+        f'<div class="sub">{sub}</div>',
+        meter,
+        sparkline(closes, levels if show_levels else None, accent),
+        level_row,
+        "</div>",
+    )
+
+
+def ticket(c, tag, edge, note=""):
+    stop = c.get("approx_premium_stop")
+    target = c.get("approx_premium_target")
+    note_html = f'<div class="note">{escape(note)}</div>' if note else ""
+    return html(
+        f'<div class="ticket" style="--edge:{edge}">',
+        f'<div class="head"><span class="tag">{escape(tag)}</span><span class="exp">Expires {short_date(c["expiry"])}</span></div>',
+        f'<div class="strike">{c["strike"]:.0f} {escape(c["side"])}</div>',
+        note_html,
+        '<div class="row">',
+        f'<div><small>Premium</small><strong>{fmt(c.get("ltp"), prefix="₹")}</strong></div>',
+        f'<div><small>Delta</small><strong>{fmt(c.get("delta"), 2)}</strong></div>',
+        f'<div><small>Premium stop</small><strong>{fmt(stop, prefix="₹")}</strong></div>',
+        f'<div><small>Premium target</small><strong>{fmt(target, prefix="₹")}</strong></div>',
+        "</div>",
+        f'<div class="sym">{escape(str(c.get("trading_symbol") or ""))}</div>',
+        "</div>",
+    )
+
+
+def tickets(rec):
+    contract = rec.get("contract")
+    if not contract:
+        return ""
+
+    alert = rec.get("expiry_alert")
+    nxt = rec.get("next_contract")
+    edge = ACCENTS[rec["action"]]
+
+    if alert:
+        cards = [ticket(contract, alert["headline"], "var(--put)", alert["detail"])]
+        if nxt:
+            cards.append(ticket(nxt, "Better odds: next expiry", "var(--call)", nxt.get("why", "")))
+    else:
+        cards = [ticket(contract, "Suggested contract", edge)]
+
+    return '<div class="tickets">' + "".join(cards) + "</div>"
+
+
+def reasons(rec):
+    groups = [
+        ("Why", rec.get("reasons"), "var(--call)"),
+        ("Holding back", rec.get("blockers"), "var(--put)"),
+        ("Watch out", rec.get("warnings"), "var(--wait)"),
+    ]
+    blocks = []
+    for title, items, colour in groups:
+        if not items:
+            continue
+        lis = "".join(f"<li>{escape(plain(item))}</li>" for item in items)
+        blocks.append(f'<section style="--dot:{colour}"><h4>{title}</h4><ul>{lis}</ul></section>')
+    return '<div class="reasons">' + "".join(blocks) + "</div>" if blocks else ""
+
+
+def timeframe_tiles(timeframes):
+    names = {"1h": "1 hour", "15m": "15 min", "5m": "5 min"}
+    tiles = []
+    for key in ["1h", "15m", "5m"]:
+        tf = timeframes.get(key) or {}
+        words, tone = bias_words(tf.get("bias"))
+        tiles.append(html(
+            f'<div class="tf" style="--tone:{tone}">',
+            f"<small>{names[key]}</small>",
+            f'<div class="bias">{escape(words)}</div>',
+            f'<div class="nums">RSI <b>{fmt(tf.get("rsi"), 0)}</b>&nbsp; ADX <b>{fmt(tf.get("adx"), 0)}</b></div>',
+            "</div>",
+        ))
+    return '<div class="tfs">' + "".join(tiles) + "</div>"

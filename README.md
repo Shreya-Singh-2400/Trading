@@ -107,6 +107,16 @@ When the nearest expiry is today or tomorrow (`NEAR_EXPIRY_DAYS` in `config.py`)
 suggestion shows two contracts: the nearest expiry, labelled high risk, and the same trade on
 the next expiry, which loses value to time decay much more slowly.
 
+### Trade assistant (chat)
+
+The dashboard has an "Ask the assistant" chat. It sees the rules' latest analysis (signal,
+reasons, contracts, levels, option chain) and answers questions like "nearest or next expiry?".
+It explains and compares; it doesn't make the call. It needs one of these in `.env`:
+
+- `ANTHROPIC_API_KEY` for Claude (from console.anthropic.com; usage-billed, separate from a
+  Claude.ai subscription), or
+- `OPENAI_API_KEY` for OpenAI (from platform.openai.com).
+
 ### Groww shortcuts
 
 The dashboard sidebar has buttons for the Groww **API keys** page and the **plan /
