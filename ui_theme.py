@@ -27,7 +27,16 @@ MAX_POINTS = 7  # state 2 + full confirmation + momentum + structure + strength 
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400..700&display=swap');
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('app/static/fonts/bricolage-grotesque.woff2') format('woff2');
+  font-weight: 200 800; font-display: swap;
+}
+@font-face {
+  font-family: 'Manrope';
+  src: url('app/static/fonts/manrope.woff2') format('woff2');
+  font-weight: 200 800; font-display: swap;
+}
 
 :root {
   --ink: #0E1726;
@@ -55,13 +64,22 @@ CSS = """
 [data-testid="stHeader"] { background: rgba(14, 23, 38, 0.72); backdrop-filter: blur(10px); }
 [data-testid="stSidebar"] { background: rgba(10, 18, 32, 0.92); border-right: 1px solid var(--line); }
 .block-container { max-width: 1080px; padding-top: 2.2rem; padding-bottom: 4rem; }
-.stApp p, .stApp li, .stApp label { font-family: var(--body); }
-.stApp h1, .stApp h2, .stApp h3 { font-family: var(--display); letter-spacing: -0.01em; }
+/* Streamlit sets its own font on many elements; use Manrope everywhere
+   (icons keep their icon font because they set it on the icon itself). */
+.stApp p, .stApp li, .stApp label, .stApp button, .stApp input, .stApp textarea,
+.stApp [data-testid="stMarkdownContainer"],
+.stApp [data-testid="stMarkdownContainer"] *,
+.stApp [data-testid="stMetric"] *,
+.stApp [data-testid="stCaptionContainer"],
+.stApp [data-testid="stExpander"] summary,
+.stApp [data-testid="stSidebar"] * { font-family: var(--body); }
+.stApp [data-testid="stIconMaterial"] { font-family: 'Material Symbols Rounded'; }
+.stApp h1, .stApp h2, .stApp h3, .stApp [data-testid="stMarkdownContainer"] h4 { font-family: var(--display); letter-spacing: -0.01em; }
 
 /* ---------- header ---------- */
 .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 1rem; }
 .brand img { width: 40px; height: 40px; border-radius: 11px; }
-.brand .name { font-family: var(--display); font-size: 1.6rem; font-weight: 700; line-height: 1; }
+.stApp .brand .name { font-family: var(--display); font-size: 1.6rem; font-weight: 700; line-height: 1; }
 .brand .pill {
   margin-left: auto; font-size: 0.78rem; font-weight: 600; padding: 5px 10px;
   border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
@@ -83,7 +101,7 @@ CSS = """
 }
 .signal .top { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 0.9rem; }
 .signal .top b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
-.signal .verdict {
+.stApp .signal .verdict {
   font-family: var(--display); font-weight: 800; color: var(--accent);
   font-size: clamp(3rem, 11vw, 5.2rem); line-height: 0.95; letter-spacing: -0.035em;
   margin: 14px 0 10px;
@@ -93,12 +111,21 @@ CSS = """
 .pips i { width: 18px; height: 6px; border-radius: 3px; background: rgba(148, 170, 210, 0.22); display: inline-block; }
 .pips i.on { background: var(--accent); }
 .pips span { margin-left: 8px; }
-.spark { width: 100%; max-width: 640px; height: auto; margin-top: 14px; display: block; }
-.spark line, .spark .price { vector-effect: non-scaling-stroke; }
-.spark .price { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round;
-  stroke-dasharray: 2000; stroke-dashoffset: 2000; animation: draw 1.4s ease-out 0.15s forwards; }
+.chart { margin-top: 16px; }
+.chart .plot { position: relative; height: 150px; margin-right: 64px; }
+.chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.chart svg line, .chart svg .price { vector-effect: non-scaling-stroke; }
+.chart .price { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round;
+  stroke-dasharray: 3000; stroke-dashoffset: 3000; animation: draw 1.4s ease-out 0.15s forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
-@media (prefers-reduced-motion: reduce) { .spark .price { animation: none; stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .chart .price { animation: none; stroke-dashoffset: 0; } }
+.chart .dot { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
+  transform: translate(-50%, -50%); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
+.chart .mark { position: absolute; left: calc(100% + 8px); transform: translateY(-50%);
+  font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.chart .times { display: flex; justify-content: space-between; margin-right: 64px; margin-top: 6px;
+  color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) { .chart .plot { height: 120px; } }
 .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
 .levels div { border-top: 1px solid var(--line); padding-top: 8px; }
 .levels small { display: block; color: var(--muted); font-size: 0.78rem; }
@@ -113,7 +140,7 @@ CSS = """
 .ticket .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .ticket .tag { font-size: 0.82rem; font-weight: 700; color: var(--edge); }
 .ticket .exp { font-size: 0.82rem; color: var(--muted); }
-.ticket .strike { font-family: var(--display); font-weight: 700; font-size: 2rem; margin: 6px 0 2px; letter-spacing: -0.02em; }
+.stApp .ticket .strike { font-family: var(--display); font-weight: 700; font-size: 2rem; margin: 6px 0 2px; letter-spacing: -0.02em; }
 .ticket .note { color: var(--muted); font-size: 0.86rem; margin: 4px 0 10px; }
 .ticket .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .ticket .row small { display: block; color: var(--muted); font-size: 0.74rem; }
@@ -123,7 +150,7 @@ CSS = """
 /* ---------- reasons ---------- */
 .reasons { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 1.1rem; }
 .reasons section { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px; }
-.reasons h4 { font-family: var(--display); font-size: 1.05rem; margin: 0 0 8px; color: var(--dot); }
+.stApp .reasons h4 { font-family: var(--display); font-size: 1.05rem; margin: 0 0 8px; color: var(--dot); }
 .reasons ul { margin: 0; padding: 0; list-style: none; }
 .reasons li { position: relative; padding-left: 16px; margin: 6px 0; font-size: 0.92rem; line-height: 1.45; }
 .reasons li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
@@ -132,7 +159,7 @@ CSS = """
 .tfs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 1.3rem; }
 .tf { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; }
 .tf small { color: var(--muted); font-size: 0.78rem; }
-.tf .bias { font-family: var(--display); font-weight: 700; font-size: 1.08rem; color: var(--tone); margin: 2px 0 6px; line-height: 1.15; }
+.stApp .tf .bias { font-family: var(--display); font-weight: 700; font-size: 1.08rem; color: var(--tone); margin: 2px 0 6px; line-height: 1.15; }
 .tf .nums { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tf .nums b { color: var(--text); font-weight: 600; }
 @media (max-width: 520px) {
@@ -142,7 +169,7 @@ CSS = """
   .ticket .row { grid-template-columns: repeat(2, 1fr); }
 }
 
-.section-title { font-family: var(--display); font-size: 1.25rem; font-weight: 700; margin: 0.4rem 0 0.6rem; }
+.stApp .section-title { font-family: var(--display); font-size: 1.25rem; font-weight: 700; margin: 0.4rem 0 0.6rem; }
 [data-testid="stExpander"] { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
 [data-testid="stExpander"] details { border: none; }
 .stApp p.fineprint { color: var(--muted); font-size: 0.8rem; line-height: 1.5; margin-top: 1.4rem; max-width: 70ch; }
@@ -201,7 +228,12 @@ def plain(text):
 
 
 def sparkline(closes, levels, accent):
-    """SVG price line for the latest session, with stop and target marked."""
+    """
+    Price line for the latest session, with stop and target marked.
+
+    The SVG stretches to the card (lines keep their thickness); labels are
+    HTML so they stay the same size on a phone and a wide screen.
+    """
 
     if len(closes) < 2:
         return ""
@@ -217,36 +249,37 @@ def sparkline(closes, levels, accent):
     pad = (hi - lo) * 0.08 or 1
     lo, hi = lo - pad, hi + pad
 
-    w, h, right = 360.0, 136.0, 300.0  # room on the right for labels, below for the time
-    plot_h = 118.0
-    def y(v):
-        return plot_h - (v - lo) / (hi - lo) * plot_h
+    def y(v):  # 0 (top) .. 100 (bottom)
+        return 100 - (v - lo) / (hi - lo) * 100
 
-    step = right / (len(prices) - 1)
-    pts = " ".join(f"{i * step:.1f},{y(v):.1f}" for i, v in enumerate(prices))
-    area = f"0,{plot_h} {pts} {right:.1f},{plot_h}"
+    step = 1000 / (len(prices) - 1)
+    pts = " ".join(f"{i * step:.1f},{y(v):.2f}" for i, v in enumerate(prices))
 
-    parts = [
-        f'<svg class="spark" viewBox="0 0 {w:.0f} {h:.0f}" role="img" aria-label="Price today">',
+    svg = [
+        '<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Price today">',
         '<defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">',
         f'<stop offset="0%" stop-color="{accent}" stop-opacity="0.28"/>',
         f'<stop offset="100%" stop-color="{accent}" stop-opacity="0"/>',
         "</linearGradient></defs>",
-        f'<polygon points="{area}" fill="url(#fill)"/>',
+        f'<polygon points="0,100 {pts} 1000,100" fill="url(#fill)"/>',
     ]
+    labels = []
     for name, value, colour in marks:
         yy = y(value)
-        parts.append(f'<line x1="0" x2="{right}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="{colour}" stroke-width="1" stroke-dasharray="4 4" opacity="0.8"/>')
-        parts.append(f'<text x="{right + 6}" y="{yy + 4:.1f}" fill="{colour}" font-size="11" font-family="Manrope, sans-serif">{name}</text>')
-    lx, ly = right, y(prices[-1])
-    parts += [
-        f'<polyline class="price" points="{pts}"/>',
-        f'<circle cx="{lx}" cy="{ly:.1f}" r="4" fill="{accent}"/>',
-        f'<text x="0" y="{h - 3}" fill="#93A4BE" font-size="10" font-family="Manrope, sans-serif">{escape(closes[0][0])}</text>',
-        f'<text x="{right}" y="{h - 3}" fill="#93A4BE" font-size="10" text-anchor="end" font-family="Manrope, sans-serif">{escape(closes[-1][0])}</text>',
-        "</svg>",
-    ]
-    return "".join(parts)
+        svg.append(f'<line x1="0" x2="1000" y1="{yy:.2f}" y2="{yy:.2f}" stroke="{colour}" stroke-width="1" stroke-dasharray="5 5" opacity="0.85"/>')
+        labels.append(f'<span class="mark" style="top:{yy:.2f}%;color:{colour}">{name}</span>')
+    svg += [f'<polyline class="price" points="{pts}"/>', "</svg>"]
+
+    return html(
+        '<div class="chart">',
+        '<div class="plot">',
+        "".join(svg),
+        f'<span class="dot" style="left:100%;top:{y(prices[-1]):.2f}%"></span>',
+        "".join(labels),
+        "</div>",
+        f'<div class="times"><span>{escape(closes[0][0])}</span><span>{escape(closes[-1][0])}</span></div>',
+        "</div>",
+    )
 
 
 def signal_card(symbol, rec, closes):
