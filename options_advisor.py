@@ -396,7 +396,8 @@ def recommend(symbol, overall, chain=None, now=None, apply_time_filters=False):
         "symbol": symbol,
         "action": action,
         "direction": direction,
-        "confidence": confidence if direction else "LOW",
+        # A blocked trade has no confidence; `points` still shows setup quality.
+        "confidence": confidence if action != "NO_TRADE" else "NONE",
         "points": points,
         "reasons": reasons,
         "blockers": blockers,
@@ -418,7 +419,11 @@ def format_recommendation(result) -> str:
         "=" * 64,
         f"{result['symbol']}  [{result['data_mode']} data, as of {result['asof']:%Y-%m-%d %H:%M}]",
         "=" * 64,
-        f"ACTION: {rec['action'].replace('_', ' ')}   confidence: {rec['confidence']} ({rec['points']} pts)",
+        (
+            f"ACTION: {rec['action'].replace('_', ' ')}   confidence: {rec['confidence']} ({rec['points']} pts)"
+            if rec["action"] != "NO_TRADE"
+            else f"ACTION: NO TRADE   (setup score {rec['points']} pts, but blocked or too weak)"
+        ),
         f"Overall bias: {result['overall']['overall_bias']}   state: {result['overall']['market_state']}",
     ]
 
