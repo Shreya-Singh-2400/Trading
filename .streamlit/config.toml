@@ -1,0 +1,7 @@
+[server]
+# Serves files in ./static at /app/static/ (used for the home-screen icon)
+enableStaticServing = true
+
+[browser]
+# Don't send anonymous usage statistics to Streamlit
+gatherUsageStats = false
