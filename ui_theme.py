@@ -102,6 +102,17 @@ CSS = """
 .daytrend .facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .daytrend .note { grid-column: 1 / -1; color: var(--muted); font-size: 0.82rem; }
 
+/* ---------- levels to watch ---------- */
+.watch { padding: 14px 18px; border-radius: 20px; margin-bottom: 1.1rem; background: var(--surface); border: 1px solid var(--line); }
+.watch h4 { font-size: 1.05rem; margin: 0 0 8px; }
+.watch .row { display: grid; grid-template-columns: 22px 1fr; gap: 2px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.watch .row:first-of-type { border-top: none; }
+.watch .arrow { font-weight: 800; color: var(--tone); }
+.watch .what { font-size: 0.95rem; line-height: 1.45; }
+.watch .what b { font-variant-numeric: tabular-nums; }
+.watch .then { grid-column: 2; color: var(--muted); font-size: 0.86rem; }
+.watch .note { color: var(--muted); font-size: 0.8rem; margin-top: 6px; }
+
 /* ---------- signal card (the hero) ---------- */
 .signal {
   position: relative; overflow: hidden;
@@ -354,7 +365,9 @@ def signal_card(symbol, rec, closes, stats=None):
 
     if action == "NO_TRADE":
         reason = rec["blockers"][0] if rec["blockers"] else "The rules see no clear edge right now."
-        sub = escape(plain(reason))
+        lean = {"BULLISH": ("Leaning call", "var(--call)"), "BEARISH": ("Leaning put", "var(--put)")}.get(rec.get("direction"))
+        lean_html = f'<b style="color:{lean[1]}">{lean[0]}</b>, but held back: ' if lean else "<b>No lean either way.</b> "
+        sub = lean_html + escape(plain(reason))
         meter = ""
     else:
         mode = rec.get("mode")
@@ -501,5 +514,48 @@ def day_trend(symbol, overall, stats, timeframes):
         f'<span class="bias">{escape(words)}{f", {escape(strength)} strength" if strength and strength != "unknown" else ""}</span>',
         f'<div class="facts">{"".join(f"<span>{f}</span>" for f in facts)}</div>',
         f'<div class="note">{escape(symbol)} is {escape(state)} on the 1-hour-weighted view. This is the current trend, not a forecast; it can turn during the day.</div>',
+        "</div>",
+    )
+
+
+def levels_card(symbol, watch):
+    """'If it crosses X, then...' for the nearest levels above and below."""
+
+    if not watch or (not watch["above"] and not watch["below"]):
+        return ""
+
+    rows = []
+    for key, word, tone, arrow, side in [
+        ("above", "above", "var(--call)", "▲", "calls"),
+        ("below", "below", "var(--put)", "▼", "puts"),
+    ]:
+        levels = watch[key]
+        if not levels:
+            continue
+        name, level = levels[0]
+        targets = levels[1:]
+        if targets:
+            then = "Targets: " + ", ".join(
+                f"T{i} <b>{fmt(v)}</b> ({escape(n)})" for i, (n, v) in enumerate(targets, 1)
+            ) + "."
+        else:
+            then = "No further level nearby, so no clear target; trail your stop if it runs."
+        back = "below" if key == "above" else "above"
+        verb = "moves" if key == "above" else "breaks"
+        rows.append(html(
+            f'<div class="row" style="--tone:{tone}">',
+            f'<span class="arrow">{arrow}</span>',
+            f'<span class="what">If {escape(symbol)} {verb} <b>{word} {fmt(level)}</b> ({escape(name)}), '
+            f"the pressure turns {'up' if key == 'above' else 'down'} and {side} are favoured.</span>",
+            f'<span class="then">{then} Stop idea: back {back} {fmt(level)}.</span>',
+            "</div>",
+        ))
+
+    return html(
+        '<div class="watch">',
+        f'<h4>Levels to watch (now {fmt(watch["price"])})</h4>',
+        "".join(rows),
+        '<p class="note">Levels from today\'s high, low and average, yesterday\'s close and 5m / 15m / 1h support and resistance. '
+        "Prices often pause or reverse at these; a clean break with follow-through is what matters. Not a forecast.</p>",
         "</div>",
     )

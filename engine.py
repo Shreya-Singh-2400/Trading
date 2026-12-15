@@ -139,6 +139,55 @@ def price_line(provider, symbol_key, last_5m, asof, one_min=None):
     return {"points": points, "interval": interval, "last": str(pd.Timestamp(session["timestamp"].iloc[-1]))}
 
 
+def levels_to_watch(stats, timeframes, price=None):
+    """
+    Nearest price levels above and below the current price, from today's
+    high / low / average, yesterday's close and the 5m / 15m / 1h support and
+    resistance. Each side lists up to three levels: the one to cross, then up
+    to two targets the move could run to. Levels, not forecasts.
+    """
+
+    tf = {k: (timeframes or {}).get(k) or {} for k in ("5m", "15m", "1h")}
+    stats = stats or {}
+    price = price or stats.get("last") or tf["5m"].get("close")
+    if not isinstance(price, (int, float)):
+        return None
+
+    candidates = [
+        ("today's high", stats.get("high")),
+        ("today's low", stats.get("low")),
+        ("yesterday's close", stats.get("prev_close")),
+        ("today's average", tf["5m"].get("vwap")),
+        ("5-min resistance", tf["5m"].get("resistance")),
+        ("5-min support", tf["5m"].get("support")),
+        ("15-min resistance", tf["15m"].get("resistance")),
+        ("15-min support", tf["15m"].get("support")),
+        ("1-hour resistance", tf["1h"].get("resistance")),
+        ("1-hour support", tf["1h"].get("support")),
+    ]
+    candidates = [(n, float(v)) for n, v in candidates if isinstance(v, (int, float))]
+
+    gap = price * 0.0002          # ignore levels practically at the price
+    merge = price * 0.0005        # treat levels this close as one
+
+    def side(items, reverse):
+        items = sorted(items, key=lambda x: x[1], reverse=reverse)
+        kept = []
+        for name, value in items:
+            if kept and abs(value - kept[-1][1]) <= merge:
+                continue
+            kept.append((name, round(value, 2)))
+        return kept[:3]
+
+    def relabel(name, flip_from, flip_to):
+        # a resistance below the price acts as support (and vice versa)
+        return name.replace(flip_from, f"level, former {flip_from}") if flip_from in name else name
+
+    above = side([(relabel(n, "support", "resistance"), v) for n, v in candidates if v > price + gap], reverse=False)
+    below = side([(relabel(n, "resistance", "support"), v) for n, v in candidates if v < price - gap], reverse=True)
+    return {"price": round(float(price), 2), "above": above, "below": below}
+
+
 def run_live_analysis(provider, symbol_key, include_chain=True):
     """
     Everything the dashboard / CLI needs for one symbol right now.
@@ -244,4 +293,5 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "day_trend": day_trend,
         "styles": {"scalp": scalp, "swing30": swing},
         "day_stats": stats,
+        "levels_to_watch": levels_to_watch(stats, timeframes),
     }
