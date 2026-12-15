@@ -593,3 +593,92 @@ def levels_card(symbol, watch):
         "Prices often pause or reverse at these; a clean break with follow-through is what matters. Not a forecast.</p>",
         "</div>",
     )
+
+
+# ============================================================
+# ALERTS (sound, vibration, notification)
+# ============================================================
+
+ALERT_JS = """
+<script>
+(() => {
+  const msg = %s;
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
+    ctx.resume();
+    const beep = (freq, at) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = freq;
+      o.connect(g); g.connect(ctx.destination);
+      const t = ctx.currentTime + at;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      o.start(t); o.stop(t + 0.3);
+    };
+    %s
+  } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate(%s); } catch (e) {}
+  try {
+    if (msg && window.Notification && Notification.permission === "granted") {
+      new Notification("Trading", { body: msg, icon: "app/static/apple-touch-icon.png", tag: "trading-alert" });
+    }
+  } catch (e) {}
+})();
+</script>
+"""
+
+URGENT_BEEPS = "beep(880, 0); beep(660, 0.32); beep(880, 0.64);"
+INFO_BEEPS = "beep(740, 0); beep(988, 0.3);"
+
+
+def alert_script(message, urgent=True, nonce=""):
+    """Plays a beep (3 tones if urgent), vibrates on phones, and shows a
+    desktop notification if allowed. `nonce` makes each alert re-run."""
+    import json
+
+    return ALERT_JS % (
+        json.dumps(message),
+        URGENT_BEEPS if urgent else INFO_BEEPS,
+        "[250, 120, 250, 120, 250]" if urgent else "[150]",
+    ) + f"<!-- {escape(str(nonce))} -->"
+
+
+ENABLE_ALERTS = """
+<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 2px">
+  <button id="enable-alerts" style="font:600 0.85rem Inter,system-ui,sans-serif;padding:8px 14px;border-radius:10px;
+    border:1px solid rgba(148,170,210,.3);background:rgba(22,35,58,.8);color:#EAF0F8;cursor:pointer">
+    Turn on sound alerts
+  </button>
+  <span id="alerts-state" style="font:0.8rem Inter,system-ui,sans-serif;color:#93A4BE"></span>
+</div>
+<script>
+(() => {
+  const btn = document.getElementById("enable-alerts");
+  const state = document.getElementById("alerts-state");
+  if (!btn || btn.dataset.ready) return;
+  btn.dataset.ready = "1";
+  const show = () => {
+    const n = !window.Notification ? "notifications not available on this connection"
+      : Notification.permission === "granted" ? "notifications on" : "notifications off";
+    state.textContent = (window.__tradingAudio && window.__tradingAudio.state === "running" ? "Sound on, " : "Tap the button once so the browser allows sound; ") + n + ".";
+  };
+  btn.addEventListener("click", async () => {
+    try {
+      const C = window.AudioContext || window.webkitAudioContext;
+      const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
+      await ctx.resume();
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+      o.start(); o.stop(ctx.currentTime + 0.3);
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate(100); } catch (e) {}
+    try { if (window.Notification && Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
+    setTimeout(show, 300);
+  });
+  show();
+})();
+</script>
+"""

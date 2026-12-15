@@ -133,6 +133,9 @@ SWING_STOP_ATR = 1.2            # stop = this x 5-minute ATR
 SWING_TARGET_ATR = 2.0          # target = this x 5-minute ATR
 SWING_MAX_HOLD_MIN = 30
 
+# Dashboard auto-refresh interval (seconds)
+AUTO_REFRESH_SECONDS = int(os.getenv("AUTO_REFRESH_SECONDS", "60"))
+
 # Minimum confidence points for a trade (see options_advisor.py)
 MIN_CONFIDENCE_POINTS = 3
 
