@@ -137,7 +137,7 @@ with auto_col:
 with sound_col:
     st.html(ui.ENABLE_ALERTS, unsafe_allow_javascript=True)
 
-STYLES = {"Scalp": "scalp", "Up to 30 min": "swing30"}
+STYLES = {"Scalp": "scalp", "Up to 30 min": "swing30", "BTST": "btst"}
 cache_key = f"analysis_{symbol}"
 
 

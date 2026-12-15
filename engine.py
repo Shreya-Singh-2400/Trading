@@ -223,6 +223,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     from short_term import scalp_recommend, swing_recommend
     from longterm import long_term_view
     from positions import analyse_positions
+    from btst import btst_recommend
 
     frames = prepare_frames(provider, symbol_key, refresh=True)
     asof = provider.now()
@@ -304,6 +305,11 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
             day_stats=stats, long_term=long_term,
         )
 
+    btst = btst_recommend(
+        symbol_key, one_min, daily, stats, overall, long_term,
+        chain=chain, next_chain=next_chain, now=asof, real_clock=real,
+    )
+
     recommendation = swing
     regular_recommendation = day_trend
 
@@ -322,7 +328,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "recommendation": recommendation,
         "regular_recommendation": regular_recommendation,
         "day_trend": day_trend,
-        "styles": {"scalp": scalp, "swing30": swing},
+        "styles": {"scalp": scalp, "swing30": swing, "btst": btst},
         "day_stats": stats,
         "levels_to_watch": levels_to_watch(stats, timeframes, long_term=long_term),
         "long_term": long_term,

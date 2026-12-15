@@ -8,7 +8,7 @@ one for the same index and raises an alert when:
   - the day trend flips between bullish and bearish
 """
 
-STYLE_NAMES = {"scalp": "Scalp", "swing30": "30-min"}
+STYLE_NAMES = {"scalp": "Scalp", "swing30": "30-min", "btst": "BTST"}
 ACTION_WORDS = {"BUY_CALL": "Buy call", "BUY_PUT": "Buy put", "NO_TRADE": "Sit out"}
 
 

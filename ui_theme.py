@@ -28,6 +28,7 @@ MODE_TAGS = {
     "scalp": ", scalp (1-minute)",
     "swing30": ", up to 30 minutes",
     "opening": ", opening mode",
+    "btst": ", BTST (overnight)",
 }  # state 2 + full confirmation + momentum + structure + strength + PCR
 
 
@@ -396,6 +397,8 @@ def signal_card(symbol, rec, closes, stats=None):
             sub = f"{symbol} broke {edge} and held there."
         elif mode == "scalp":
             sub = f"A 1-minute momentum burst with the 5-minute trend: a quick {side} scalp."
+        elif mode == "btst":
+            sub = f"Today is closing {'strong' if action == 'BUY_CALL' else 'weak'}: a {'call' if action == 'BUY_CALL' else 'put'} to hold overnight for tomorrow's open."
         elif mode == "swing30":
             sub = f"5- and 15-minute trends line up for {symbol} to {side} over the next half hour."
         else:

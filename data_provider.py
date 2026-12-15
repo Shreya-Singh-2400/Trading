@@ -299,7 +299,7 @@ class DummyDataProvider(BaseDataProvider):
         days = pd.bdate_range(end=self._end.normalize() - pd.Timedelta(days=1), periods=280)
         closes = self.base_prices[symbol_key] * 0.9 * np.cumprod(1 + rng.normal(0.0004, 0.009, len(days)))
         closes *= self.base_prices[symbol_key] / closes[-1]  # end near the intraday price
-        opens = np.r_[closes[0], closes[:-1]]
+        opens = np.r_[closes[0], closes[:-1]] * (1 + rng.normal(0.0003, 0.003, len(days)))  # overnight gaps
         spread = np.abs(rng.normal(0, 0.006, len(days))) * closes
         return pd.DataFrame({
             "timestamp": days,
