@@ -105,6 +105,22 @@ CSS = """
 .daytrend .lt-trend { font-weight: 800; font-size: 1.05rem; }
 .daytrend .lt-detail { color: var(--muted); font-size: 0.86rem; }
 
+/* ---------- your positions ---------- */
+.pos { padding: 14px 18px; border-radius: 20px; margin-bottom: 1rem; background: var(--surface);
+  border: 1px solid var(--line); border-left: 4px solid var(--tone); }
+.pos .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pos .name { font-weight: 800; font-size: 1.3rem; letter-spacing: -0.01em; }
+.pos .verdict { font-weight: 800; font-size: 0.85rem; padding: 4px 10px; border-radius: 999px;
+  color: var(--tone); border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent); }
+.pos .meta { color: var(--muted); font-size: 0.84rem; margin: 2px 0 8px; }
+.pos .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.pos .row small { display: block; color: var(--muted); font-size: 0.74rem; }
+.pos .row strong { font-variant-numeric: tabular-nums; }
+.pos .plan { font-size: 0.92rem; line-height: 1.5; margin: 6px 0; }
+.pos .plan b { font-variant-numeric: tabular-nums; }
+.pos ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.86rem; }
+@media (max-width: 520px) { .pos .row { grid-template-columns: repeat(2, 1fr); } }
+
 /* ---------- levels to watch ---------- */
 .watch { padding: 14px 18px; border-radius: 20px; margin-bottom: 1.1rem; background: var(--surface); border: 1px solid var(--line); }
 .watch h4 { font-size: 1.05rem; margin: 0 0 8px; }
@@ -682,3 +698,66 @@ ENABLE_ALERTS = """
 })();
 </script>
 """
+
+
+VERDICT_STYLE = {
+    "HOLD": ("Hold", "var(--call)"),
+    "WATCH": ("Watch", "var(--wait)"),
+    "EXIT": ("Exit", "var(--put)"),
+}
+
+
+def positions_cards(symbol, positions, error=None):
+    """One card per open position on this index, with its exit plan."""
+
+    if error:
+        return f'<p class="asof">Couldn\'t read your positions: {escape(str(error))}</p>'
+    if not positions:
+        return ""
+
+    cards = ['<div class="section-title">Your open positions</div>']
+    for p in positions:
+        word, tone = VERDICT_STYLE.get(p["verdict"], ("Hold", "var(--muted)"))
+        name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
+        exp = f"expires {short_date(p['expiry'])}, " if p.get("expiry") else ""
+        pnl = p.get("pnl")
+        pnl_html = "–"
+        if isinstance(pnl, (int, float)):
+            colour = "var(--call)" if pnl >= 0 else "var(--put)"
+            pnl_html = f'<span style="color:{colour}">{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)</span>'
+
+        plan = []
+        if p.get("stop"):
+            s = p["stop"]
+            word_dir = "below" if p["side"] == "CE" else "above"
+            extra = f" (premium about ₹{p['premium_at_stop']:,.2f} there)" if p.get("premium_at_stop") else ""
+            plan.append(f"<b>Stop:</b> exit if {escape(symbol)} goes {word_dir} <b>{fmt(s['level'])}</b> ({escape(s['name'])}){extra}.")
+        if p.get("target"):
+            t = p["target"]
+            word_dir = "above" if p["side"] == "CE" else "below"
+            plan.append(f"<b>Target:</b> {escape(symbol)} {word_dir} <b>{fmt(t['level'])}</b> ({escape(t['name'])}).")
+        if p.get("premium_stop"):
+            plan.append(f"<b>Premium stop:</b> exit if the premium falls to <b>₹{fmt(p['premium_stop'])}</b> "
+                        f"({config_pct()}% below your buy price).")
+
+        notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or [])
+        cards.append(html(
+            f'<div class="pos" style="--tone:{tone}">',
+            f'<div class="head"><span class="name">{escape(name)}</span><span class="verdict">{word}</span></div>',
+            f'<div class="meta">{exp}{escape(str(p.get("product") or ""))} {escape(p["trading_symbol"])}</div>',
+            '<div class="row">',
+            f'<div><small>Quantity</small><strong>{p["quantity"]:,.0f}</strong></div>',
+            f'<div><small>Your price</small><strong>₹{fmt(p.get("avg_price"))}</strong></div>',
+            f'<div><small>Now</small><strong>₹{fmt(p.get("ltp"))}</strong></div>',
+            f'<div><small>P&amp;L</small><strong>{pnl_html}</strong></div>',
+            "</div>",
+            "".join(f'<div class="plan">{x}</div>' for x in plan),
+            f"<ul>{notes}</ul>" if notes else "",
+            "</div>",
+        ))
+    return "".join(cards)
+
+
+def config_pct():
+    import config
+    return config.POSITION_PREMIUM_STOP_PCT

@@ -26,6 +26,7 @@ SYMBOLS = {
         "trading_symbol": "NIFTY",
         "groww_symbol": "NSE-NIFTY",
         "strike_step": 50,
+        "lot_size": 75,
     },
     "BANKNIFTY": {
         "exchange": "NSE",
@@ -33,6 +34,7 @@ SYMBOLS = {
         "trading_symbol": "BANKNIFTY",
         "groww_symbol": "NSE-BANKNIFTY",
         "strike_step": 100,
+        "lot_size": 35,
     },
 }
 
@@ -132,6 +134,11 @@ SWING_MIN_ADX = 18
 SWING_STOP_ATR = 1.2            # stop = this x 5-minute ATR
 SWING_TARGET_ATR = 2.0          # target = this x 5-minute ATR
 SWING_MAX_HOLD_MIN = 30
+
+# Your open positions (positions.py)
+POSITION_PREMIUM_STOP_PCT = 30   # suggested exit if the premium falls this % below your buy price
+SHOW_POSITIONS = os.getenv("SHOW_POSITIONS", "1").strip() != "0"
+DEMO_POSITIONS = os.getenv("DEMO_POSITIONS", "").strip() == "1"   # dummy mode previews only
 
 # Dashboard auto-refresh interval (seconds)
 AUTO_REFRESH_SECONDS = int(os.getenv("AUTO_REFRESH_SECONDS", "60"))

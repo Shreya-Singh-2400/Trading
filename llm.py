@@ -97,6 +97,7 @@ def analysis_context(result: dict) -> dict:
         "today": result.get("day_stats"),
         "levels_to_watch": result.get("levels_to_watch"),
         "long_term_daily": result.get("long_term"),
+        "my_open_positions": result.get("positions"),
         "data_source": result["data_mode"],
         "as_of_ist": str(result["asof"])[:16],
         "last_completed_5m_candle": result.get("last_candle"),
@@ -136,6 +137,7 @@ How to help:
 - Be honest about risk: time decay, expiry-day risk, stops, position size. No promises.
 - The decision is hers. Don't present anything as certain or as personal financial advice.
 - Point out when the data is stale (market closed, old candles) and suggest pressing Refresh.
+- If she has open positions (my_open_positions), answer about those first: verdict, stop, target, P&L.
 - Keep answers short and scannable for a phone: a direct answer first, then a few bullets.
 
 Rules engine output:
