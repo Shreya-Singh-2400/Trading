@@ -82,6 +82,7 @@ CSS = """
 .brand .pill.live { color: var(--call); border-color: rgba(61, 220, 151, 0.35); }
 .brand .pill.fake { color: var(--wait); border-color: rgba(242, 193, 78, 0.35); }
 .stApp p.asof { color: var(--muted); font-size: 0.86rem; margin: 0.2rem 0 1rem; }
+.stApp p.asof.wait { color: var(--wait); margin-top: -0.6rem; }
 
 /* ---------- signal card (the hero) ---------- */
 .signal {
@@ -212,9 +213,28 @@ def brand(provider_name):
     )
 
 
-def asof_line(asof, last_candle):
-    candle = f", last candle {escape(str(last_candle)[11:16])}" if last_candle else ""
-    return f'<p class="asof">Updated {asof:%d %b, %H:%M} IST{candle}</p>'
+def asof_line(asof, last_candle, chart_last=None, chart_interval=None, market_open=False):
+    """When the data is from, and a note if today's first 5m candle isn't in yet."""
+
+    def when(ts):
+        ts = datetime.fromisoformat(str(ts)[:19])
+        return ts.strftime("%H:%M") if ts.date() == asof.date() else ts.strftime("%d %b %H:%M")
+
+    parts = [f"Updated {asof:%d %b, %H:%M} IST"]
+    if chart_last:
+        parts.append(f"Price line to {when(chart_last)} ({escape(str(chart_interval))} candles)")
+    if last_candle:
+        parts.append(f"Signal uses 5-min candles to {when(last_candle)}")
+
+    note = ""
+    if market_open and last_candle and datetime.fromisoformat(str(last_candle)[:19]).date() != asof.date():
+        note = (
+            '<p class="asof wait">No 5-minute candle from today has finished yet, so the signal '
+            "still reflects the previous session. Refresh after 09:20; trades are held back until "
+            "09:30 anyway.</p>"
+        )
+
+    return f'<p class="asof">{". ".join(parts)}.</p>{note}'
 
 
 def plain(text):

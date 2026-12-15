@@ -153,7 +153,16 @@ rec = result["recommendation"]
 # THE ANSWER
 # ============================================================
 
-st.markdown(ui.asof_line(result["asof"], result.get("last_candle")), unsafe_allow_html=True)
+asof = result["asof"]
+market_open = (
+    provider.uses_real_clock
+    and asof.weekday() < 5
+    and config.MARKET_OPEN <= f"{asof:%H:%M}" < config.MARKET_CLOSE
+)
+st.markdown(
+    ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open),
+    unsafe_allow_html=True,
+)
 st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or []), unsafe_allow_html=True)
 st.markdown(ui.tickets(rec), unsafe_allow_html=True)
 st.markdown(ui.reasons(rec), unsafe_allow_html=True)
