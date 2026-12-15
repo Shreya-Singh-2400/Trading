@@ -70,7 +70,7 @@ def analysis_asof(symbol_key, frames, asof):
     return overall, timeframe_analysis
 
 
-def day_stats(candles, asof):
+def day_stats(candles, asof, official_prev_close=None):
     """Today's open / high / low / last and change vs the previous close."""
     if candles is None or len(candles) == 0:
         return None
@@ -81,7 +81,7 @@ def day_stats(candles, asof):
     before = df[df["timestamp"].dt.date < asof.date()]
     if today.empty:
         return None
-    prev_close = float(before["close"].iloc[-1]) if not before.empty else None
+    prev_close = official_prev_close or (float(before["close"].iloc[-1]) if not before.empty else None)
     last = float(today["close"].iloc[-1])
     return {
         "open": float(today["open"].iloc[0]),
@@ -196,7 +196,11 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     one_min = load_one_min(provider, symbol_key)
     chart = price_line(provider, symbol_key, last_5m, asof, one_min)
 
-    stats = day_stats(one_min if one_min is not None else last_5m, asof)
+    try:
+        official_prev = provider.get_previous_close(symbol_key)
+    except Exception:
+        official_prev = None
+    stats = day_stats(one_min if one_min is not None else last_5m, asof, official_prev)
 
     # The regular 1h-weighted read is the bigger picture ("day trend").
     day_trend = recommendation
@@ -209,7 +213,10 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     # Up to 30 minutes. In the first minutes of the session the 5m/15m rules
     # have little from today, so use the opening-range breakout instead.
     if (real or config.OPENING_MODE_FORCE) and (config.OPENING_MODE_FORCE or in_opening_window(asof)):
-        swing = opening_recommend(symbol_key, one_min, overall, chain=chain, next_chain=next_chain, now=asof)
+        swing = opening_recommend(
+            symbol_key, one_min, overall, chain=chain, next_chain=next_chain, now=asof,
+            prev_close=(stats or {}).get("prev_close"),
+        )
         swing["hold"] = f"up to {config.SWING_MAX_HOLD_MIN} minutes"
     else:
         swing = swing_recommend(
