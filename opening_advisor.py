@@ -126,8 +126,23 @@ def opening_recommend(symbol, one_min, overall, chain=None, next_chain=None, now
     else:
         blockers.append(f"Price is on the wrong side of {avg_name} ({avg:,.2f}) for this breakout.")
 
+    gap_fade = bool(prev_close) and (
+        (below and float(today["open"].iloc[0]) > prev_close and price < prev_close)
+        or (above and float(today["open"].iloc[0]) < prev_close and price > prev_close)
+    )
+
     if (above and bias_1h in BEARISH) or (below and bias_1h in BULLISH):
-        blockers.append(f"Breakout goes against yesterday's 1-hour trend ({bias_1h.replace('_', ' ').lower()}).")
+        if gap_fade:
+            reasons.append(
+                f"Gap fade: the gap {'up' if below else 'down'} has failed and price is back "
+                f"{'below' if below else 'above'} yesterday's close ({prev_close:,.2f})."
+            )
+            warnings.append(
+                f"Counter to yesterday's 1-hour trend ({bias_1h.replace('_', ' ').lower()}); "
+                "allowed because today's open has already reversed. Keep it small."
+            )
+        else:
+            blockers.append(f"Breakout goes against yesterday's 1-hour trend ({bias_1h.replace('_', ' ').lower()}).")
     elif (above and bias_1h in BULLISH) or (below and bias_1h in BEARISH):
         reasons.append(f"In line with yesterday's 1-hour trend ({bias_1h.replace('_', ' ').lower()}).")
         points += 1
