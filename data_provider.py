@@ -78,6 +78,10 @@ class BaseDataProvider:
     def get_option_chain(self, symbol_key: str, expiry=None):
         return None
 
+    def get_previous_close(self, symbol_key: str):
+        """Official previous-session close, or None if the source can't say."""
+        return None
+
     # ---- shared ----
 
     def get_history(self, symbol_key, minutes, refresh=False) -> pd.DataFrame:
@@ -573,6 +577,27 @@ class GrowwDataProvider(BaseDataProvider):
             raise RuntimeError(f"No upcoming expiry found for {symbol_key}.")
 
         return sorted(found)
+
+    def get_previous_close(self, symbol_key):
+        """
+        Yesterday's official close from Groww's live quote
+        (last_price - day_change), which is what the Groww app shows. The
+        last 1-minute candle of the previous session can differ, because the
+        index's official close is calculated after trading ends.
+        """
+
+        sym = config.SYMBOLS[symbol_key]
+        quote = self._call(
+            "get_quote",
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_CASH", "CASH"),
+            trading_symbol=sym["trading_symbol"],
+        ) or {}
+
+        last, change = quote.get("last_price"), quote.get("day_change")
+        if isinstance(last, (int, float)) and isinstance(change, (int, float)):
+            return round(float(last) - float(change), 2)
+        return None
 
     def get_nearest_expiry(self, symbol_key):
         return self.get_upcoming_expiries(symbol_key, need=1)[0]

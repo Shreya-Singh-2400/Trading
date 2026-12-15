@@ -41,7 +41,7 @@ def in_opening_window(now) -> bool:
     return _hhmm(config.MARKET_OPEN) <= t < _hhmm(config.OPENING_MODE_UNTIL)
 
 
-def opening_recommend(symbol, one_min, overall, chain=None, next_chain=None, now=None):
+def opening_recommend(symbol, one_min, overall, chain=None, next_chain=None, now=None, prev_close=None):
     now = pd.Timestamp(now)
     reasons, blockers, warnings = [], [], [
         "Opening mode: based on 1-minute candles and the opening range. Faster but less "
@@ -55,7 +55,8 @@ def opening_recommend(symbol, one_min, overall, chain=None, next_chain=None, now
     today = df[df["timestamp"].dt.date == now.date()] if not df.empty else df
     before = df[df["timestamp"].dt.date < now.date()] if not df.empty else df
 
-    prev_close = float(before["close"].iloc[-1]) if not before.empty else None
+    if prev_close is None:
+        prev_close = float(before["close"].iloc[-1]) if not before.empty else None
     tf1h = overall.get("timeframes", {}).get("1h", {}) if overall else {}
     bias_1h = str(tf1h.get("bias", "NEUTRAL"))
 
