@@ -200,7 +200,7 @@ def _contract_with_levels(chain, side, spot, levels):
     if contract and levels and contract["delta"] is not None and contract["ltp"]:
         delta = abs(contract["delta"])
         risk = delta * config.STOP_ATR_MULT * levels["atr_15m"]
-        reward = delta * config.TARGET_ATR_MULT * levels["atr_15m"]
+        reward = delta * levels.get("premium_target_mult", config.TARGET_ATR_MULT) * levels["atr_15m"]
         contract["approx_premium_stop"] = round(max(contract["ltp"] - risk, 0.05), 2)
         contract["approx_premium_target"] = round(contract["ltp"] + reward, 2)
         contract["premium_note"] = (
@@ -532,7 +532,14 @@ if __name__ == "__main__":
 
     provider = get_provider()
 
+    titles = {"scalp": "SCALP (1-10 min)", "swing30": "UP TO 30 MIN"}
+
     for symbol_key in config.SYMBOLS:
-        print(format_recommendation(run_live_analysis(provider, symbol_key)))
+        result = run_live_analysis(provider, symbol_key)
+        for key, rec in (result.get("styles") or {"main": result["recommendation"]}).items():
+            view = dict(result, recommendation=rec, symbol=f"{symbol_key}  {titles.get(key, '')}")
+            print(format_recommendation(view))
+        ov = result["overall"]
+        print(f"\nDay trend ({symbol_key}): {ov['overall_bias']}, {ov['overall_trend_strength']} strength, {ov['market_state']}")
 
     print("\nDecision support only, not financial advice. Backtest before trading.")

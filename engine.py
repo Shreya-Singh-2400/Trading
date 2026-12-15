@@ -70,6 +70,29 @@ def analysis_asof(symbol_key, frames, asof):
     return overall, timeframe_analysis
 
 
+def day_stats(candles, asof):
+    """Today's open / high / low / last and change vs the previous close."""
+    if candles is None or len(candles) == 0:
+        return None
+    df = candles.copy()
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    asof = pd.Timestamp(asof)
+    today = df[df["timestamp"].dt.date == asof.date()]
+    before = df[df["timestamp"].dt.date < asof.date()]
+    if today.empty:
+        return None
+    prev_close = float(before["close"].iloc[-1]) if not before.empty else None
+    last = float(today["close"].iloc[-1])
+    return {
+        "open": float(today["open"].iloc[0]),
+        "high": float(today["high"].max()),
+        "low": float(today["low"].min()),
+        "last": last,
+        "prev_close": prev_close,
+        "change_pct": (last - prev_close) / prev_close * 100 if prev_close else None,
+    }
+
+
 def load_one_min(provider, symbol_key):
     """1-minute candles (completed only), or None if unavailable."""
     try:
@@ -126,6 +149,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
 
     from options_advisor import recommend
     from opening_advisor import in_opening_window, opening_recommend
+    from short_term import scalp_recommend, swing_recommend
 
     frames = prepare_frames(provider, symbol_key, refresh=True)
     asof = provider.now()
@@ -172,16 +196,26 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     one_min = load_one_min(provider, symbol_key)
     chart = price_line(provider, symbol_key, last_5m, asof, one_min)
 
-    # First minutes of the session: the regular rules have nothing from today
-    # yet, so use the opening-range breakout on 1-minute candles instead.
-    regular_recommendation = None
-    if (provider.uses_real_clock or config.OPENING_MODE_FORCE) and (
-        config.OPENING_MODE_FORCE or in_opening_window(asof)
-    ):
-        regular_recommendation = recommendation
-        recommendation = opening_recommend(
-            symbol_key, one_min, overall, chain=chain, next_chain=next_chain, now=asof,
+    # The regular 1h-weighted read is the bigger picture ("day trend").
+    day_trend = recommendation
+    real = provider.uses_real_clock
+
+    scalp = scalp_recommend(
+        symbol_key, one_min, frames, chain=chain, next_chain=next_chain, now=asof, real_clock=real,
+    )
+
+    # Up to 30 minutes. In the first minutes of the session the 5m/15m rules
+    # have little from today, so use the opening-range breakout instead.
+    if (real or config.OPENING_MODE_FORCE) and (config.OPENING_MODE_FORCE or in_opening_window(asof)):
+        swing = opening_recommend(symbol_key, one_min, overall, chain=chain, next_chain=next_chain, now=asof)
+        swing["hold"] = f"up to {config.SWING_MAX_HOLD_MIN} minutes"
+    else:
+        swing = swing_recommend(
+            symbol_key, timeframes, frames, chain=chain, next_chain=next_chain, now=asof, real_clock=real,
         )
+
+    recommendation = swing
+    regular_recommendation = day_trend
 
     return {
         "symbol": symbol_key,
@@ -197,4 +231,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "chain_error": chain_error,
         "recommendation": recommendation,
         "regular_recommendation": regular_recommendation,
+        "day_trend": day_trend,
+        "styles": {"scalp": scalp, "swing30": swing},
+        "day_stats": day_stats(one_min if one_min is not None else last_5m, asof),
     }

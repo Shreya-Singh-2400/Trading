@@ -146,7 +146,8 @@ if refresh or cache_key not in st.session_state:
 result = st.session_state[cache_key]
 overall = result["overall"]
 timeframe_analysis = result["timeframes"]
-rec = result["recommendation"]
+
+STYLES = {"Scalp": "scalp", "Up to 30 min": "swing30"}
 
 
 # ============================================================
@@ -163,6 +164,18 @@ st.markdown(
     ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open),
     unsafe_allow_html=True,
 )
+st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis), unsafe_allow_html=True)
+
+style_label = st.segmented_control(
+    "Trade style",
+    list(STYLES),
+    default="Scalp",
+    key="trade_style",
+    label_visibility="collapsed",
+    width="stretch",
+) or "Scalp"
+rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
+
 st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or []), unsafe_allow_html=True)
 st.markdown(ui.tickets(rec), unsafe_allow_html=True)
 st.markdown(ui.reasons(rec), unsafe_allow_html=True)
