@@ -95,6 +95,7 @@ def analysis_context(result: dict) -> dict:
         "trade_up_to_30_min": slim(styles.get("swing30")),
         "day_trend_1h_weighted": slim(result.get("day_trend")),
         "today": result.get("day_stats"),
+        "levels_to_watch": result.get("levels_to_watch"),
         "data_source": result["data_mode"],
         "as_of_ist": str(result["asof"])[:16],
         "last_completed_5m_candle": result.get("last_candle"),
