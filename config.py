@@ -114,6 +114,23 @@ OPENING_CONFIRM_CANDLES = 2     # 1-minute closes beyond the range to confirm a 
 OPENING_TARGET_R = 2.0          # target = this many times the risk to the stop
 OPENING_BIG_GAP_PCT = 0.6       # warn when the open gaps more than this % from yesterday
 
+# Scalp (short_term.py): 1-minute momentum bursts, ~1-10 minute holds
+SCALP_START = "09:20"
+SCALP_STOP = "15:10"
+SCALP_BREAKOUT_LOOKBACK = 3     # trigger: close beyond the last N one-minute candles
+SCALP_MIN_ADX = 20
+SCALP_RSI_STRETCH = 78          # 1-minute RSI beyond this (or below 100-this) = exhausted
+SCALP_TARGET_R = 1.5            # target = this many times the risk
+SCALP_MAX_HOLD_MIN = 10
+
+# Up to 30 minutes (short_term.py): 5m/15m trend, 1h as a filter
+SWING_START = "09:30"
+SWING_STOP = "14:50"
+SWING_MIN_ADX = 18
+SWING_STOP_ATR = 1.2            # stop = this x 5-minute ATR
+SWING_TARGET_ATR = 2.0          # target = this x 5-minute ATR
+SWING_MAX_HOLD_MIN = 30
+
 # Minimum confidence points for a trade (see options_advisor.py)
 MIN_CONFIDENCE_POINTS = 3
 

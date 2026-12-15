@@ -22,7 +22,13 @@ VERDICTS = {
     "NO_TRADE": "Sit out",
 }
 
-MAX_POINTS = 7  # state 2 + full confirmation + momentum + structure + strength + PCR
+MAX_POINTS = 7
+
+MODE_TAGS = {
+    "scalp": ", scalp (1-minute)",
+    "swing30": ", up to 30 minutes",
+    "opening": ", opening mode",
+}  # state 2 + full confirmation + momentum + structure + strength + PCR
 
 
 CSS = """
@@ -83,6 +89,18 @@ CSS = """
 .brand .pill.fake { color: var(--wait); border-color: rgba(242, 193, 78, 0.35); }
 .stApp p.asof { color: var(--muted); font-size: 0.86rem; margin: 0.2rem 0 1rem; }
 .stApp p.asof.wait { color: var(--wait); margin-top: -0.6rem; }
+
+/* ---------- day trend strip ---------- */
+.daytrend {
+  display: grid; grid-template-columns: 1fr; gap: 4px;
+  padding: 14px 18px; border-radius: 20px; margin-bottom: 1rem;
+  background: var(--surface); border: 1px solid var(--line);
+}
+.daytrend .label { color: var(--muted); font-size: 0.82rem; }
+.daytrend .bias { font-weight: 800; font-size: 1.2rem; margin-bottom: 4px; color: var(--tone); letter-spacing: -0.01em; }
+.daytrend .facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.86rem; }
+.daytrend .facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.daytrend .note { grid-column: 1 / -1; color: var(--muted); font-size: 0.82rem; }
 
 /* ---------- signal card (the hero) ---------- */
 .signal {
@@ -307,14 +325,20 @@ def signal_card(symbol, rec, closes):
         sub = escape(plain(reason))
         meter = ""
     else:
-        opening = rec.get("mode") == "opening"
-        if opening:
+        mode = rec.get("mode")
+        side = "rise" if action == "BUY_CALL" else "fall"
+        if mode == "opening":
             edge = "above the opening range high" if action == "BUY_CALL" else "below the opening range low"
             sub = f"{symbol} broke {edge} and held there."
+        elif mode == "scalp":
+            sub = f"A 1-minute momentum burst with the 5-minute trend: a quick {side} scalp."
+        elif mode == "swing30":
+            sub = f"5- and 15-minute trends line up for {symbol} to {side} over the next half hour."
         else:
-            side = "rise" if action == "BUY_CALL" else "fall"
             sub = f"The trend on all three timeframes points to {symbol} continuing to {side}."
-        top = 4 if opening else MAX_POINTS
+        if rec.get("hold"):
+            sub += f" Hold {rec['hold']}."
+        top = 4 if mode == "opening" else rec.get("max_points", MAX_POINTS)
         filled = max(0, min(rec["points"], top))
         pips = "".join('<i class="on"></i>' if i < filled else "<i></i>" for i in range(top))
         meter = f'<div class="pips">{pips}<span>Confidence {rec["confidence"].lower()}, {rec["points"]} of {top}</span></div>'
@@ -336,7 +360,7 @@ def signal_card(symbol, rec, closes):
 
     return html(
         f'<div class="signal" style="--accent:{accent}">',
-        f'<div class="top"><span>{escape(symbol)}{" · opening mode" if rec.get("mode") == "opening" else ""}</span><span>Spot <b>{fmt(spot)}</b></span></div>',
+        f'<div class="top"><span>{escape(symbol)}{MODE_TAGS.get(rec.get("mode"), "")}</span><span>Spot <b>{fmt(spot)}</b></span></div>',
         f'<div class="verdict">{VERDICTS[action]}</div>',
         f'<div class="sub">{sub}</div>',
         meter,
@@ -414,3 +438,36 @@ def timeframe_tiles(timeframes):
             "</div>",
         ))
     return '<div class="tfs">' + "".join(tiles) + "</div>"
+
+
+def day_trend(symbol, overall, stats, timeframes):
+    """The bigger picture for the rest of the session (the 1h-weighted read)."""
+
+    words, tone = bias_words(overall.get("overall_bias"))
+    strength = str(overall.get("overall_trend_strength", "")).lower()
+    state = plain(overall.get("market_state", "")).replace(" / ", ", ")
+
+    facts = []
+    if stats:
+        if stats.get("change_pct") is not None:
+            facts.append(f"Today <b>{stats['change_pct']:+.2f}%</b>")
+        facts.append(f"Open <b>{fmt(stats['open'])}</b>")
+        facts.append(f"High <b>{fmt(stats['high'])}</b>")
+        facts.append(f"Low <b>{fmt(stats['low'])}</b>")
+
+    tf1h, tf15 = timeframes.get("1h") or {}, timeframes.get("15m") or {}
+    sup = tf1h.get("support") or tf15.get("support")
+    res = tf1h.get("resistance") or tf15.get("resistance")
+    if sup:
+        facts.append(f"Support <b>{fmt(sup)}</b>")
+    if res:
+        facts.append(f"Resistance <b>{fmt(res)}</b>")
+
+    return html(
+        f'<div class="daytrend" style="--tone:{tone}">',
+        '<span class="label">Day trend</span>',
+        f'<span class="bias">{escape(words)}{f", {escape(strength)} strength" if strength and strength != "unknown" else ""}</span>',
+        f'<div class="facts">{"".join(f"<span>{f}</span>" for f in facts)}</div>',
+        f'<div class="note">{escape(symbol)} is {escape(state)} on the 1-hour-weighted view. This is the current trend, not a forecast; it can turn during the day.</div>',
+        "</div>",
+    )

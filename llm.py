@@ -84,12 +84,20 @@ def analysis_context(result: dict) -> dict:
         "support", "resistance", "warnings",
     ]
 
+    def slim(r):
+        return {k: r.get(k) for k in keep_rec + ["mode", "hold"]} if r else None
+
+    styles = result.get("styles") or {}
+
     return {
         "symbol": result["symbol"],
+        "scalp_1_to_10_min": slim(styles.get("scalp")),
+        "trade_up_to_30_min": slim(styles.get("swing30")),
+        "day_trend_1h_weighted": slim(result.get("day_trend")),
+        "today": result.get("day_stats"),
         "data_source": result["data_mode"],
         "as_of_ist": str(result["asof"])[:16],
         "last_completed_5m_candle": result.get("last_candle"),
-        "recommendation": {k: rec.get(k) for k in keep_rec},
         "multi_timeframe": {
             k: overall.get(k) for k in [
                 "overall_bias", "weighted_score", "market_state", "timeframe_agreement",
@@ -107,10 +115,12 @@ def analysis_context(result: dict) -> dict:
 ASSISTANT_RULES = """You are the trade assistant inside Shreya's personal NIFTY / BANKNIFTY options dashboard.
 She reads you on her phone, often away from her laptop, to help decide whether and what to trade.
 
-A fixed rules engine has already analysed the market. Its results are in the JSON below: the
-CALL / PUT / NO-TRADE suggestion, the reasons, what is blocking a trade, the warnings, the
-suggested contracts (nearest and, near expiry, the next expiry), stop/target levels, option-chain
-context, and each timeframe's trend.
+A fixed rules engine has already analysed the market. Its results are in the JSON below, with
+three reads per index: a SCALP (1-10 minute hold, from 1-minute candles), a TRADE UP TO 30 MINUTES
+(5m/15m candles), and the DAY TREND (1-hour-weighted bigger picture). Each has a CALL / PUT /
+NO-TRADE suggestion, reasons, what blocks it, warnings, suggested contracts (nearest and, near
+expiry, the next expiry), stop/target levels and option-chain context. She mostly scalps, so
+lead with the scalp read unless she asks otherwise.
 
 How to help:
 - Answer from this data. Quote the actual numbers (strike, premium, delta, stop, target, RSI).
