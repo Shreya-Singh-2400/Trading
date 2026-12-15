@@ -12,6 +12,7 @@ The AI explains the deterministic analysis. It never generates the signal.
 Run:  streamlit run app.py
 """
 
+import hmac
 import os
 import time
 
@@ -62,6 +63,43 @@ st.html(
 )
 
 st.markdown(ui.CSS, unsafe_allow_html=True)
+
+
+# ============================================================
+# PASSWORD (set APP_PASSWORD in .env; required when opened from outside home)
+# ============================================================
+
+def require_password():
+    expected = os.getenv("APP_PASSWORD", "").strip()
+    if not expected or st.session_state.get("signed_in"):
+        return
+
+    st.markdown(ui.brand(config.DATA_MODE), unsafe_allow_html=True)
+
+    locked_until = st.session_state.get("locked_until", 0)
+    if time.time() < locked_until:
+        st.error(f"Too many wrong tries. Try again in {int(locked_until - time.time())} seconds.")
+        st.stop()
+
+    with st.form("sign_in"):
+        entered = st.text_input("Password", type="password")
+        ok = st.form_submit_button("Open dashboard", width="stretch")
+
+    if ok:
+        if hmac.compare_digest(entered.encode(), expected.encode()):
+            st.session_state["signed_in"] = True
+            st.session_state.pop("failed_tries", None)
+            st.rerun()
+        tries = st.session_state.get("failed_tries", 0) + 1
+        st.session_state["failed_tries"] = tries
+        if tries >= 5:
+            st.session_state["locked_until"] = time.time() + 60
+            st.session_state["failed_tries"] = 0
+        st.error("Wrong password.")
+    st.stop()
+
+
+require_password()
 
 
 # ============================================================

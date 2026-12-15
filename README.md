@@ -101,6 +101,29 @@ python main_flow.py           # CrewAI flow with LLM explanation (needs OPENAI_A
 
 This only works on the same Wi-Fi, and only while the laptop is running it.
 
+### Use it away from home (laptop stays at home)
+
+Use [Tailscale](https://tailscale.com), a free private network between your own devices. The
+dashboard is reachable only from devices signed in to your Tailscale account, never from the
+public internet.
+
+1. Set a password: add `APP_PASSWORD=<something strong>` to `.env`.
+2. Install Tailscale on the laptop and the phone and sign in with the **same** account on both.
+3. On the laptop, start the dashboard (`start_dashboard.bat`, or `streamlit run app.py`), then in a
+   terminal run once:
+   ```
+   tailscale serve --bg 8501
+   ```
+   It prints an address like `https://your-laptop.your-tailnet.ts.net`. If Tailscale asks to
+   enable HTTPS certificates, follow the link it shows.
+4. On the phone, with Tailscale switched on, open that address (mobile data is fine), enter the
+   password and add it to the home screen. Over https, the phone can also show notifications.
+
+Keep the laptop plugged in and awake: Windows Settings → System → Power → "When plugged in, put my
+device to sleep after" → **Never** (the screen can still turn off), and set closing the lid to
+**Do nothing** if you close it. To start the dashboard automatically when you log in, press
+`Win + R`, type `shell:startup` and put a shortcut to `start_dashboard.bat` in that folder.
+
 ### Expiry-day contracts
 
 When the nearest expiry is today or tomorrow (`NEAR_EXPIRY_DAYS` in `config.py`), the
