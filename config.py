@@ -47,6 +47,7 @@ TIMEFRAMES = {
 # Candles kept per timeframe after indicators are computed
 # (indicators are computed on the full fetched history first).
 CANDLE_LIMITS = {
+    1: 800,
     60: 200,
     15: 300,
     5: 375,
@@ -60,6 +61,7 @@ MIN_CANDLES_FOR_ANALYSIS = 60
 # 15m: 30 days  ~ 21 sessions x 25 candles
 # 1h:  90 days  ~ 62 sessions x 7 candles
 GROWW_LOOKBACK_DAYS = {
+    1: 4,     # 1-minute candles: only for the live price line, not the signal
     5: 10,
     15: 30,
     60: 90,
@@ -103,6 +105,14 @@ RSI_CHASE_LIMIT_SHORT = 28
 # Time-of-day gates (only applied to real-clock data, i.e. Groww mode)
 NO_TRADE_BEFORE = "09:30"       # skip the opening auction volatility
 NO_NEW_TRADES_AFTER = "14:45"   # little time left for an intraday option buy
+
+# Opening mode (opening_advisor.py): before this time the dashboard uses an
+# opening-range breakout on 1-minute candles instead of the regular rules.
+OPENING_MODE_UNTIL = "09:30"
+OPENING_RANGE_MINUTES = 5       # 09:15-09:20 sets the opening range
+OPENING_CONFIRM_CANDLES = 2     # 1-minute closes beyond the range to confirm a breakout
+OPENING_TARGET_R = 2.0          # target = this many times the risk to the stop
+OPENING_BIG_GAP_PCT = 0.6       # warn when the open gaps more than this % from yesterday
 
 # Minimum confidence points for a trade (see options_advisor.py)
 MIN_CONFIDENCE_POINTS = 3
@@ -153,3 +163,4 @@ LLM_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.6-luna")
 
 # Claude is used instead of OpenAI when ANTHROPIC_API_KEY is set
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+OPENING_MODE_FORCE = os.getenv("OPENING_MODE_FORCE", "").strip() == "1"  # for testing only

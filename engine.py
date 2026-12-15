@@ -70,6 +70,52 @@ def analysis_asof(symbol_key, frames, asof):
     return overall, timeframe_analysis
 
 
+def load_one_min(provider, symbol_key):
+    """1-minute candles (completed only), or None if unavailable."""
+    try:
+        df = provider.get_candles(symbol_key, 1)
+        return df if df is not None and len(df) >= 2 else None
+    except Exception:
+        return None
+
+
+def price_line(provider, symbol_key, last_5m, asof, one_min=None):
+    """
+    Points for the dashboard's price line: the latest session's 1-minute
+    closes (so the open shows up within minutes), falling back to 5-minute
+    candles if 1-minute data isn't available. Display only: the signal
+    always comes from 5m / 15m / 1h candles.
+    """
+
+    asof = pd.Timestamp(asof)
+    candles, interval = None, None
+
+    if one_min is not None:
+        candles, interval = one_min, "1 min"
+
+    if candles is None:
+        candles, interval = last_5m, "5 min"
+
+    if candles is None or candles.empty:
+        return {"points": [], "interval": interval, "last": None}
+
+    stamps = pd.to_datetime(candles["timestamp"])
+    last_day = stamps.iloc[-1].date()
+    session = candles[stamps.dt.date == last_day]
+
+    # Just after the open there are only a couple of points: show the
+    # previous session too so the line has context.
+    if len(session) < 3:
+        session = candles.tail(len(session) + (375 if interval == "1 min" else 75))
+
+    def label(ts):
+        ts = pd.Timestamp(ts)
+        return ts.strftime("%H:%M") if ts.date() == asof.date() else ts.strftime("%d %b %H:%M")
+
+    points = [(label(t), float(c)) for t, c in zip(session["timestamp"], session["close"])]
+    return {"points": points, "interval": interval, "last": str(pd.Timestamp(session["timestamp"].iloc[-1]))}
+
+
 def run_live_analysis(provider, symbol_key, include_chain=True):
     """
     Everything the dashboard / CLI needs for one symbol right now.
@@ -79,6 +125,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     """
 
     from options_advisor import recommend
+    from opening_advisor import in_opening_window, opening_recommend
 
     frames = prepare_frames(provider, symbol_key, refresh=True)
     asof = provider.now()
@@ -122,27 +169,32 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     last_5m = frames["5m"]
     last_5m = last_5m[last_5m["close_time"] <= pd.Timestamp(asof)]
 
-    # Closes of the latest session (for the price line on the dashboard)
-    session_closes = []
-    if not last_5m.empty:
-        last_day = pd.Timestamp(last_5m["timestamp"].iloc[-1]).date()
-        today = last_5m[pd.to_datetime(last_5m["timestamp"]).dt.date == last_day]
-        if len(today) < 12:  # very early in a session: include the previous one too
-            today = last_5m.tail(len(today) + 75)
-        session_closes = [
-            (pd.Timestamp(t).strftime("%H:%M"), float(c))
-            for t, c in zip(today["timestamp"], today["close"])
-        ]
+    one_min = load_one_min(provider, symbol_key)
+    chart = price_line(provider, symbol_key, last_5m, asof, one_min)
+
+    # First minutes of the session: the regular rules have nothing from today
+    # yet, so use the opening-range breakout on 1-minute candles instead.
+    regular_recommendation = None
+    if (provider.uses_real_clock or config.OPENING_MODE_FORCE) and (
+        config.OPENING_MODE_FORCE or in_opening_window(asof)
+    ):
+        regular_recommendation = recommendation
+        recommendation = opening_recommend(
+            symbol_key, one_min, overall, chain=chain, next_chain=next_chain, now=asof,
+        )
 
     return {
         "symbol": symbol_key,
         "data_mode": provider.name,
         "asof": asof,
         "last_candle": str(last_5m["timestamp"].iloc[-1]) if not last_5m.empty else None,
-        "session_closes": session_closes,
+        "session_closes": chart["points"],
+        "chart_interval": chart["interval"],
+        "chart_last": chart["last"],
         "overall": overall,
         "timeframes": timeframes,
         "chain": chain,
         "chain_error": chain_error,
         "recommendation": recommendation,
+        "regular_recommendation": regular_recommendation,
     }
