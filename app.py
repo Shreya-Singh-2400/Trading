@@ -13,11 +13,13 @@ Run:  streamlit run app.py
 """
 
 import os
+import time
 
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
 
+import alerts
 import config
 import llm
 import ui_theme as ui
@@ -124,65 +126,123 @@ with pick:
 with again:
     refresh = st.button("Refresh", icon=":material/refresh:", width="stretch")
 
+auto_col, sound_col = st.columns([1, 2], vertical_alignment="center")
+with auto_col:
+    auto = st.toggle(
+        f"Auto-refresh every {config.AUTO_REFRESH_SECONDS}s",
+        value=True,
+        key="auto_refresh",
+        help="Re-reads the market automatically and alerts you when a signal or the day trend changes.",
+    )
+with sound_col:
+    st.html(ui.ENABLE_ALERTS, unsafe_allow_javascript=True)
 
-# ============================================================
-# ANALYSIS (kept in session state so button clicks don't refetch)
-# ============================================================
-
+STYLES = {"Scalp": "scalp", "Up to 30 min": "swing30"}
 cache_key = f"analysis_{symbol}"
 
-if refresh or cache_key not in st.session_state:
-    with st.spinner(f"Reading {symbol}..."):
-        try:
-            st.session_state[cache_key] = run_live_analysis(provider, symbol)
-            st.session_state.pop(f"ai_{symbol}", None)
-        except Exception as exc:
-            st.error(f"Analysis failed: {exc}")
-            if "forbidden" in str(exc).lower() or "login" in str(exc).lower():
-                st.info("This usually means the Groww plan lapsed or the TOTP key changed.")
-                groww_shortcuts(heading=False)
-            st.stop()
 
+def fetch(force=False):
+    """Run the analysis if forced or the cached one is older than the refresh interval."""
+    stamp_key = f"fetched_{symbol}"
+    age = time.time() - st.session_state.get(stamp_key, 0)
+    if not force and cache_key in st.session_state and age < config.AUTO_REFRESH_SECONDS - 5:
+        return st.session_state[cache_key]
+
+    try:
+        result = run_live_analysis(provider, symbol)
+    except Exception as exc:
+        if cache_key in st.session_state:  # keep showing the last good read
+            st.warning(f"Couldn't refresh just now ({exc}); showing the previous read.")
+            return st.session_state[cache_key]
+        st.error(f"Analysis failed: {exc}")
+        if "forbidden" in str(exc).lower() or "login" in str(exc).lower():
+            st.info("This usually means the Groww plan lapsed or the TOTP key changed.")
+            groww_shortcuts(heading=False)
+        st.stop()
+
+    # Alerts: compare with the previous read of this index
+    snap_key = f"snap_{symbol}"
+    messages = alerts.changes(symbol, st.session_state.get(snap_key), alerts.snapshot(result))
+    st.session_state[snap_key] = alerts.snapshot(result)
+    if messages:
+        log = st.session_state.setdefault("alert_log", [])
+        stamp = f"{result['asof']:%H:%M}"
+        for m in messages:
+            log.insert(0, (stamp, m))
+        del log[20:]
+        st.session_state["pending_alerts"] = messages
+
+    st.session_state[cache_key] = result
+    st.session_state[stamp_key] = time.time()
+    st.session_state.pop(f"ai_{symbol}", None)
+    return result
+
+
+# ============================================================
+# THE LIVE PART (re-runs on its own when auto-refresh is on)
+# ============================================================
+
+@st.fragment(run_every=config.AUTO_REFRESH_SECONDS if auto else None)
+def live_view(force):
+    result = fetch(force)
+    overall = result["overall"]
+    timeframe_analysis = result["timeframes"]
+
+    pending = st.session_state.pop("pending_alerts", None)
+    if pending:
+        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "exiting", "turned"))
+        for m in pending:
+            st.toast(m, icon=":material/notifications_active:", duration="long")
+        st.html(
+            ui.alert_script(" | ".join(pending), urgent=urgent, nonce=time.time()),
+            unsafe_allow_javascript=True,
+        )
+
+    asof = result["asof"]
+    market_open = (
+        provider.uses_real_clock
+        and asof.weekday() < 5
+        and config.MARKET_OPEN <= f"{asof:%H:%M}" < config.MARKET_CLOSE
+    )
+    st.markdown(
+        ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open),
+        unsafe_allow_html=True,
+    )
+
+    log = st.session_state.get("alert_log")
+    if log:
+        with st.expander(f"Alerts today ({len(log)})", icon=":material/notifications:"):
+            for stamp, m in log:
+                st.write(f"**{stamp}** {m}")
+
+    st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
+
+    style_label = st.segmented_control(
+        "Trade style",
+        list(STYLES),
+        default="Scalp",
+        key="trade_style",
+        label_visibility="collapsed",
+        width="stretch",
+    ) or "Scalp"
+    rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
+
+    st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats")), unsafe_allow_html=True)
+    st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
+    st.markdown(ui.tickets(rec), unsafe_allow_html=True)
+    st.markdown(ui.reasons(rec), unsafe_allow_html=True)
+
+    st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
+    st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+
+
+live_view(refresh)
+
+# The sections below use the latest read (they update on the next full page run).
 result = st.session_state[cache_key]
 overall = result["overall"]
 timeframe_analysis = result["timeframes"]
-
-STYLES = {"Scalp": "scalp", "Up to 30 min": "swing30"}
-
-
-# ============================================================
-# THE ANSWER
-# ============================================================
-
-asof = result["asof"]
-market_open = (
-    provider.uses_real_clock
-    and asof.weekday() < 5
-    and config.MARKET_OPEN <= f"{asof:%H:%M}" < config.MARKET_CLOSE
-)
-st.markdown(
-    ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open),
-    unsafe_allow_html=True,
-)
-st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
-
-style_label = st.segmented_control(
-    "Trade style",
-    list(STYLES),
-    default="Scalp",
-    key="trade_style",
-    label_visibility="collapsed",
-    width="stretch",
-) or "Scalp"
-rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
-
-st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats")), unsafe_allow_html=True)
-st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
-st.markdown(ui.tickets(rec), unsafe_allow_html=True)
-st.markdown(ui.reasons(rec), unsafe_allow_html=True)
-
-st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
-st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+rec = result.get("styles", {}).get(STYLES[st.session_state.get("trade_style") or "Scalp"]) or result["recommendation"]
 
 
 # ============================================================
