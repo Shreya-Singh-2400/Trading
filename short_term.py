@@ -201,9 +201,9 @@ def scalp_recommend(symbol, one_min, frames, chain=None, next_chain=None, now=No
 # UP TO 30 MINUTES (5m / 15m, 1h filter)
 # ============================================================
 
-def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now=None, real_clock=True, day_stats=None):
+def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now=None, real_clock=True, day_stats=None, long_term=None):
     base = _base(symbol, "swing30", chain)
-    base["max_points"], base["min_points"] = 5, 3
+    base["max_points"], base["min_points"] = 6, 3
     base["hold"] = f"up to {config.SWING_MAX_HOLD_MIN} minutes"
     reasons, blockers, warnings = base["reasons"], base["blockers"], base["warnings"]
 
@@ -247,6 +247,13 @@ def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now
     elif (up and b1h in BULLISH) or (not up and b1h in BEARISH):
         reasons.append(f"The 1-hour trend agrees ({say(b1h)}).")
         points += 1
+
+    lt = (long_term or {}).get("trend")
+    if lt == ("Uptrend" if up else "Downtrend"):
+        reasons.append(f"The long-term trend (daily, about a year) agrees: {lt.lower()}.")
+        points += 1
+    elif lt in ("Uptrend", "Downtrend"):
+        warnings.append(f"Against the long-term trend (daily): {lt.lower()}. Moves against it tend to be shorter.")
 
     adx5 = _num(tf5.get("adx"))
     if adx5 is not None and adx5 < config.SWING_MIN_ADX:

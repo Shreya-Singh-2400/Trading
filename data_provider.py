@@ -266,6 +266,9 @@ class DummyDataProvider(BaseDataProvider):
         return df
 
     def _fetch_history(self, symbol_key, minutes):
+        if minutes >= 1440:
+            return self._daily(symbol_key)
+
         base = self._base_data(symbol_key).set_index("timestamp")
 
         aggregated = base.resample(f"{minutes}min").agg({
@@ -282,6 +285,23 @@ class DummyDataProvider(BaseDataProvider):
         """Synthetic weekly Tuesday expiries."""
         first = self._end.normalize() + pd.Timedelta(days=(1 - self._end.weekday()) % 7 or 7)
         return [(first + pd.Timedelta(days=7 * i)).date() for i in range(max(need, 2))]
+
+    def _daily(self, symbol_key):
+        """About a year of synthetic daily candles ending yesterday."""
+        rng = np.random.default_rng(self.seeds[symbol_key] + 7)
+        days = pd.bdate_range(end=self._end.normalize() - pd.Timedelta(days=1), periods=280)
+        closes = self.base_prices[symbol_key] * 0.9 * np.cumprod(1 + rng.normal(0.0004, 0.009, len(days)))
+        closes *= self.base_prices[symbol_key] / closes[-1]  # end near the intraday price
+        opens = np.r_[closes[0], closes[:-1]]
+        spread = np.abs(rng.normal(0, 0.006, len(days))) * closes
+        return pd.DataFrame({
+            "timestamp": days,
+            "open": opens,
+            "high": np.maximum(opens, closes) + spread,
+            "low": np.minimum(opens, closes) - spread,
+            "close": closes,
+            "volume": 0,
+        })
 
     def get_option_chain(self, symbol_key, expiry=None):
         """Black-Scholes synthetic chain around the last close. Labelled synthetic."""
@@ -507,7 +527,10 @@ class GrowwDataProvider(BaseDataProvider):
             if chunk_start < end:
                 time.sleep(0.3)  # be gentle with rate limits
 
-        return _session_only(_groww_candles_to_df(rows))
+        df = _groww_candles_to_df(rows)
+        # Intraday candles: keep the 09:15-15:30 session only. Daily candles
+        # carry a date-only timestamp, so they skip this filter.
+        return df if minutes >= 1440 else _session_only(df)
 
     def close_times(self, df, minutes):
         # The last candle of a session closes at market close, not at

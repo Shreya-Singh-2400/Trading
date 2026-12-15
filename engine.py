@@ -93,6 +93,18 @@ def day_stats(candles, asof, official_prev_close=None):
     }
 
 
+def load_daily(provider, symbol_key, asof):
+    """Completed daily candles, fetched at most once per day per symbol."""
+    cache = provider.__dict__.setdefault("_daily_cache", {})
+    key = (symbol_key, pd.Timestamp(asof).date())
+    if key not in cache:
+        try:
+            cache[key] = provider.get_candles(symbol_key, 1440)
+        except Exception:
+            cache[key] = None
+    return cache[key]
+
+
 def load_one_min(provider, symbol_key):
     """1-minute candles (completed only), or None if unavailable."""
     try:
@@ -135,11 +147,19 @@ def price_line(provider, symbol_key, last_5m, asof, one_min=None):
         ts = pd.Timestamp(ts)
         return ts.strftime("%H:%M") if ts.date() == asof.date() else ts.strftime("%d %b %H:%M")
 
-    points = [(label(t), float(c)) for t, c in zip(session["timestamp"], session["close"])]
+    # Trace each candle's path (open, then the high/low it reached first in
+    # the usual order, then close) so the line shows the real moves within
+    # each minute rather than a smooth close-to-close line.
+    points = []
+    for t, o, h, l, c in zip(session["timestamp"], session["open"], session["high"], session["low"], session["close"]):
+        lab = label(t)
+        o, h, l, c = float(o), float(h), float(l), float(c)
+        path = (o, l, h, c) if c >= o else (o, h, l, c)
+        points += [(lab, v) for v in path]
     return {"points": points, "interval": interval, "last": str(pd.Timestamp(session["timestamp"].iloc[-1]))}
 
 
-def levels_to_watch(stats, timeframes, price=None):
+def levels_to_watch(stats, timeframes, price=None, long_term=None):
     """
     Nearest price levels above and below the current price, from today's
     high / low / average, yesterday's close and the 5m / 15m / 1h support and
@@ -165,6 +185,8 @@ def levels_to_watch(stats, timeframes, price=None):
         ("1-hour resistance", tf["1h"].get("resistance")),
         ("1-hour support", tf["1h"].get("support")),
     ]
+    if long_term:
+        candidates += list(long_term.get("levels", {}).items())
     candidates = [(n, float(v)) for n, v in candidates if isinstance(v, (int, float))]
 
     gap = price * 0.0002          # ignore levels practically at the price
@@ -199,6 +221,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     from options_advisor import recommend
     from opening_advisor import in_opening_window, opening_recommend
     from short_term import scalp_recommend, swing_recommend
+    from longterm import long_term_view
 
     frames = prepare_frames(provider, symbol_key, refresh=True)
     asof = provider.now()
@@ -251,6 +274,13 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         official_prev = None
     stats = day_stats(one_min if one_min is not None else last_5m, asof, official_prev)
 
+    daily = load_daily(provider, symbol_key, asof)
+    long_term = long_term_view(
+        daily,
+        price=(stats or {}).get("last"),
+        today_range=((stats or {}).get("high") or 0) - ((stats or {}).get("low") or 0) if stats else None,
+    )
+
     # The regular 1h-weighted read is the bigger picture ("day trend").
     day_trend = recommendation
     real = provider.uses_real_clock
@@ -270,7 +300,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     else:
         swing = swing_recommend(
             symbol_key, timeframes, frames, chain=chain, next_chain=next_chain, now=asof, real_clock=real,
-            day_stats=stats,
+            day_stats=stats, long_term=long_term,
         )
 
     recommendation = swing
@@ -293,5 +323,6 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "day_trend": day_trend,
         "styles": {"scalp": scalp, "swing30": swing},
         "day_stats": stats,
-        "levels_to_watch": levels_to_watch(stats, timeframes),
+        "levels_to_watch": levels_to_watch(stats, timeframes, long_term=long_term),
+        "long_term": long_term,
     }
