@@ -176,7 +176,7 @@ style_label = st.segmented_control(
 ) or "Scalp"
 rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
 
-st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or []), unsafe_allow_html=True)
+st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats")), unsafe_allow_html=True)
 st.markdown(ui.tickets(rec), unsafe_allow_html=True)
 st.markdown(ui.reasons(rec), unsafe_allow_html=True)
 

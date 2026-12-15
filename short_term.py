@@ -201,7 +201,7 @@ def scalp_recommend(symbol, one_min, frames, chain=None, next_chain=None, now=No
 # UP TO 30 MINUTES (5m / 15m, 1h filter)
 # ============================================================
 
-def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now=None, real_clock=True):
+def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now=None, real_clock=True, day_stats=None):
     base = _base(symbol, "swing30", chain)
     base["max_points"], base["min_points"] = 5, 3
     base["hold"] = f"up to {config.SWING_MAX_HOLD_MIN} minutes"
@@ -228,8 +228,22 @@ def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now
     reasons.append(f"5-minute trend is {say(b5)} and 15-minute is {say(b15)}.")
     points = 2
 
+    close_now, vwap_now = _num(tf5.get("close")), _num(tf5.get("vwap"))
+    prev_close = (day_stats or {}).get("prev_close")
+    reversed_today = bool(prev_close and close_now and vwap_now) and (
+        (not up and close_now < prev_close and close_now < vwap_now)
+        or (up and close_now > prev_close and close_now > vwap_now)
+    )
+
     if (up and b1h in BEARISH) or (not up and b1h in BULLISH):
-        blockers.append(f"Against the 1-hour trend ({say(b1h)}).")
+        if reversed_today:
+            reasons.append(
+                f"Today has reversed: price is {'below' if not up else 'above'} yesterday's close "
+                f"({prev_close:,.2f}) and today's average."
+            )
+            warnings.append(f"Counter to the 1-hour trend ({say(b1h)}); allowed because today has reversed. Keep it small.")
+        else:
+            blockers.append(f"Against the 1-hour trend ({say(b1h)}).")
     elif (up and b1h in BULLISH) or (not up and b1h in BEARISH):
         reasons.append(f"The 1-hour trend agrees ({say(b1h)}).")
         points += 1

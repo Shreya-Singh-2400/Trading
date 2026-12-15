@@ -126,7 +126,7 @@ CSS = """
 .pips i.on { background: var(--accent); }
 .pips span { margin-left: 8px; }
 .chart { margin-top: 16px; }
-.chart .plot { position: relative; height: 150px; margin-right: 64px; }
+.chart .plot { position: relative; height: 150px; margin-right: 84px; }
 .chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .chart svg line, .chart svg .price { vector-effect: non-scaling-stroke; }
 .chart .price { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round;
@@ -137,7 +137,12 @@ CSS = """
   transform: translate(-50%, -50%); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
 .chart .mark { position: absolute; left: calc(100% + 8px); transform: translateY(-50%);
   font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
-.chart .times { display: flex; justify-content: space-between; margin-right: 64px; margin-top: 6px;
+.chart .prices { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 14px 0 6px; color: var(--muted); font-size: 0.8rem; }
+.chart .prices b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart .mark.muted { color: var(--muted); font-weight: 500; }
+.chart .last { position: absolute; left: calc(100% + 8px); transform: translateY(-50%);
+  font-size: 0.78rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chart .times { display: flex; justify-content: space-between; margin-right: 84px; margin-top: 6px;
   color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 @media (max-width: 520px) { .chart .plot { height: 120px; } }
 .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
@@ -260,9 +265,11 @@ def plain(text):
     return re.sub(r"\b[A-Z]+(?:_[A-Z]+)+\b", lambda m: m.group(0).replace("_", " ").lower(), str(text))
 
 
-def sparkline(closes, levels, accent):
+def sparkline(closes, levels, accent, stats=None):
     """
-    Price line for the latest session, with stop and target marked.
+    Price line for the latest session, with stop and target marked, plus
+    yesterday's close as a dashed line and the high / low / last prices
+    (so it can be checked against a broker's chart).
 
     The SVG stretches to the card (lines keep their thickness); labels are
     HTML so they stay the same size on a phone and a wide screen.
@@ -274,11 +281,16 @@ def sparkline(closes, levels, accent):
     prices = [c for _, c in closes]
     marks = []
     if levels:
-        marks = [("Stop", levels.get("stop"), "var(--put)"), ("Target", levels.get("target"), "var(--call)")]
-        marks = [(n, v, col) for n, v, col in marks if isinstance(v, (int, float))]
+        marks = [("Stop", levels.get("stop"), "var(--put)", ""), ("Target", levels.get("target"), "var(--call)", "")]
 
-    lo = min(prices + [v for _, v, _ in marks])
-    hi = max(prices + [v for _, v, _ in marks])
+    prev_close = stats.get("prev_close") if stats else None
+    if isinstance(prev_close, (int, float)):
+        marks.append(("Prev close", prev_close, "rgba(147, 164, 190, 0.9)", "muted"))
+
+    marks = [m for m in marks if isinstance(m[1], (int, float))]
+
+    lo = min(prices + [m[1] for m in marks])
+    hi = max(prices + [m[1] for m in marks])
     pad = (hi - lo) * 0.08 or 1
     lo, hi = lo - pad, hi + pad
 
@@ -296,26 +308,46 @@ def sparkline(closes, levels, accent):
         "</linearGradient></defs>",
         f'<polygon points="0,100 {pts} 1000,100" fill="url(#fill)"/>',
     ]
-    labels = []
-    for name, value, colour in marks:
-        yy = y(value)
-        svg.append(f'<line x1="0" x2="1000" y1="{yy:.2f}" y2="{yy:.2f}" stroke="{colour}" stroke-width="1" stroke-dasharray="5 5" opacity="0.85"/>')
-        labels.append(f'<span class="mark" style="top:{yy:.2f}%;color:{colour}">{name}</span>')
+
+    # Right-hand labels: last price first, then the lines; nudge apart so they don't overlap
+    labels = [(y(prices[-1]), f"{prices[-1]:,.2f}", None, "last")]
+    for name, value, colour, cls in marks:
+        dash = "3 4" if cls == "muted" else "5 5"
+        svg.append(f'<line x1="0" x2="1000" y1="{y(value):.2f}" y2="{y(value):.2f}" stroke="{colour}" stroke-width="1" stroke-dasharray="{dash}" opacity="0.85"/>')
+        labels.append((y(value), name, colour, cls))
     svg += [f'<polyline class="price" points="{pts}"/>', "</svg>"]
+
+    placed, spans = [], []
+    for pos, text, colour, cls in sorted(labels, key=lambda l: l[0]):
+        while any(abs(pos - p) < 13 for p in placed):
+            pos += 13
+        placed.append(pos)
+        if cls == "last":
+            spans.append(f'<span class="last" style="top:{pos:.2f}%">{text}</span>')
+        else:
+            spans.append(f'<span class="mark {cls}" style="top:{pos:.2f}%;color:{colour}">{escape(text)}</span>')
+
+    facts = ""
+    if stats:
+        items = [("High", stats.get("high")), ("Low", stats.get("low")), ("Last", prices[-1]), ("Prev close", prev_close)]
+        facts = '<div class="prices">' + "".join(
+            f"<span>{name} <b>{fmt(value)}</b></span>" for name, value in items if isinstance(value, (int, float))
+        ) + "</div>"
 
     return html(
         '<div class="chart">',
+        facts,
         '<div class="plot">',
         "".join(svg),
         f'<span class="dot" style="left:100%;top:{y(prices[-1]):.2f}%"></span>',
-        "".join(labels),
+        "".join(spans),
         "</div>",
         f'<div class="times"><span>{escape(closes[0][0])}</span><span>{escape(closes[-1][0])}</span></div>',
         "</div>",
     )
 
 
-def signal_card(symbol, rec, closes):
+def signal_card(symbol, rec, closes, stats=None):
     action = rec["action"]
     accent = ACCENTS[action]
     levels = rec.get("levels") or {}
@@ -364,7 +396,7 @@ def signal_card(symbol, rec, closes):
         f'<div class="verdict">{VERDICTS[action]}</div>',
         f'<div class="sub">{sub}</div>',
         meter,
-        sparkline(closes, levels if show_levels else None, accent),
+        sparkline(closes, levels if show_levels else None, accent, stats),
         level_row,
         "</div>",
     )

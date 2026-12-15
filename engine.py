@@ -196,6 +196,8 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     one_min = load_one_min(provider, symbol_key)
     chart = price_line(provider, symbol_key, last_5m, asof, one_min)
 
+    stats = day_stats(one_min if one_min is not None else last_5m, asof)
+
     # The regular 1h-weighted read is the bigger picture ("day trend").
     day_trend = recommendation
     real = provider.uses_real_clock
@@ -212,6 +214,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     else:
         swing = swing_recommend(
             symbol_key, timeframes, frames, chain=chain, next_chain=next_chain, now=asof, real_clock=real,
+            day_stats=stats,
         )
 
     recommendation = swing
@@ -233,5 +236,5 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "regular_recommendation": regular_recommendation,
         "day_trend": day_trend,
         "styles": {"scalp": scalp, "swing30": swing},
-        "day_stats": day_stats(one_min if one_min is not None else last_5m, asof),
+        "day_stats": stats,
     }
