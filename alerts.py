@@ -22,7 +22,13 @@ def snapshot(result):
     styles = {}
     for key, rec in (result.get("styles") or {}).items():
         styles[key] = {"action": rec.get("action"), "levels": rec.get("levels")}
+    positions = {
+        p["trading_symbol"]: {"verdict": p.get("verdict"), "note": (p.get("notes") or [""])[0],
+                              "label": f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]}
+        for p in result.get("positions") or []
+    }
     return {
+        "positions": positions,
         "styles": styles,
         "day_side": _side(result.get("overall", {}).get("overall_bias")),
         "price": (result.get("day_stats") or {}).get("last"),
@@ -68,6 +74,17 @@ def changes(symbol, before, after):
                 urgent.append(f"{symbol} {name}: signal flipped to {ACTION_WORDS[new]}. Exit the {held}.")
         else:
             info.append(f"{symbol} {name}: new signal, {ACTION_WORDS[new]}.")
+
+    for sym, now in (after.get("positions") or {}).items():
+        was = (before.get("positions") or {}).get(sym)
+        if not was or was["verdict"] == now["verdict"]:
+            continue
+        if now["verdict"] == "EXIT":
+            urgent.insert(0, f"EXIT your {now['label']}: {now['note']}")
+        elif now["verdict"] == "WATCH":
+            info.append(f"Watch your {now['label']}: {now['note']}")
+        elif now["verdict"] == "HOLD" and was["verdict"] != "HOLD":
+            info.append(f"Your {now['label']} is back to hold.")
 
     if before.get("day_side") != after.get("day_side") and "neutral" not in (before.get("day_side"), after.get("day_side")):
         urgent.append(f"{symbol} day trend turned {after['day_side']} (was {before['day_side']}).")

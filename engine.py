@@ -222,6 +222,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     from opening_advisor import in_opening_window, opening_recommend
     from short_term import scalp_recommend, swing_recommend
     from longterm import long_term_view
+    from positions import analyse_positions
 
     frames = prepare_frames(provider, symbol_key, refresh=True)
     asof = provider.now()
@@ -306,7 +307,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     recommendation = swing
     regular_recommendation = day_trend
 
-    return {
+    result = {
         "symbol": symbol_key,
         "data_mode": provider.name,
         "asof": asof,
@@ -326,3 +327,17 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "levels_to_watch": levels_to_watch(stats, timeframes, long_term=long_term),
         "long_term": long_term,
     }
+
+    # Your open positions on this index (Groww only; skipped if unavailable)
+    result["positions"] = []
+    result["positions_error"] = None
+    if config.SHOW_POSITIONS:
+        try:
+            raw = provider.get_positions(symbol_key)
+            result["positions"] = analyse_positions(
+                raw, symbol_key, result, [chain, next_chain], quote_fn=provider.get_option_ltp,
+            )
+        except Exception as exc:
+            result["positions_error"] = str(exc)
+
+    return result

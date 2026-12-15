@@ -82,6 +82,13 @@ class BaseDataProvider:
         """Official previous-session close, or None if the source can't say."""
         return None
 
+    def get_positions(self, symbol_key: str):
+        """Open F&O positions on this index: list of dicts (see GrowwDataProvider)."""
+        return []
+
+    def get_option_ltp(self, trading_symbol: str):
+        return None
+
     # ---- shared ----
 
     def get_history(self, symbol_key, minutes, refresh=False) -> pd.DataFrame:
@@ -302,6 +309,23 @@ class DummyDataProvider(BaseDataProvider):
             "close": closes,
             "volume": 0,
         })
+
+    def get_positions(self, symbol_key):
+        """A made-up position for previews when DEMO_POSITIONS=1 (dummy mode only)."""
+        if not config.DEMO_POSITIONS:
+            return []
+        chain = self.get_option_chain(symbol_key)
+        rows = chain["rows"]
+        spot = float(chain["underlying_ltp"])
+        row = rows.iloc[(rows["strike"] - spot).abs().argsort().iloc[0]]
+        lot = config.SYMBOLS[symbol_key].get("lot_size", 75)
+        return [{
+            "trading_symbol": row["ce_symbol"],
+            "quantity": lot,
+            "net_price": round(float(row["ce_ltp"]) * 1.12, 2),
+            "realised_pnl": 0.0,
+            "product": "MIS",
+        }]
 
     def get_option_chain(self, symbol_key, expiry=None):
         """Black-Scholes synthetic chain around the last close. Labelled synthetic."""
@@ -621,6 +645,48 @@ class GrowwDataProvider(BaseDataProvider):
         if isinstance(last, (int, float)) and isinstance(change, (int, float)):
             return round(float(last) - float(change), 2)
         return None
+
+    def get_positions(self, symbol_key):
+        """
+        Open F&O positions whose contract is on this index (e.g. NIFTY26D1525850CE
+        for NIFTY, not BANKNIFTY or NIFTYNXT50). Quantity is in units; positive
+        = bought, negative = sold.
+        """
+
+        import re
+
+        response = self._call(
+            "get_positions_for_user",
+            segment=self._const("SEGMENT_FNO", "FNO"),
+        ) or {}
+
+        rows = response.get("positions") if isinstance(response, dict) else response
+        pattern = re.compile(rf"^{config.SYMBOLS[symbol_key]['trading_symbol']}\d")
+
+        out = []
+        for row in rows or []:
+            symbol = str(row.get("trading_symbol") or "")
+            qty = row.get("quantity") or 0
+            if not qty or not pattern.match(symbol):
+                continue
+            out.append({
+                "trading_symbol": symbol,
+                "quantity": float(qty),
+                "net_price": float(row.get("net_price") or 0),
+                "realised_pnl": float(row.get("realised_pnl") or 0),
+                "product": row.get("product"),
+            })
+        return out
+
+    def get_option_ltp(self, trading_symbol):
+        quote = self._call(
+            "get_quote",
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_FNO", "FNO"),
+            trading_symbol=trading_symbol,
+        ) or {}
+        ltp = quote.get("last_price")
+        return float(ltp) if isinstance(ltp, (int, float)) else None
 
     def get_nearest_expiry(self, symbol_key):
         return self.get_upcoming_expiries(symbol_key, need=1)[0]

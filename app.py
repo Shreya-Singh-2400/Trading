@@ -190,7 +190,7 @@ def live_view(force):
 
     pending = st.session_state.pop("pending_alerts", None)
     if pending:
-        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "exiting", "turned"))
+        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "EXIT", "exiting", "turned"))
         for m in pending:
             st.toast(m, icon=":material/notifications_active:", duration="long")
         st.html(
@@ -215,6 +215,7 @@ def live_view(force):
             for stamp, m in log:
                 st.write(f"**{stamp}** {m}")
 
+    st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
 
     style_label = st.segmented_control(
