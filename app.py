@@ -164,7 +164,7 @@ st.markdown(
     ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open),
     unsafe_allow_html=True,
 )
-st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis), unsafe_allow_html=True)
+st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
 
 style_label = st.segmented_control(
     "Trade style",

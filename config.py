@@ -48,6 +48,7 @@ TIMEFRAMES = {
 # (indicators are computed on the full fetched history first).
 CANDLE_LIMITS = {
     1: 800,
+    1440: 300,
     60: 200,
     15: 300,
     5: 375,
@@ -61,7 +62,8 @@ MIN_CANDLES_FOR_ANALYSIS = 60
 # 15m: 30 days  ~ 21 sessions x 25 candles
 # 1h:  90 days  ~ 62 sessions x 7 candles
 GROWW_LOOKBACK_DAYS = {
-    1: 4,     # 1-minute candles: only for the live price line, not the signal
+    1: 4,     # 1-minute candles: live price line, scalps and opening mode
+    1440: 400,  # daily candles: about a year, for the long-term view
     5: 10,
     15: 30,
     60: 90,

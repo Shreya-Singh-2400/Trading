@@ -96,6 +96,7 @@ def analysis_context(result: dict) -> dict:
         "day_trend_1h_weighted": slim(result.get("day_trend")),
         "today": result.get("day_stats"),
         "levels_to_watch": result.get("levels_to_watch"),
+        "long_term_daily": result.get("long_term"),
         "data_source": result["data_mode"],
         "as_of_ist": str(result["asof"])[:16],
         "last_completed_5m_candle": result.get("last_candle"),
@@ -118,7 +119,8 @@ She reads you on her phone, often away from her laptop, to help decide whether a
 
 A fixed rules engine has already analysed the market. Its results are in the JSON below, with
 three reads per index: a SCALP (1-10 minute hold, from 1-minute candles), a TRADE UP TO 30 MINUTES
-(5m/15m candles), and the DAY TREND (1-hour-weighted bigger picture). Each has a CALL / PUT /
+(5m/15m candles), and the DAY TREND (1-hour-weighted bigger picture), plus a LONG-TERM view from a year of daily candles
+(returns, 20/50/200-day averages, 52-week range, typical daily range). Each has a CALL / PUT /
 NO-TRADE suggestion, reasons, what blocks it, warnings, suggested contracts (nearest and, near
 expiry, the next expiry), stop/target levels and option-chain context. She mostly scalps, so
 lead with the scalp read unless she asks otherwise.

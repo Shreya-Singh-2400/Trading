@@ -101,6 +101,9 @@ CSS = """
 .daytrend .facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 0.86rem; }
 .daytrend .facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .daytrend .note { grid-column: 1 / -1; color: var(--muted); font-size: 0.82rem; }
+.daytrend .lt { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; display: grid; gap: 4px; }
+.daytrend .lt-trend { font-weight: 800; font-size: 1.05rem; }
+.daytrend .lt-detail { color: var(--muted); font-size: 0.86rem; }
 
 /* ---------- levels to watch ---------- */
 .watch { padding: 14px 18px; border-radius: 20px; margin-bottom: 1.1rem; background: var(--surface); border: 1px solid var(--line); }
@@ -140,10 +143,10 @@ CSS = """
 .chart .plot { position: relative; height: 150px; margin-right: 84px; }
 .chart svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .chart svg line, .chart svg .price { vector-effect: non-scaling-stroke; }
-.chart .price { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round;
-  stroke-dasharray: 3000; stroke-dashoffset: 3000; animation: draw 1.4s ease-out 0.15s forwards; }
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@media (prefers-reduced-motion: reduce) { .chart .price { animation: none; stroke-dashoffset: 0; } }
+.chart .price { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.chart svg { animation: reveal 1.2s ease-out 0.1s both; }
+@keyframes reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) { .chart svg { animation: none; } }
 .chart .dot { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--accent);
   transform: translate(-50%, -50%); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
 .chart .mark { position: absolute; left: calc(100% + 8px); transform: translateY(-50%);
@@ -485,7 +488,7 @@ def timeframe_tiles(timeframes):
     return '<div class="tfs">' + "".join(tiles) + "</div>"
 
 
-def day_trend(symbol, overall, stats, timeframes):
+def day_trend(symbol, overall, stats, timeframes, long_term=None):
     """The bigger picture for the rest of the session (the 1h-weighted read)."""
 
     words, tone = bias_words(overall.get("overall_bias"))
@@ -514,6 +517,37 @@ def day_trend(symbol, overall, stats, timeframes):
         f'<span class="bias">{escape(words)}{f", {escape(strength)} strength" if strength and strength != "unknown" else ""}</span>',
         f'<div class="facts">{"".join(f"<span>{f}</span>" for f in facts)}</div>',
         f'<div class="note">{escape(symbol)} is {escape(state)} on the 1-hour-weighted view. This is the current trend, not a forecast; it can turn during the day.</div>',
+        long_term_block(long_term),
+        "</div>",
+    )
+
+
+def long_term_block(lt):
+    """Bigger picture from about a year of daily candles."""
+
+    if not lt:
+        return ""
+
+    tone = {"Uptrend": "var(--call)", "Downtrend": "var(--put)"}.get(lt["trend"], "var(--muted)")
+    rets = "".join(
+        f"<span>{k} <b style=\"color:{'var(--call)' if v >= 0 else 'var(--put)'}\">{v:+.1f}%</b></span>"
+        for k, v in (lt.get("returns_pct") or {}).items() if v is not None
+    )
+    facts = []
+    if lt.get("high_52w"):
+        facts.append(f"52-week high <b>{fmt(lt['high_52w'])}</b> ({lt['from_high_52w_pct']:+.1f}%)")
+        facts.append(f"low <b>{fmt(lt['low_52w'])}</b>")
+    if lt.get("avg_daily_range"):
+        used = f", today {fmt(lt['today_range'], 0)} so far ({lt['range_used_pct']}% used)" if lt.get("range_used_pct") is not None else ""
+        facts.append(f"Typical day <b>{fmt(lt['avg_daily_range'], 0)} pts</b>{used}")
+
+    detail = f" ({escape(lt['trend_detail'])})" if lt.get("trend_detail") else ""
+    return html(
+        '<div class="lt">',
+        f'<span class="label">Long term, last {lt["days_of_history"]} trading days</span>',
+        f'<span class="lt-trend" style="color:{tone}">{escape(lt["trend"])}</span><span class="lt-detail">{detail}</span>',
+        f'<div class="facts">{rets}</div>',
+        f'<div class="facts">{"".join(f"<span>{f}</span>" for f in facts)}</div>',
         "</div>",
     )
 
