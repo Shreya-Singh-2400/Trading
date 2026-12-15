@@ -211,6 +211,47 @@ def _contract_with_levels(chain, side, spot, levels):
     return contract
 
 
+def contracts_for(chain, next_chain, side, spot, levels, now):
+    """
+    Suggested contract on the nearest expiry, plus the same trade on the next
+    expiry when the nearest is within NEAR_EXPIRY_DAYS.
+    Returns (contract, next_contract, expiry_alert, warnings).
+    """
+
+    warnings = []
+    next_contract, expiry_alert = None, None
+    contract = _contract_with_levels(chain, side, spot, levels)
+
+    if contract is None and chain is None:
+        warnings.append("No option chain, so no specific strike is suggested.")
+
+    days = _days_to_expiry(contract, now)
+
+    if contract and days is not None and days <= config.NEAR_EXPIRY_DAYS:
+        when = "today" if days <= 0 else "tomorrow" if days == 1 else f"in {days} days"
+        headline = "This is an EXPIRY-DAY trade" if days <= 0 else f"This option expires {when}"
+        expiry_alert = {
+            "days_to_expiry": days,
+            "headline": headline,
+            "detail": (
+                "Very little time value left: the premium can fall sharply, even to zero by "
+                "3:30 PM, if the move is slow or sideways, even when the direction is right. "
+                "Cheap but high risk; size down and keep a tight stop."
+            ),
+        }
+
+        next_contract = _contract_with_levels(next_chain, side, spot, levels)
+        if next_contract:
+            next_contract["why"] = (
+                "More time for the move to play out and much slower time decay; "
+                "costs more premium up front."
+            )
+        else:
+            warnings.append("Next expiry's option chain was unavailable, so no later-expiry contract is shown.")
+
+    return contract, next_contract, expiry_alert, warnings
+
+
 def _days_to_expiry(contract, now):
     if not contract or not contract.get("expiry"):
         return None
@@ -408,34 +449,8 @@ def recommend(symbol, overall, chain=None, now=None, apply_time_filters=False, n
     contract, next_contract, expiry_alert = None, None, None
 
     if action != "NO_TRADE" and spot:
-        contract = _contract_with_levels(chain, side, spot, levels)
-
-        if contract is None and chain is None:
-            warnings.append("No option chain, so no specific strike is suggested.")
-
-        days = _days_to_expiry(contract, now)
-
-        if contract and days is not None and days <= config.NEAR_EXPIRY_DAYS:
-            when = "today" if days <= 0 else "tomorrow" if days == 1 else f"in {days} days"
-            headline = "This is an EXPIRY-DAY trade" if days <= 0 else f"This option expires {when}"
-            expiry_alert = {
-                "days_to_expiry": days,
-                "headline": headline,
-                "detail": (
-                    "Very little time value left: the premium can fall sharply, even to zero by "
-                    "3:30 PM, if the move is slow or sideways, even when the direction is right. "
-                    "Cheap but high risk; size down and keep a tight stop."
-                ),
-            }
-
-            next_contract = _contract_with_levels(next_chain, side, spot, levels)
-            if next_contract:
-                next_contract["why"] = (
-                    "More time for the move to play out and much slower time decay; "
-                    "costs more premium up front."
-                )
-            else:
-                warnings.append("Next expiry's option chain was unavailable, so no later-expiry contract is shown.")
+        contract, next_contract, expiry_alert, extra = contracts_for(chain, next_chain, side, spot, levels, now)
+        warnings += extra
 
     if chain_summary and chain_summary.get("source") == "synthetic":
         warnings.append("Option chain is SYNTHETIC (dummy mode); strikes and premiums are not real.")

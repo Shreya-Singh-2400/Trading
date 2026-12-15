@@ -70,7 +70,16 @@ def analysis_asof(symbol_key, frames, asof):
     return overall, timeframe_analysis
 
 
-def price_line(provider, symbol_key, last_5m, asof):
+def load_one_min(provider, symbol_key):
+    """1-minute candles (completed only), or None if unavailable."""
+    try:
+        df = provider.get_candles(symbol_key, 1)
+        return df if df is not None and len(df) >= 2 else None
+    except Exception:
+        return None
+
+
+def price_line(provider, symbol_key, last_5m, asof, one_min=None):
     """
     Points for the dashboard's price line: the latest session's 1-minute
     closes (so the open shows up within minutes), falling back to 5-minute
@@ -81,12 +90,8 @@ def price_line(provider, symbol_key, last_5m, asof):
     asof = pd.Timestamp(asof)
     candles, interval = None, None
 
-    try:
-        one_min = provider.get_candles(symbol_key, 1)
-        if one_min is not None and len(one_min) >= 2:
-            candles, interval = one_min, "1 min"
-    except Exception:
-        candles = None
+    if one_min is not None:
+        candles, interval = one_min, "1 min"
 
     if candles is None:
         candles, interval = last_5m, "5 min"
@@ -120,6 +125,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     """
 
     from options_advisor import recommend
+    from opening_advisor import in_opening_window, opening_recommend
 
     frames = prepare_frames(provider, symbol_key, refresh=True)
     asof = provider.now()
@@ -163,7 +169,19 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     last_5m = frames["5m"]
     last_5m = last_5m[last_5m["close_time"] <= pd.Timestamp(asof)]
 
-    chart = price_line(provider, symbol_key, last_5m, asof)
+    one_min = load_one_min(provider, symbol_key)
+    chart = price_line(provider, symbol_key, last_5m, asof, one_min)
+
+    # First minutes of the session: the regular rules have nothing from today
+    # yet, so use the opening-range breakout on 1-minute candles instead.
+    regular_recommendation = None
+    if (provider.uses_real_clock or config.OPENING_MODE_FORCE) and (
+        config.OPENING_MODE_FORCE or in_opening_window(asof)
+    ):
+        regular_recommendation = recommendation
+        recommendation = opening_recommend(
+            symbol_key, one_min, overall, chain=chain, next_chain=next_chain, now=asof,
+        )
 
     return {
         "symbol": symbol_key,
@@ -178,4 +196,5 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "chain": chain,
         "chain_error": chain_error,
         "recommendation": recommendation,
+        "regular_recommendation": regular_recommendation,
     }
