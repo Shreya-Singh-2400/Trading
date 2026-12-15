@@ -13,6 +13,7 @@ Run:  streamlit run app.py
 """
 
 import hmac
+from datetime import timedelta
 import os
 import time
 
@@ -21,10 +22,11 @@ import streamlit as st
 from dotenv import load_dotenv
 
 import alerts
+import laptop_power
 import config
 import llm
 import ui_theme as ui
-from data_provider import get_provider
+from data_provider import get_provider, now_ist
 from engine import run_live_analysis
 
 load_dotenv()
@@ -253,6 +255,16 @@ def live_view(force):
             for stamp, m in log:
                 st.write(f"**{stamp}** {m}")
 
+    off_at = laptop_power.status(now_ist())
+    if off_at:
+        mins = int((off_at - now_ist()).total_seconds() // 60)
+        st.warning(f"Laptop shuts down at {off_at:%H:%M} (in {max(mins, 0)} min). Cancel it under *Laptop* at the bottom.", icon=":material/power_settings_new:")
+        warned = st.session_state.setdefault("shutdown_warned", set())
+        if mins <= 5 and off_at.isoformat() not in warned:
+            warned.add(off_at.isoformat())
+            st.toast(f"Laptop shuts down at {off_at:%H:%M}, in {max(mins, 0)} min.", icon=":material/power_settings_new:", duration="long")
+            st.html(ui.alert_script(f"Laptop shuts down at {off_at:%H:%M}", urgent=True, nonce=time.time()), unsafe_allow_javascript=True)
+
     st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
 
@@ -463,6 +475,38 @@ with st.expander("Backtest results", icon=":material/monitoring:"):
 
     except FileNotFoundError:
         st.write("No backtest yet. Run `python backtester.py` on the laptop, then refresh.")
+
+
+# ============================================================
+# LAPTOP POWER (shut the home laptop down from the phone)
+# ============================================================
+
+with st.expander("Laptop", icon=":material/laptop_windows:"):
+    if not laptop_power.supported():
+        st.caption("Shutdown controls work only when the dashboard runs on the Windows laptop.")
+    else:
+        now = now_ist()
+        scheduled = laptop_power.status(now)
+        st.write(
+            f"Shutdown scheduled for **{scheduled:%H:%M}**." if scheduled
+            else "No shutdown scheduled. The dashboard and phone access stop when the laptop is off; switch it on again by hand."
+        )
+
+        four = now.replace(hour=16, minute=0, second=0, microsecond=0)
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            if st.button("Shut down at 4:00 PM", width="stretch", disabled=now >= four):
+                ok, msg = laptop_power.schedule(four, now)
+                (st.success if ok else st.error)(msg)
+        with c2:
+            if st.button("Shut down in 5 min", width="stretch"):
+                ok, msg = laptop_power.schedule(now + timedelta(minutes=5), now)
+                (st.success if ok else st.error)(msg)
+        with c3:
+            if st.button("Cancel shutdown", width="stretch", disabled=not scheduled):
+                ok, msg = laptop_power.cancel()
+                (st.success if ok else st.error)(msg)
+        st.caption("You'll get a sound alert 5 minutes before (keep the dashboard open). Windows also shows a warning on the laptop.")
 
 
 st.markdown(
