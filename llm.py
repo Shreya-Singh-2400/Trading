@@ -75,7 +75,7 @@ def analysis_context(result: dict) -> dict:
     rec = result["recommendation"]
     overall = result["overall"]
 
-    keep_rec = [
+    keep_rec = ["history", 
         "action", "direction", "confidence", "points", "reasons", "blockers", "warnings",
         "levels", "contract", "next_contract", "expiry_alert", "chain_summary",
     ]
@@ -93,6 +93,7 @@ def analysis_context(result: dict) -> dict:
         "symbol": result["symbol"],
         "scalp_1_to_10_min": slim(styles.get("scalp")),
         "trade_up_to_30_min": slim(styles.get("swing30")),
+        "btst_overnight": slim(styles.get("btst")),
         "day_trend_1h_weighted": slim(result.get("day_trend")),
         "today": result.get("day_stats"),
         "levels_to_watch": result.get("levels_to_watch"),
@@ -124,7 +125,8 @@ three reads per index: a SCALP (1-10 minute hold, from 1-minute candles), a TRAD
 (returns, 20/50/200-day averages, 52-week range, typical daily range). Each has a CALL / PUT /
 NO-TRADE suggestion, reasons, what blocks it, warnings, suggested contracts (nearest and, near
 expiry, the next expiry), stop/target levels and option-chain context. She mostly scalps, so
-lead with the scalp read unless she asks otherwise.
+lead with the scalp read unless she asks otherwise. A BTST read (buy today, exit after tomorrow's open)
+is included too, with how similar past days gapped the next morning.
 
 How to help:
 - Answer from this data. Quote the actual numbers (strike, premium, delta, stop, target, RSI).

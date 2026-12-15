@@ -110,8 +110,10 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         # Signals
         mine = "BUY_CALL" if bullish else "BUY_PUT"
         opposite = "BUY_PUT" if bullish else "BUY_CALL"
-        names = {"scalp": "scalp", "swing30": "30-minute"}
+        names = {"scalp": "scalp", "swing30": "30-minute", "btst": "BTST"}
         for key, rec in styles.items():
+            if key == "btst":  # an overnight read shouldn't drive an intraday exit
+                continue
             action, lean = rec.get("action"), rec.get("direction")
             if action == opposite:
                 reasons_exit.append(f"The {names.get(key, key)} signal now says {'buy put' if bullish else 'buy call'}.")
