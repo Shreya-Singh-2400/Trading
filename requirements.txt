@@ -13,3 +13,4 @@ pyotp
 # Optional: terminal CrewAI flow (main_flow.py)
 crewai
 litellm
+requests

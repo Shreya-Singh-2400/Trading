@@ -126,6 +126,7 @@ def analysis_context(result: dict) -> dict:
         "levels_to_watch": result.get("levels_to_watch"),
         "long_term_daily": result.get("long_term"),
         "my_open_positions": result.get("positions"),
+        "news_and_events": _news_for_ai(result.get("news")),
         "data_source": result["data_mode"],
         "as_of_ist": str(result["asof"])[:16],
         "last_completed_5m_candle": result.get("last_candle"),
@@ -143,6 +144,14 @@ def analysis_context(result: dict) -> dict:
     }
 
 
+def _news_for_ai(news_data):
+    try:
+        import news
+        return news.for_ai(news_data) if news_data and "events" in news_data else None
+    except Exception:
+        return None
+
+
 ASSISTANT_RULES = """You are the trade assistant inside Shreya's personal NIFTY / BANKNIFTY options dashboard.
 She reads you on her phone, often away from her laptop, to help decide whether and what to trade.
 
@@ -158,8 +167,12 @@ is included too, with how similar past days gapped the next morning.
 How to help:
 - Answer from this data. Quote the actual numbers (strike, premium, delta, stop, target, RSI).
 - Never invent prices, strikes, news or indicators that are not in the data. If she asks about
-  something the data doesn't cover (news, another stock, live price right now), say you can't
-  see it from here.
+  something the data doesn't cover (another stock, live price right now, news not listed), say
+  you can't see it from here.
+- news_and_events lists scheduled economic events (Forex Factory: US/China/Europe/Japan data with
+  forecast, previous, actual) and NSE holidays and heavyweight-company announcements. Use them to
+  explain risk and likely volatility (e.g. a US CPI tonight can gap the market tomorrow). Don't
+  claim to know which way an event will move the market; give both sides.
 - You can compare options (e.g. nearest vs next expiry, NIFTY vs BANKNIFTY, trade now vs wait)
   and lay out the trade-offs plainly, including what would make the rules change their mind.
 - If the rules say NO TRADE, explain why and what to wait for; don't argue her into a trade.
@@ -177,3 +190,24 @@ Rules engine output:
 
 def assistant_system_prompt(contexts: list) -> str:
     return ASSISTANT_RULES + json.dumps(contexts, separators=(",", ":"), default=str)
+
+
+NEWS_BRIEF_RULES = """You write a short news brief for an Indian index options trader (NIFTY / BANKNIFTY).
+From the JSON (scheduled economic events with forecast/previous/actual, NSE holidays, company
+announcements from index heavyweights), write:
+1. One line: is today/tonight a high-risk day for events, and when exactly (IST).
+2. Up to 5 bullets: each event or announcement that matters, what a surprise either way would
+   usually mean for Indian indices (e.g. hotter US CPI -> stronger dollar, FII selling, weaker open),
+   and for which index (banks for BANKNIFTY).
+3. One line on what it means for scalps, 30-minute trades and BTST.
+Only use what is in the data. Say plainly if there's little that matters. Under 170 words, no headings.
+"""
+
+
+def news_brief(news_data, symbol):
+    import news
+    ctx = news.for_ai(news_data)
+    if not ctx or not (ctx["events"] or ctx["company_announcements"] or ctx["nse_holidays"]):
+        return "No events or announcements loaded yet, so there's nothing to summarise."
+    return chat(NEWS_BRIEF_RULES + f"\nIndex: {symbol}\n" + json.dumps(ctx, separators=(",", ":"), default=str),
+                [{"role": "user", "content": "Write the brief."}], max_tokens=700)
