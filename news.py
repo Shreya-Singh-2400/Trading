@@ -49,6 +49,28 @@ HEAVYWEIGHTS = {
     "BANKNIFTY": ["HDFCBANK", "ICICIBANK", "SBIN", "KOTAKBANK", "AXISBANK"],
 }
 
+# Market headlines (public RSS feeds): Indian market news plus a world-news search
+HEADLINE_FEEDS = [
+    ("Economic Times", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"),
+    ("Moneycontrol", "https://www.moneycontrol.com/rss/marketreports.xml"),
+    ("Google News", "https://news.google.com/rss/search?q=stock+market+OR+Fed+OR+RBI+OR+tariffs+OR+Trump+OR+crude+oil"
+                    "+when:1d&hl=en-IN&gl=IN&ceid=IN:en"),
+]
+
+# Words that usually mean a headline can move Indian indices
+IMPORTANT_WORDS = {
+    3: ["fed ", "federal reserve", "powell", "rbi", "repo rate", "rate cut", "rate hike", "tariff", "trump",
+        "war", "sanction", "recession", "budget", "crash", "sell-off", "selloff"],
+    2: ["inflation", "cpi", "gdp", "fii", "fpi", "crude", "oil price", "rupee", "dollar", "china", "bond yield",
+        "jobs report", "payroll", "sebi", "opec", "geopolitic", "missile", "election"],
+    1: ["nifty", "sensex", "bank nifty", "banknifty", "hdfc bank", "icici bank", "sbi", "reliance", "infosys",
+        "earnings", "results", "q3", "q4", "rally", "slump", "record high"],
+}
+
+# Calendar events that matter here: high impact from the US or China, and any central-bank decision
+KEY_CURRENCIES = {"USD", "CNY"}
+CENTRAL_BANK_WORDS = ("rate", "monetary policy", "fomc", "press conference", "policy statement")
+
 EVENT_BEFORE_MIN = 15
 EVENT_AFTER_MIN = 10
 
@@ -146,6 +168,62 @@ def _fetch_nse(symbol_key):
     return out
 
 
+def _fetch_headlines():
+    import email.utils
+    import xml.etree.ElementTree as ET
+
+    import requests
+
+    items, errors = [], []
+    for source, url in HEADLINE_FEEDS:
+        try:
+            r = requests.get(url, headers=UA, timeout=10)
+            r.raise_for_status()
+            root = ET.fromstring(r.content)
+            for it in root.iter("item"):
+                title = (it.findtext("title") or "").strip()
+                if not title:
+                    continue
+                when = it.findtext("pubDate")
+                try:
+                    ts = email.utils.parsedate_to_datetime(when).timestamp() if when else None
+                except (TypeError, ValueError):
+                    ts = None
+                items.append({"source": source, "title": title, "link": (it.findtext("link") or "").strip(), "ts": ts})
+        except Exception as exc:
+            errors.append(f"{source}: {str(exc)[:80]}")
+    if not items:
+        raise RuntimeError("; ".join(errors) or "no headlines")
+    return items
+
+
+def _importance(title):
+    t = f" {title.lower()} "
+    return sum(w for w, words in IMPORTANT_WORDS.items() for k in words if k in t)
+
+
+def headlines(raw, now, limit=30):
+    """Last 24 h, newest first, duplicates removed, each with an importance score."""
+    seen, out = set(), []
+    cutoff = now.timestamp() - 24 * 3600
+    for h in sorted(raw or [], key=lambda h: h.get("ts") or 0, reverse=True):
+        key = h["title"].lower()[:70]
+        if key in seen or (h.get("ts") and h["ts"] < cutoff):
+            continue
+        seen.add(key)
+        t = datetime.fromtimestamp(h["ts"], IST) if h.get("ts") else None
+        out.append({**h, "time": t, "score": _importance(h["title"])})
+    return out[:limit]
+
+
+def is_key_event(e):
+    """High impact from the US or China, or any central-bank rate decision."""
+    title = (e.get("title") or "").lower()
+    return e["impact"] == "High" and (
+        e["currency"] in KEY_CURRENCIES or any(w in title for w in CENTRAL_BANK_WORDS)
+    )
+
+
 # ============================================================
 # Shaping
 # ============================================================
@@ -202,6 +280,7 @@ def load(symbol_key, now=None):
         now = now.replace(tzinfo=IST)
 
     ff, ff_err, ff_at = _cached("ff_calendar", 3600, _fetch_ff)
+    hl, hl_err, hl_at = _cached("headlines", 900, _fetch_headlines)
     nse, nse_err, nse_at = _cached(f"nse_{symbol_key}", 1800, lambda: _fetch_nse(symbol_key))
 
     events = economic_events(ff, now)
@@ -218,6 +297,8 @@ def load(symbol_key, now=None):
         "announcements": (nse or {}).get("announcements") or [],
         "nse_error": nse_err,
         "nse_at": nse_at,
+        "headlines": headlines(hl, now),
+        "headlines_error": hl_err,
     }
 
 
@@ -288,6 +369,10 @@ def for_ai(news, limit=12):
             if e["time"] >= news["now"] - timedelta(hours=18)
         ][:limit],
         "nse_holidays": [f"{h['date']} {h['name']}" for h in news.get("holidays") or []],
+        "headlines": [
+            {"time_ist": f"{h['time']:%a %H:%M}" if h.get("time") else None, "source": h["source"], "title": h["title"]}
+            for h in news.get("headlines") or []
+        ][:25],
         "company_announcements": [
             {"symbol": a["symbol"], "subject": a["subject"], "time": a["time"]} for a in news.get("announcements") or []
         ][:limit],

@@ -32,6 +32,16 @@ def _clean(messages):
     return messages
 
 
+def _no_thinking(model):
+    """The setting that skips up-front thinking for this model, or None to leave the default."""
+    m = (model or "").lower()
+    if "haiku" in m:
+        return {"type": "disabled"}
+    if "sonnet-5" in m:
+        return {"type": "between_tools"}
+    return None
+
+
 def chat_stream(system: str, messages: list, max_tokens: int = 2500):
     """Yield the reply piece by piece, so the first words show within a second or two
     instead of after the whole answer is written."""
@@ -45,19 +55,37 @@ def chat_stream(system: str, messages: list, max_tokens: int = 2500):
             raise LLMUnavailable("Run: pip install anthropic") from exc
 
         client = anthropic.Anthropic()
-        with client.messages.stream(
+        kwargs = dict(
             model=config.ANTHROPIC_MODEL,
             max_tokens=max_tokens,
             # Cached for a few minutes, so follow-up questions on the same
             # analysis skip re-reading it and answer sooner.
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=messages,
-        ) as stream:
+        )
+        # Newer models think before answering by default, which uses up the token
+        # budget and delays the first word. Short answers here don't need it.
+        no_think = _no_thinking(config.ANTHROPIC_MODEL)
+        if no_think:
+            kwargs["thinking"] = no_think
+        try:
+            stream_cm = client.messages.stream(**kwargs)
+            stream = stream_cm.__enter__()
+        except anthropic.BadRequestError:
+            kwargs.pop("thinking", None)       # model doesn't accept that setting
+            stream_cm = client.messages.stream(**kwargs)
+            stream = stream_cm.__enter__()
+        wrote = False
+        try:
             for text in stream.text_stream:
+                wrote = wrote or bool(text.strip())
                 yield text
             final = stream.get_final_message()
+        finally:
+            stream_cm.__exit__(None, None, None)
         if getattr(final, "stop_reason", None) == "max_tokens":
-            yield "\n\n_(Answer cut short. Ask a narrower question.)_"
+            yield ("\n\n_(Answer cut short. Ask a narrower question.)_" if wrote
+                   else "The AI used its whole length limit before writing anything. Try again.")
         return
 
     if os.getenv("OPENAI_API_KEY"):
@@ -197,21 +225,25 @@ def assistant_system_prompt(contexts: list) -> str:
 
 
 NEWS_BRIEF_RULES = """You write a short news brief for an Indian index options trader (NIFTY / BANKNIFTY).
-From the JSON (scheduled economic events with forecast/previous/actual, NSE holidays, company
-announcements from index heavyweights), write:
-1. One line: is today/tonight a high-risk day for events, and when exactly (IST).
-2. Up to 5 bullets: each event or announcement that matters, what a surprise either way would
-   usually mean for Indian indices (e.g. hotter US CPI -> stronger dollar, FII selling, weaker open),
-   and for which index (banks for BANKNIFTY).
-3. One line on what it means for scalps, 30-minute trades and BTST.
-Only use what is in the data. Say plainly if there's little that matters. Under 170 words, no headings.
+The JSON has market headlines from the last 24 hours (Economic Times, Moneycontrol, Google News),
+scheduled economic events with forecast / previous / actual, NSE holidays and company announcements.
+
+Write, in plain words for a phone:
+1. One line: the mood in one sentence, and the riskiest moment ahead (with IST time) if any.
+2. "What matters" - up to 5 bullets, most important first. Each: the story in a few words
+   (e.g. "Trump's new tariffs on China"), then "→" and what it could do to NIFTY / BANKNIFTY and why
+   (e.g. "risk-off: FIIs may sell, IT and metals weaker; a softer line from the US would ease it").
+   Prefer world-moving news (US Fed, tariffs, wars, crude oil, the rupee, RBI) and big bank / index stocks.
+3. One line: what it means for scalps, 30-minute trades and BTST today.
+Rules: only use what is in the data; don't invent details or numbers. Don't say which way the
+market WILL go; say what would push it up or down. Skip routine items. Under 180 words, no headings.
 """
 
 
 def news_brief(news_data, symbol):
     import news
     ctx = news.for_ai(news_data)
-    if not ctx or not (ctx["events"] or ctx["company_announcements"] or ctx["nse_holidays"]):
-        return "No events or announcements loaded yet, so there's nothing to summarise."
+    if not ctx or not (ctx["events"] or ctx.get("headlines") or ctx["company_announcements"] or ctx["nse_holidays"]):
+        return "No news or events loaded yet, so there's nothing to summarise."
     return chat(NEWS_BRIEF_RULES + f"\nIndex: {symbol}\n" + json.dumps(ctx, separators=(",", ":"), default=str),
-                [{"role": "user", "content": "Write the brief."}], max_tokens=700)
+                [{"role": "user", "content": "Write the brief."}], max_tokens=1500)
