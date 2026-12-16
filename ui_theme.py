@@ -210,6 +210,7 @@ CSS = """
 .tf { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; }
 .tf small { color: var(--muted); font-size: 0.78rem; }
 .stApp .tf .bias { font-family: var(--display); font-weight: 700; font-size: 1.08rem; color: var(--tone); margin: 2px 0 6px; line-height: 1.15; }
+.tf.weak .bias { opacity: 0.7; }
 .tf .nums { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tf .nums b { color: var(--text); font-weight: 600; }
 @media (max-width: 520px) {
@@ -491,14 +492,35 @@ def reasons(rec):
     return '<div class="reasons">' + "".join(blocks) + "</div>" if blocks else ""
 
 
+def trend_label(bias, strength=None, adx=None):
+    """
+    Direction plus how strong the trend is, e.g. "Bullish, weak trend".
+    The bias alone ("strongly bullish") reflects how many indicators agree on
+    the direction, which can lag; ADX / trend strength says whether the move
+    is actually strong right now.
+    """
+    bias = str(bias or "NEUTRAL")
+    direction = "Bullish" if "BULL" in bias else "Bearish" if "BEAR" in bias else "Neutral"
+    tone = "var(--call)" if direction == "Bullish" else "var(--put)" if direction == "Bearish" else "var(--muted)"
+
+    strength = str(strength or "").upper()
+    if not strength and isinstance(adx, (int, float)):
+        strength = "STRONG" if adx >= 25 else "MODERATE" if adx >= 18 else "WEAK"
+
+    if direction == "Neutral":
+        return "Neutral, no clear trend", tone, False
+    suffix = {"STRONG": "strong trend", "MODERATE": "trend building", "WEAK": "weak trend"}.get(strength)
+    return (f"{direction}, {suffix}" if suffix else direction), tone, strength == "WEAK"
+
+
 def timeframe_tiles(timeframes):
     names = {"1h": "1 hour", "15m": "15 min", "5m": "5 min"}
     tiles = []
     for key in ["1h", "15m", "5m"]:
         tf = timeframes.get(key) or {}
-        words, tone = bias_words(tf.get("bias"))
+        words, tone, weak = trend_label(tf.get("bias"), tf.get("trend_strength"), tf.get("adx"))
         tiles.append(html(
-            f'<div class="tf" style="--tone:{tone}">',
+            f'<div class="tf{" weak" if weak else ""}" style="--tone:{tone}">',
             f"<small>{names[key]}</small>",
             f'<div class="bias">{escape(words)}</div>',
             f'<div class="nums">RSI <b>{fmt(tf.get("rsi"), 0)}</b>&nbsp; ADX <b>{fmt(tf.get("adx"), 0)}</b></div>',
@@ -510,8 +532,7 @@ def timeframe_tiles(timeframes):
 def day_trend(symbol, overall, stats, timeframes, long_term=None):
     """The bigger picture for the rest of the session (the 1h-weighted read)."""
 
-    words, tone = bias_words(overall.get("overall_bias"))
-    strength = str(overall.get("overall_trend_strength", "")).lower()
+    words, tone, _ = trend_label(overall.get("overall_bias"), overall.get("overall_trend_strength"))
     state = plain(overall.get("market_state", "")).replace(" / ", ", ")
 
     facts = []
@@ -533,7 +554,7 @@ def day_trend(symbol, overall, stats, timeframes, long_term=None):
     return html(
         f'<div class="daytrend" style="--tone:{tone}">',
         '<span class="label">Day trend</span>',
-        f'<span class="bias">{escape(words)}{f", {escape(strength)} strength" if strength and strength != "unknown" else ""}</span>',
+        f'<span class="bias">{escape(words)}</span>',
         f'<div class="facts">{"".join(f"<span>{f}</span>" for f in facts)}</div>',
         f'<div class="note">{escape(symbol)} is {escape(state)} on the 1-hour-weighted view. This is the current trend, not a forecast; it can turn during the day.</div>',
         long_term_block(long_term),
