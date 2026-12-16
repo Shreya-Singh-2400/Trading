@@ -199,5 +199,5 @@ INTRADAY_SQUAREOFF = "15:15"    # applied to real (Groww) data only
 LLM_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.6-luna")
 
 # Claude is used instead of OpenAI when ANTHROPIC_API_KEY is set
-ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")  # fast; set claude-sonnet-5-5 for deeper answers
 OPENING_MODE_FORCE = os.getenv("OPENING_MODE_FORCE", "").strip() == "1"  # for testing only
