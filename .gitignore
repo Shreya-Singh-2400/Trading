@@ -26,4 +26,8 @@ Thumbs.db
 
 # Generated backtest outputs
 *_backtest_trades.csv
-*_equity_curve.csv.cache/
+.cache/
+signal_log.csv
+*_equity_curve.csv
+.shutdown_schedule.json
+.shutdown_daily.json

@@ -13,6 +13,7 @@ Run:  streamlit run app.py
 """
 
 import hmac
+from datetime import timedelta
 import os
 import time
 
@@ -22,10 +23,11 @@ from dotenv import load_dotenv
 
 import alerts
 import budget
+import laptop_power
 import config
 import llm
 import ui_theme as ui
-from data_provider import get_provider
+from data_provider import get_provider, now_ist
 from engine import run_live_analysis
 
 load_dotenv()
@@ -446,10 +448,30 @@ def live_view(force):
             for stamp, m in placed:
                 st.write(f"**{stamp}** {m}")
 
+    off_at = laptop_power.status(now_ist())
+    if not off_at:   # the daily shutdown, once it's within 30 minutes
+        daily = laptop_power.next_daily(now_ist())
+        off_at = daily if daily and (daily - now_ist()).total_seconds() <= 1800 else None
+    if off_at:
+        mins = int((off_at - now_ist()).total_seconds() // 60)
+        st.warning(f"Laptop shuts down at {off_at:%H:%M} (in {max(mins, 0)} min). Cancel it under *Laptop* at the bottom.", icon=":material/power_settings_new:")
+        warned = st.session_state.setdefault("shutdown_warned", set())
+        if mins <= 5 and off_at.isoformat() not in warned:
+            warned.add(off_at.isoformat())
+            st.toast(f"Laptop shuts down at {off_at:%H:%M}, in {max(mins, 0)} min.", icon=":material/power_settings_new:", duration="long")
+            st.html(ui.alert_script(f"Laptop shuts down at {off_at:%H:%M}", urgent=True, nonce=time.time()), unsafe_allow_javascript=True)
+
     st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
     exit_panel(result, market_open)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
     st.markdown(ui.next_event_line(result.get("news")), unsafe_allow_html=True)
+    if result.get("premium_charts"):
+        st.markdown(ui.premium_panel(result["premium_charts"], result.get("premium"), result.get("prev_day")),
+                    unsafe_allow_html=True)
+    else:
+        st.markdown(ui.prev_day_line(result.get("prev_day")), unsafe_allow_html=True)
+    if result.get("straddle"):
+        st.markdown(ui.straddle_card(result["straddle"], symbol), unsafe_allow_html=True)
 
     style_label = st.segmented_control(
         "Trade style",
@@ -469,6 +491,25 @@ def live_view(force):
 
     st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
     st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+
+    with st.expander("Signal log: how the signals did", icon=":material/fact_check:"):
+        import signal_log
+        log = signal_log.summary()
+        if not log:
+            st.caption("Nothing yet. Every Buy call / Buy put shown on live data during market hours is "
+                       "recorded here, then marked TARGET, STOP or TIMEOUT from the index's 1-minute candles.")
+        else:
+            names = {"scalp": "Scalp", "swing30": "Up to 30 min", "btst": "BTST"}
+            st.dataframe(
+                pd.DataFrame(log["stats"]).assign(style=lambda d: d["style"].map(names)).rename(columns={
+                    "style": "Read", "signals": "Signals", "closed": "Closed", "hit_target": "Hit target",
+                    "win_rate_pct": "Win %", "avg_points": "Avg index points"}),
+                hide_index=True, width="stretch",
+            )
+            st.dataframe(log["latest"][["time", "symbol", "style", "action", "spot", "stop", "target", "outcome",
+                                        "result_points", "closed_at"]], hide_index=True, width="stretch")
+            st.caption("Index points, before costs; options move by about delta x these. Judge a read after "
+                       "a few weeks of signals, not a few days.")
 
     with st.expander("News & events", icon=":material/newspaper:"):
         news_data = result.get("news")
@@ -680,6 +721,55 @@ with st.expander("Backtest results", icon=":material/monitoring:"):
 
     except FileNotFoundError:
         st.write("No backtest yet. Run `python backtester.py` on the laptop, then refresh.")
+
+
+# ============================================================
+# LAPTOP POWER (shut the home laptop down from the phone)
+# ============================================================
+
+with st.expander("Laptop", icon=":material/laptop_windows:"):
+    if not laptop_power.supported():
+        st.caption("Shutdown controls work only when the dashboard runs on the Windows laptop.")
+    else:
+        now = now_ist()
+        scheduled = laptop_power.status(now)
+        st.write(
+            f"Shutdown scheduled for **{scheduled:%H:%M}**." if scheduled
+            else "No shutdown scheduled. The dashboard and phone access stop when the laptop is off; switch it on again by hand."
+        )
+
+        four = now.replace(hour=16, minute=0, second=0, microsecond=0)
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            if st.button("Shut down at 4:00 PM", width="stretch", disabled=now >= four):
+                ok, msg = laptop_power.schedule(four, now)
+                (st.success if ok else st.error)(msg)
+        with c2:
+            if st.button("Shut down in 5 min", width="stretch"):
+                ok, msg = laptop_power.schedule(now + timedelta(minutes=5), now)
+                (st.success if ok else st.error)(msg)
+        with c3:
+            if st.button("Cancel shutdown", width="stretch",
+                         disabled=not (scheduled or laptop_power.next_daily(now))):
+                ok, msg = laptop_power.cancel()
+                (st.success if ok else st.error)(msg)
+        daily = laptop_power.daily_time()
+        st.divider()
+        if daily:
+            st.write(f"**Every weekday at {daily}** the laptop shuts down (2-minute warning; weekends skipped).")
+            if st.button("Stop daily shutdown", width="stretch", icon=":material/event_busy:"):
+                ok, msg = laptop_power.daily_off()
+                (st.success if ok else st.error)(msg)
+                if ok:
+                    st.rerun()
+        else:
+            if st.button("Shut down every weekday at 4:00 PM", width="stretch", icon=":material/event_repeat:"):
+                ok, msg = laptop_power.daily_on("16:00")
+                (st.success if ok else st.error)(msg)
+                if ok:
+                    st.rerun()
+        st.caption("You'll get a sound alert 5 minutes before (keep the dashboard open). Windows also shows a "
+                   "warning on the laptop. Cancel shutdown stops today's countdown only; Stop daily shutdown ends the routine.")
 
 
 st.markdown(

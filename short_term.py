@@ -18,6 +18,7 @@ losses. Paper-trade before using them.
 import pandas as pd
 
 import config
+import lead_rules
 from indicators import compute_all
 from options_advisor import contracts_for, summarise_chain
 
@@ -91,7 +92,7 @@ def _finish(base, action, side, spot, levels, chain, next_chain, now, points):
 # SCALP (1-minute)
 # ============================================================
 
-def scalp_recommend(symbol, one_min, frames, chain=None, next_chain=None, now=None, real_clock=True):
+def scalp_recommend(symbol, one_min, frames, chain=None, next_chain=None, now=None, real_clock=True, ctx=None):
     base = _base(symbol, "scalp", chain)
     base["max_points"], base["min_points"] = 5, 3
     base["hold"] = f"about 1-{config.SCALP_MAX_HOLD_MIN} minutes"
@@ -171,11 +172,25 @@ def scalp_recommend(symbol, one_min, frames, chain=None, next_chain=None, now=No
     elif (up and rsi >= 55) or (not up and rsi <= 45):
         points += 1
 
-    # ---- levels ----
-    swing = float(df["low"].iloc[-3:].min()) if up else float(df["high"].iloc[-3:].max())
-    risk = abs(close - swing)
-    risk = min(max(risk, 0.6 * atr1), 2.0 * atr1)
-    stop = close - risk if up else close + risk
+    # ---- yesterday's levels, premium confirmation, triangle ----
+    if ctx:
+        extra_max, extra = lead_rules.apply(base, up, close, ctx, strict=True)
+        points += extra
+        base["max_points"] += extra_max
+        base["min_points"] += 1 if extra_max >= 2 else 0
+
+    # ---- levels: previous 5-min candle / nearest level, else the last 3 one-minute candles ----
+    found = lead_rules.structure_stop(up, close, (ctx or {}).get("prev5"), (ctx or {}).get("stop_levels"),
+                                      atr1, min_mult=0.6, max_mult=3.0)
+    if found:
+        stop, basis = found
+        risk = abs(close - stop)
+        reasons.append(f"Stop just beyond {basis} ({stop:,.2f}).")
+    else:
+        swing = float(df["low"].iloc[-3:].min()) if up else float(df["high"].iloc[-3:].max())
+        risk = abs(close - swing)
+        risk = min(max(risk, 0.6 * atr1), 2.0 * atr1)
+        stop = close - risk if up else close + risk
     target = close + config.SCALP_TARGET_R * risk if up else close - config.SCALP_TARGET_R * risk
 
     levels = {
@@ -201,7 +216,7 @@ def scalp_recommend(symbol, one_min, frames, chain=None, next_chain=None, now=No
 # UP TO 30 MINUTES (5m / 15m, 1h filter)
 # ============================================================
 
-def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now=None, real_clock=True, day_stats=None, long_term=None):
+def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now=None, real_clock=True, day_stats=None, long_term=None, ctx=None):
     base = _base(symbol, "swing30", chain)
     base["max_points"], base["min_points"] = 6, 3
     base["hold"] = f"up to {config.SWING_MAX_HOLD_MIN} minutes"
@@ -280,11 +295,26 @@ def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now
         if (up and pcr <= config.PCR_SUPPORTS_PUT) or (not up and pcr >= config.PCR_SUPPORTS_CALL):
             warnings.append(f"Option-chain PCR {pcr} leans the other way.")
 
+    # ---- yesterday's levels, premium confirmation, triangle ----
+    if ctx:
+        extra_max, extra = lead_rules.apply(base, up, close, ctx, strict=False)
+        points += extra
+        base["max_points"] += extra_max
+        base["min_points"] += 1 if extra_max >= 2 else 0
+
     atr5 = _num(tf5.get("atr")) or 1.0
     spot = close or 0.0
-    risk = config.SWING_STOP_ATR * atr5
-    stop = spot - risk if up else spot + risk
-    target = spot + config.SWING_TARGET_ATR * atr5 if up else spot - config.SWING_TARGET_ATR * atr5
+    reward_r = config.SWING_TARGET_ATR / config.SWING_STOP_ATR
+    found = lead_rules.structure_stop(up, spot, (ctx or {}).get("prev5"), (ctx or {}).get("stop_levels"),
+                                      atr5, min_mult=0.5, max_mult=2.0)
+    if found:
+        stop, basis = found
+        risk = abs(spot - stop)
+        reasons.append(f"Stop just beyond {basis} ({stop:,.2f}).")
+    else:
+        risk = config.SWING_STOP_ATR * atr5
+        stop = spot - risk if up else spot + risk
+    target = spot + reward_r * risk if up else spot - reward_r * risk
 
     res = tf15.get("resistance") if up else tf15.get("support")
     if isinstance(res, (int, float)) and spot and 0 <= (res - spot if up else spot - res) < abs(target - spot):
@@ -293,7 +323,7 @@ def swing_recommend(symbol, timeframes, frames, chain=None, next_chain=None, now
     levels = {
         "spot": round(spot, 2), "stop": round(stop, 2), "target": round(target, 2),
         "atr_15m": round(risk, 2), "risk_label": "Risk (to stop)",
-        "premium_target_mult": config.SWING_TARGET_ATR / config.SWING_STOP_ATR,
+        "premium_target_mult": reward_r,
     }
     warnings.append(f"Exit at the stop, the target, or after {config.SWING_MAX_HOLD_MIN} minutes, whichever comes first.")
 

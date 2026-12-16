@@ -197,6 +197,16 @@ CSS = """
 .news .imp { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c); margin-right: .35rem; }
 .news .vals, .news .muted, p.muted { color: var(--muted); font-size: .8rem; }
 .news ul { padding-left: 1.1rem; font-size: .88rem; }
+.premiums { margin: 0.2rem 0 1rem; }
+.premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
+.premiums .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.premiums .prem { border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: .5rem .6rem; }
+.premiums .prem .head { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.premiums svg.mini { width: 100%; height: 60px; display: block; margin: .25rem 0; }
+.premiums .chg { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.premiums .pstate { margin-top: .45rem; font-weight: 600; font-size: .92rem; }
+.pd { color: var(--muted); font-size: .84rem; margin-top: .35rem; font-variant-numeric: tabular-nums; }
+.pd.solo { margin: -.4rem 0 1rem; }
 .budget .bal { display: flex; justify-content: space-between; align-items: baseline; margin: 0.2rem 0 0.6rem; }
 .budget .bal small { color: var(--muted); font-size: 0.86rem; }
 .budget .bal strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
@@ -620,6 +630,100 @@ def news_block(news_data):
     if news_data.get("nse_error"):
         out.append(f'<p class="muted">NSE: {escape(news_data["nse_error"])}</p>')
     return '<div class="news">' + "".join(out) + "</div>"
+
+
+def _mini_line(values, colour, w=300, h=70):
+    vals = [float(v) for v in values if v == v]
+    if len(vals) < 2:
+        return ""
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1
+    pts = " ".join(f"{i * w / (len(vals) - 1):.1f},{h - (v - lo) / span * (h - 6) - 3:.1f}" for i, v in enumerate(vals))
+    return (f'<svg viewBox="0 0 {w} {h}" preserveAspectRatio="none" class="mini">'
+            f'<polyline points="{pts}" fill="none" stroke="{colour}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>')
+
+
+def premium_panel(charts, read, prev_day=None):
+    """ATM CALL and PUT 1-minute premium charts side by side, with the confirmation read."""
+    if not charts:
+        return ""
+    state_text = {
+        "CALL_CONFIRMED": ("CALL up, PUT down: buyers confirmed", "var(--call)"),
+        "PUT_CONFIRMED": ("PUT up, CALL down: sellers confirmed", "var(--put)"),
+        "BOTH_RISING": ("Both rising: volatility, not direction (dicey)", "var(--wait)"),
+        "BOTH_FALLING": ("Both falling: time decay, quiet market", "var(--muted)"),
+        "MIXED": ("No clear confirmation", "var(--muted)"),
+    }.get((read or {}).get("state"), ("–", "var(--muted)"))
+
+    def side(name, df, colour, chg):
+        closes = df["close"].tolist()
+        first, last = closes[0], closes[-1]
+        day = (last / first - 1) * 100 if first else 0
+        return html(
+            '<div class="prem">',
+            f'<div class="head"><b style="color:{colour}">{name}</b><span>₹{last:,.2f}</span></div>',
+            _mini_line(closes, colour),
+            f'<div class="chg">Today {day:+.1f}% · last 5 min {chg:+.1f}%</div>' if chg is not None else "",
+            "</div>",
+        )
+
+    strike = charts["strike"]
+    out = [
+        '<div class="premiums">',
+        f'<div class="ptitle">Premium charts, {strike:.0f} CALL and PUT (1-min, expires {short_date(charts.get("expiry"))})</div>',
+        '<div class="pgrid">',
+        side(f"{strike:.0f} CE", charts["ce"], "var(--call)", (read or {}).get("ce_change_pct")),
+        side(f"{strike:.0f} PE", charts["pe"], "var(--put)", (read or {}).get("pe_change_pct")),
+        "</div>",
+        f'<div class="pstate" style="color:{state_text[1]}">{state_text[0]}</div>',
+    ]
+    if prev_day:
+        out.append(
+            f'<div class="pd">Yesterday: open {fmt(prev_day["open"])}, high {fmt(prev_day["high"])}, '
+            f'low {fmt(prev_day["low"])}, close {fmt(prev_day["close"])}</div>'
+        )
+    out.append("</div>")
+    return "".join(out)
+
+
+def prev_day_line(prev_day):
+    if not prev_day:
+        return ""
+    return (f'<div class="pd solo">Yesterday: open {fmt(prev_day["open"])}, high {fmt(prev_day["high"])}, '
+            f'low {fmt(prev_day["low"])}, close {fmt(prev_day["close"])}</div>')
+
+
+def straddle_card(sd, symbol):
+    if not sd:
+        return ""
+    rows = [
+        f'<div><small>{sd["strike"]:.0f} CE + PE</small><strong>₹{sd["ce_ltp"]:,.2f} + ₹{sd["pe_ltp"]:,.2f}</strong></div>',
+        f'<div><small>Cost (1 lot each)</small><strong>₹{sd["lot_cost"]:,.0f}</strong></div>',
+        f'<div><small>Profits above</small><strong>{sd["breakeven_up"]:,.2f}</strong></div>',
+        f'<div><small>or below</small><strong>{sd["breakeven_down"]:,.2f}</strong></div>',
+    ]
+    extra = []
+    st_ = sd.get("strangle")
+    if st_:
+        extra.append(
+            f'Cheaper strangle: {st_["ce_strike"]:.0f} CE + {st_["pe_strike"]:.0f} PE for ₹{st_["lot_cost"]:,.0f}, '
+            f'profits above {st_["breakeven_up"]:,.2f} or below {st_["breakeven_down"]:,.2f} at expiry.'
+        )
+    if sd.get("typical_range_left") is not None:
+        extra.append(
+            f'{symbol} needs to move about {sd["move_needed"]:,.0f} points ({sd["move_needed_pct"]}%) from {sd["strike"]:.0f}; '
+            f'a typical day has about {sd["typical_range_left"]:,.0f} points of range left after today\'s move so far.'
+        )
+    extra.append("Both legs lose value fast on a range-bound expiry; this pays only if the index makes a big move. "
+                 "Exit the losing leg or both if the move doesn't come.")
+    return html(
+        '<div class="ticket" style="--edge:var(--wait)">',
+        '<div class="head"><span class="tag">Expiry-day straddle (jodi)</span>'
+        f'<span class="exp">Expires today</span></div>',
+        '<div class="row">', *rows, "</div>",
+        "".join(f'<div class="note">{escape(x)}</div>' for x in extra),
+        "</div>",
+    )
 
 
 def reasons(rec):
