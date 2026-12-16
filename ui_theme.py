@@ -182,6 +182,12 @@ CSS = """
 .levels strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 
 /* ---------- contract tickets ---------- */
+/* Floating assistant button, bottom-right */
+.st-key-chat_fab { position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 1000; width: auto !important; }
+.st-key-chat_fab button { border-radius: 999px; padding: 0.55rem 1.1rem; background: var(--call); color: #04140c;
+  border: none; font-weight: 700; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
+.st-key-chat_fab button p { color: #04140c; }
+[data-testid="stPopoverBody"] { width: min(440px, 94vw) !important; max-height: 72vh; overflow-y: auto; }
 .budget .bal { display: flex; justify-content: space-between; align-items: baseline; margin: 0.2rem 0 0.6rem; }
 .budget .bal small { color: var(--muted); font-size: 0.86rem; }
 .budget .bal strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
@@ -531,11 +537,21 @@ def budget_cards(plan):
             f"Further out of the money (delta {fmt(abs(d), 2) if d is not None else 'n/a'}): cheaper, "
             "but it moves less with the index and loses value faster.",
         ))
-    elif balance is not None and not fits:
-        cards.append('<div class="ticket" style="--edge:var(--muted)"><div class="note">'
-                     "No nearby strike on this side fits your balance.</div></div>")
+    budget = plan.get("budget")
+    for w in plan.get("within_budget") or []:
+        d = w["contract"].get("delta")
+        cards.append(card(
+            w, f"Within {fmt(budget, 0, prefix='₹')} a lot", "var(--accent, var(--call))",
+            f"Strongest strike for about {fmt(budget, 0, prefix='₹')} on this expiry "
+            f"(delta {fmt(abs(d), 2) if d is not None else 'n/a'}).",
+        ))
 
     lines.append('<div class="tickets">' + "".join(cards) + "</div>")
+    if balance is not None and not fits and not aff:
+        lines.append('<div class="fine">No nearby strike on this side fits your current balance.</div>')
+    if budget and not plan.get("within_budget") and sug["lot_cost"] > budget:
+        lines.append(f'<div class="fine">No contract on this side costs under {fmt(budget, 0, prefix="₹")} a lot '
+                     "without going too far out of the money (delta under 0.20).</div>")
     lines.append('<div class="fine">Costs are premium × lot size; brokerage and taxes (about ₹20–60 an order) are extra.</div>')
     lines.append("</div>")
     return "".join(lines)

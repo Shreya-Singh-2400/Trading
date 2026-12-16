@@ -72,7 +72,47 @@ def _cheaper_strike(chain, contract, lot, balance):
     }
 
 
-def buy_plan(rec, chains, balance, symbol_key):
+def _budget_strike(chain, side, lot, budget, today=None):
+    """
+    The strongest contract (highest |delta|, up to 0.60) on one expiry whose
+    one lot costs at most `budget`, skipping strikes below CHEAPEST_DELTA.
+    """
+    rows = chain.get("rows") if chain else None
+    if rows is None or rows.empty or not budget:
+        return None
+    if today and str(chain.get("expiry"))[:10] == str(today)[:10]:
+        return None   # expiring today: too risky to suggest on price alone
+
+    s = side.lower()
+    ltp = rows[f"{s}_ltp"].fillna(0)
+    ok = rows[(ltp > 0) & (ltp * lot <= budget)]
+    if f"{s}_volume" in ok:
+        traded = ok[ok[f"{s}_volume"].fillna(0) > 0]
+        ok = traded if not traded.empty else ok
+    if ok.empty:
+        return None
+
+    if f"{s}_delta" in ok and ok[f"{s}_delta"].notna().any():
+        d = ok[f"{s}_delta"].abs()
+        ok = ok[(d >= config.CHEAPEST_DELTA) & (d <= 0.60)]
+        if ok.empty:
+            return None
+        row = ok.loc[ok[f"{s}_delta"].abs().idxmax()]
+    else:
+        row = ok.loc[ok[f"{s}_ltp"].idxmax()]
+
+    delta = row.get(f"{s}_delta")
+    return {
+        "side": side.upper(),
+        "expiry": chain.get("expiry"),
+        "strike": float(row["strike"]),
+        "trading_symbol": row.get(f"{s}_symbol"),
+        "ltp": float(row[f"{s}_ltp"]),
+        "delta": round(float(delta), 3) if delta is not None and delta == delta else None,
+    }
+
+
+def buy_plan(rec, chains, balance, symbol_key, today=None):
     """None when there's nothing to buy; else {"suggested", "affordable", "balance", "product"}."""
 
     if rec.get("action") not in ("BUY_CALL", "BUY_PUT"):
@@ -93,9 +133,24 @@ def buy_plan(rec, chains, balance, symbol_key):
         cheaper = _cheaper_strike(chain, contract, lot, balance)
         affordable = _option(cheaper, lot, balance) if cheaper else None
 
+    # Picks within your per-lot budget (e.g. Rs 10,000), one per loaded expiry
+    budget = config.TRADE_BUDGET.get(symbol_key)
+    within = []
+    if budget:
+        seen = {contract["trading_symbol"]}
+        if affordable:
+            seen.add(affordable["contract"]["trading_symbol"])
+        for chain in chains:
+            pick = _budget_strike(chain, contract["side"], lot, budget, today)
+            if pick and pick["trading_symbol"] not in seen:
+                seen.add(pick["trading_symbol"])
+                within.append(_option(pick, lot, balance))
+
     return {
         "suggested": suggested,
         "affordable": affordable,
+        "within_budget": [w for w in within if w],
+        "budget": budget,
         "balance": balance,
         # BTST is held overnight (NRML); scalps and 30-minute trades are intraday (MIS).
         "product": "NRML" if rec.get("mode") == "btst" or rec.get("style") == "btst" else "MIS",
