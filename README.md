@@ -200,3 +200,22 @@ The **News & events** section (and a "Next big event" line under the day trend) 
 Effect on signals (fixed rules): scalp and 30-min reads **sit out from 15 min before to 10 min
 after a high-impact event**; BTST warns about high-impact events overnight and holidays before the
 next session. Headlines don't change the call; the **AI news brief** button and the chat explain them.
+
+
+## Price-action rules (yesterday's levels, premiums, triangles, straddle)
+
+Added on top of the indicator reads for scalp and up-to-30-min trades:
+- **Yesterday's high / low / open / close**: a 5-min close beyond yesterday's high (calls) or low
+  (puts) earns a point; yesterday's level just ahead is flagged as a likely ceiling / floor; trading
+  against a broken level is blocked.
+- **ATM CALL and PUT premium charts (1-min)**: a call needs the CALL premium rising and the PUT
+  falling over the last 5 minutes (and the reverse for puts). Both rising = volatility, not
+  direction: blocks scalps, warns on 30-min trades. Shown as two small charts under the day trend.
+- **Stops** at the previous 5-min candle's low/high or the nearest support/resistance (with a
+  minimum and maximum distance), falling back to the ATR stop.
+- **Triangles** on the 5-min chart: a breakout close in the trade's direction earns a point, a
+  breakout against it blocks, and being inside a triangle is a "wait for the breakout" warning.
+- **Expiry day**: a straddle (jodi) card with the cost of the ATM CALL + PUT, break-even levels, a
+  cheaper strangle, and how much range a typical day has left.
+- **Signal log** (`signal_log.csv`, not in git): every Buy call / Buy put on live data is scored as
+  TARGET, STOP or TIMEOUT, with win rate and average points per read.

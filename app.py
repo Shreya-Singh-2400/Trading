@@ -450,6 +450,13 @@ def live_view(force):
     exit_panel(result, market_open)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
     st.markdown(ui.next_event_line(result.get("news")), unsafe_allow_html=True)
+    if result.get("premium_charts"):
+        st.markdown(ui.premium_panel(result["premium_charts"], result.get("premium"), result.get("prev_day")),
+                    unsafe_allow_html=True)
+    else:
+        st.markdown(ui.prev_day_line(result.get("prev_day")), unsafe_allow_html=True)
+    if result.get("straddle"):
+        st.markdown(ui.straddle_card(result["straddle"], symbol), unsafe_allow_html=True)
 
     style_label = st.segmented_control(
         "Trade style",
@@ -469,6 +476,25 @@ def live_view(force):
 
     st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
     st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+
+    with st.expander("Signal log: how the signals did", icon=":material/fact_check:"):
+        import signal_log
+        log = signal_log.summary()
+        if not log:
+            st.caption("Nothing yet. Every Buy call / Buy put shown on live data during market hours is "
+                       "recorded here, then marked TARGET, STOP or TIMEOUT from the index's 1-minute candles.")
+        else:
+            names = {"scalp": "Scalp", "swing30": "Up to 30 min", "btst": "BTST"}
+            st.dataframe(
+                pd.DataFrame(log["stats"]).assign(style=lambda d: d["style"].map(names)).rename(columns={
+                    "style": "Read", "signals": "Signals", "closed": "Closed", "hit_target": "Hit target",
+                    "win_rate_pct": "Win %", "avg_points": "Avg index points"}),
+                hide_index=True, width="stretch",
+            )
+            st.dataframe(log["latest"][["time", "symbol", "style", "action", "spot", "stop", "target", "outcome",
+                                        "result_points", "closed_at"]], hide_index=True, width="stretch")
+            st.caption("Index points, before costs; options move by about delta x these. Judge a read after "
+                       "a few weeks of signals, not a few days.")
 
     with st.expander("News & events", icon=":material/newspaper:"):
         news_data = result.get("news")

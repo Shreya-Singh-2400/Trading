@@ -93,6 +93,10 @@ class BaseDataProvider:
         """Rupees available to buy options, or None if the source can't say."""
         return None
 
+    def get_option_candles(self, symbol_key, expiry, strike, side, minutes=1):
+        """Today's 1-minute candles of one option contract, or None."""
+        return None
+
     def get_option_quote(self, trading_symbol: str):
         """{"ltp": .., "ask": ..} for one option contract."""
         ltp = self.get_option_ltp(trading_symbol)
@@ -573,6 +577,40 @@ class GrowwDataProvider(BaseDataProvider):
         # Intraday candles: keep the 09:15-15:30 session only. Daily candles
         # carry a date-only timestamp, so they skip this filter.
         return df if minutes >= 1440 else _session_only(df)
+
+    def get_option_candles(self, symbol_key, expiry, strike, side, minutes=1):
+        """
+        Today's candles of one option contract (completed ones only), cached for
+        50 s. Groww symbol format: NSE-NIFTY-30Dec26-25800-CE.
+        """
+        exp = pd.Timestamp(expiry)
+        strike_txt = f"{int(strike)}" if float(strike).is_integer() else f"{strike:g}"
+        gsym = f"NSE-{config.SYMBOLS[symbol_key]['trading_symbol']}-{exp:%d%b%y}-{strike_txt}-{side}"
+
+        cache = self.__dict__.setdefault("_opt_candles", {})
+        hit = cache.get((gsym, minutes))
+        if hit and time.time() - hit[0] < 50:
+            return hit[1]
+
+        end = now_ist()
+        start = end.replace(hour=9, minute=15, second=0, microsecond=0)
+        if end <= start:
+            return None
+        response = self._call(
+            "get_historical_candles",
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_FNO", "FNO"),
+            groww_symbol=gsym,
+            start_time=start.strftime("%Y-%m-%d %H:%M:%S"),
+            end_time=end.strftime("%Y-%m-%d %H:%M:%S"),
+            candle_interval=self._interval(minutes),
+        )
+        df = _session_only(_groww_candles_to_df((response or {}).get("candles") or []))
+        if len(df):
+            # drop the candle still forming
+            df = df[pd.to_datetime(df["timestamp"]) + pd.Timedelta(minutes=minutes) <= pd.Timestamp(end).tz_localize(None)]
+        cache[(gsym, minutes)] = (time.time(), df)
+        return df
 
     def close_times(self, df, minutes):
         # The last candle of a session closes at market close, not at

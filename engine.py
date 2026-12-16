@@ -159,7 +159,7 @@ def price_line(provider, symbol_key, last_5m, asof, one_min=None):
     return {"points": points, "interval": interval, "last": str(pd.Timestamp(session["timestamp"].iloc[-1]))}
 
 
-def levels_to_watch(stats, timeframes, price=None, long_term=None):
+def levels_to_watch(stats, timeframes, price=None, long_term=None, prev_day=None):
     """
     Nearest price levels above and below the current price, from today's
     high / low / average, yesterday's close and the 5m / 15m / 1h support and
@@ -187,6 +187,9 @@ def levels_to_watch(stats, timeframes, price=None, long_term=None):
     ]
     if long_term:
         candidates += list(long_term.get("levels", {}).items())
+    if prev_day:
+        candidates += [("yesterday's high", prev_day.get("high")), ("yesterday's low", prev_day.get("low")),
+                       ("yesterday's open", prev_day.get("open"))]
     candidates = [(n, float(v)) for n, v in candidates if isinstance(v, (int, float))]
 
     gap = price * 0.0002          # ignore levels practically at the price
@@ -283,12 +286,14 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         today_range=((stats or {}).get("high") or 0) - ((stats or {}).get("low") or 0) if stats else None,
     )
 
+    # Yesterday's levels, CALL/PUT premium charts, triangle, stop candidates
+    ctx = lead_context(provider, symbol_key, chain, daily, last_5m, stats, timeframes, asof)
     # The regular 1h-weighted read is the bigger picture ("day trend").
     day_trend = recommendation
     real = provider.uses_real_clock
 
     scalp = scalp_recommend(
-        symbol_key, one_min, frames, chain=chain, next_chain=next_chain, now=asof, real_clock=real,
+        symbol_key, one_min, frames, chain=chain, next_chain=next_chain, now=asof, real_clock=real, ctx=ctx,
     )
 
     # Up to 30 minutes. In the first minutes of the session the 5m/15m rules
@@ -302,7 +307,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
     else:
         swing = swing_recommend(
             symbol_key, timeframes, frames, chain=chain, next_chain=next_chain, now=asof, real_clock=real,
-            day_stats=stats, long_term=long_term,
+            day_stats=stats, long_term=long_term, ctx=ctx,
         )
 
     btst = btst_recommend(
@@ -318,6 +323,16 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
                                   news_data["now"], real)
     except Exception as exc:
         news_data = {"error": str(exc)}
+    # Signal log: record new BUY signals and score earlier ones (live data, market hours only)
+    if real and provider.name != "dummy":
+        try:
+            import signal_log
+            signal_log.evaluate(symbol_key, one_min)
+            t = pd.Timestamp(asof)
+            if t.weekday() < 5 and (9, 15) <= (t.hour, t.minute) < (15, 30):
+                signal_log.record(symbol_key, {"scalp": scalp, "swing30": swing, "btst": btst}, asof)
+        except Exception:
+            pass
 
     recommendation = swing
     regular_recommendation = day_trend
@@ -340,8 +355,13 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "day_trend": day_trend,
         "styles": {"scalp": scalp, "swing30": swing, "btst": btst},
         "news": news_data,
+        "prev_day": ctx.get("prev_day"),
+        "premium": ctx.get("premium"),
+        "premium_charts": ctx.get("premium_charts"),
+        "triangle": ctx.get("triangle"),
+        "straddle": expiry_straddle(chain, stats, long_term, symbol_key, asof),
         "day_stats": stats,
-        "levels_to_watch": levels_to_watch(stats, timeframes, long_term=long_term),
+        "levels_to_watch": levels_to_watch(stats, timeframes, long_term=long_term, prev_day=ctx.get("prev_day")),
         "long_term": long_term,
     }
 
@@ -365,3 +385,56 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         result["balance_error"] = str(exc)
 
     return result
+
+
+# ============================================================
+# Lead rules: context
+# ============================================================
+
+def lead_context(provider, symbol_key, chain, daily, last_5m, stats, timeframes, asof):
+    import lead_rules
+
+    ctx = {"prev_day": lead_rules.prev_day(daily, asof)}
+    ctx["prev5"] = last_5m.iloc[-1] if last_5m is not None and len(last_5m) else None
+    ctx["triangle"] = lead_rules.triangle(last_5m) if last_5m is not None else None
+
+    tf = timeframes or {}
+    pdl = ctx["prev_day"] or {}
+    stats = stats or {}
+    ctx["stop_levels"] = {
+        "yesterday's high": pdl.get("high"), "yesterday's low": pdl.get("low"),
+        "yesterday's open": pdl.get("open"), "yesterday's close": pdl.get("close") or stats.get("prev_close"),
+        "today's high": stats.get("high"), "today's low": stats.get("low"),
+        "today's average": (tf.get("5m") or {}).get("vwap"),
+        "5-min support": (tf.get("5m") or {}).get("support"), "5-min resistance": (tf.get("5m") or {}).get("resistance"),
+        "15-min support": (tf.get("15m") or {}).get("support"), "15-min resistance": (tf.get("15m") or {}).get("resistance"),
+    }
+
+    # At-the-money CALL and PUT, 1-minute premium candles (today)
+    ctx["premium"], ctx["premium_charts"] = None, None
+    rows = chain.get("rows") if chain else None
+    if rows is not None and not rows.empty and chain.get("underlying_ltp"):
+        spot = float(chain["underlying_ltp"])
+        atm = rows.iloc[(rows["strike"] - spot).abs().argsort().iloc[0]]
+        try:
+            ce = provider.get_option_candles(symbol_key, chain.get("expiry"), float(atm["strike"]), "CE")
+            pe = provider.get_option_candles(symbol_key, chain.get("expiry"), float(atm["strike"]), "PE")
+        except Exception:
+            ce = pe = None
+        if ce is not None and pe is not None and len(ce) and len(pe):
+            ctx["premium"] = lead_rules.premium_read(ce, pe)
+            ctx["premium_charts"] = {
+                "strike": float(atm["strike"]), "expiry": chain.get("expiry"),
+                "ce": ce[["timestamp", "close"]].tail(400), "pe": pe[["timestamp", "close"]].tail(400),
+            }
+    return ctx
+
+
+def expiry_straddle(chain, stats, long_term, symbol_key, asof):
+    """Straddle numbers, only on the nearest expiry's last day."""
+    import lead_rules
+    if not chain or str(chain.get("expiry"))[:10] != f"{pd.Timestamp(asof):%Y-%m-%d}":
+        return None
+    spot = float(chain.get("underlying_ltp") or 0) or (stats or {}).get("last")
+    lot = config.SYMBOLS[symbol_key].get("lot_size", 1)
+    return lead_rules.straddle(chain, spot, lot, long_term, stats)
