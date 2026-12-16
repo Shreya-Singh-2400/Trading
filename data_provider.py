@@ -101,6 +101,9 @@ class BaseDataProvider:
     def place_option_buy(self, trading_symbol, quantity, price, product, reference):
         raise RuntimeError("Orders can only be placed with live Groww data (DATA_MODE=groww).")
 
+    def place_option_sell(self, trading_symbol, quantity, price, product, reference):
+        raise RuntimeError("Orders can only be placed with live Groww data (DATA_MODE=groww).")
+
     # ---- shared ----
 
     def get_history(self, symbol_key, minutes, refresh=False) -> pd.DataFrame:
@@ -722,14 +725,27 @@ class GrowwDataProvider(BaseDataProvider):
         ) or {}
         ltp = quote.get("last_price")
         ask = quote.get("offer_price")
+        bid = quote.get("bid_price")
         return {
+            "bid": float(bid) if isinstance(bid, (int, float)) and bid > 0 else None,
             "ltp": float(ltp) if isinstance(ltp, (int, float)) and ltp > 0 else None,
             "ask": float(ask) if isinstance(ask, (int, float)) and ask > 0 else None,
         }
 
     def place_option_buy(self, trading_symbol, quantity, price, product, reference):
         """One BUY LIMIT order on NSE F&O. Returns Groww's response (order id, status)."""
-        product_const = self._const("PRODUCT_NRML", "NRML") if product == "NRML" else self._const("PRODUCT_MIS", "MIS")
+        return self._limit_order("BUY", trading_symbol, quantity, price, product, reference)
+
+    def place_option_sell(self, trading_symbol, quantity, price, product, reference):
+        """One SELL LIMIT order on NSE F&O, used only to close a bought position."""
+        return self._limit_order("SELL", trading_symbol, quantity, price, product, reference)
+
+    def _limit_order(self, side, trading_symbol, quantity, price, product, reference):
+        products = {"NRML": self._const("PRODUCT_NRML", "NRML"), "MIS": self._const("PRODUCT_MIS", "MIS")}
+        if str(product).upper() not in products:
+            raise RuntimeError(f"Unknown product type {product!r}; place this order in the Groww app.")
+        product_const = products[str(product).upper()]
+        sides = {"BUY": self._const("TRANSACTION_TYPE_BUY", "BUY"), "SELL": self._const("TRANSACTION_TYPE_SELL", "SELL")}
         return self._call(
             "place_order",
             trading_symbol=trading_symbol,
@@ -739,7 +755,7 @@ class GrowwDataProvider(BaseDataProvider):
             segment=self._const("SEGMENT_FNO", "FNO"),
             product=product_const,
             order_type=self._const("ORDER_TYPE_LIMIT", "LIMIT"),
-            transaction_type=self._const("TRANSACTION_TYPE_BUY", "BUY"),
+            transaction_type=sides[side],
             price=float(price),
             order_reference_id=reference,
         ) or {}
