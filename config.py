@@ -26,7 +26,7 @@ SYMBOLS = {
         "trading_symbol": "NIFTY",
         "groww_symbol": "NSE-NIFTY",
         "strike_step": 50,
-        "lot_size": 75,
+        "lot_size": 65,   # NSE revision, contracts from Jan 2026
     },
     "BANKNIFTY": {
         "exchange": "NSE",
@@ -34,7 +34,7 @@ SYMBOLS = {
         "trading_symbol": "BANKNIFTY",
         "groww_symbol": "NSE-BANKNIFTY",
         "strike_step": 100,
-        "lot_size": 35,
+        "lot_size": 30,   # NSE revision, contracts from Jan 2026
     },
 }
 
