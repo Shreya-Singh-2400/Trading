@@ -187,3 +187,16 @@ That is the expected result and a useful check that there is no look-ahead bias.
 - Simulate actual option P&L using Groww's historical FNO candles (`get_contracts` +
   `get_historical_candles` with `SEGMENT_FNO`).
 - Paper-trade the suggestions for a few weeks before considering real orders.
+
+## News & events
+
+The **News & events** section (and a "Next big event" line under the day trend) uses:
+- **Forex Factory's** weekly calendar feed: high/medium impact US, China, Europe, Japan, UK events
+  in IST with forecast / previous / actual. Fetched at most once an hour.
+- **NSE (nseindia.com)**: trading holidays and the latest announcements from each index's
+  heavyweight stocks. Fetched at most every 30 minutes. NSE sometimes blocks scripted
+  requests; the rest of the dashboard keeps working when it does.
+
+Effect on signals (fixed rules): scalp and 30-min reads **sit out from 15 min before to 10 min
+after a high-impact event**; BTST warns about high-impact events overnight and holidays before the
+next session. Headlines don't change the call; the **AI news brief** button and the chat explain them.

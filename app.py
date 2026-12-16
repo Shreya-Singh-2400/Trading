@@ -449,6 +449,7 @@ def live_view(force):
     st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
     exit_panel(result, market_open)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
+    st.markdown(ui.next_event_line(result.get("news")), unsafe_allow_html=True)
 
     style_label = st.segmented_control(
         "Trade style",
@@ -468,6 +469,23 @@ def live_view(force):
 
     st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
     st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+
+    with st.expander("News & events", icon=":material/newspaper:"):
+        news_data = result.get("news")
+        brief_key = f"news_brief_{symbol}"
+        if llm.provider_name() and news_data and "events" in news_data:
+            if st.button("AI news brief", icon=":material/auto_awesome:", key=f"brief_btn_{symbol}"):
+                try:
+                    st.session_state[brief_key] = (time.strftime("%H:%M"), llm.news_brief(news_data, symbol))
+                except Exception as exc:
+                    st.session_state[brief_key] = (time.strftime("%H:%M"), f"Couldn't write the brief: {exc}")
+            if brief_key in st.session_state:
+                stamp, text = st.session_state[brief_key]
+                st.markdown(llm.safe_markdown(text))
+                st.caption(f"Written at {stamp}. Explains likely impact; it doesn't change the signals.")
+        st.markdown(ui.news_block(news_data), unsafe_allow_html=True)
+        st.caption("Signals sit out from 15 min before to 10 min after a high-impact event; BTST warns about "
+                   "overnight events and holidays. Headlines don't change the call.")
 
 
 live_view(refresh)

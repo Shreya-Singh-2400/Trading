@@ -188,6 +188,15 @@ CSS = """
   border: none; font-weight: 700; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
 .st-key-chat_fab button p { color: #04140c; }
 [data-testid="stPopoverBody"] { width: min(440px, 94vw) !important; max-height: 72vh; overflow-y: auto; }
+.event-line { margin: -0.4rem 0 1rem; color: var(--text); font-size: 0.92rem; display: flex; gap: .5rem; align-items: baseline; }
+.event-line .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--put); display: inline-block; flex: none; }
+.news h4 { margin: .6rem 0 .3rem; font-size: .95rem; }
+.news table.events { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.news table.events td { padding: .35rem .4rem; border-top: 1px solid rgba(255,255,255,.07); vertical-align: top; }
+.news table.events td:first-child { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.news .imp { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c); margin-right: .35rem; }
+.news .vals, .news .muted, p.muted { color: var(--muted); font-size: .8rem; }
+.news ul { padding-left: 1.1rem; font-size: .88rem; }
 .budget .bal { display: flex; justify-content: space-between; align-items: baseline; margin: 0.2rem 0 0.6rem; }
 .budget .bal small { color: var(--muted); font-size: 0.86rem; }
 .budget .bal strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
@@ -555,6 +564,62 @@ def budget_cards(plan):
     lines.append('<div class="fine">Costs are premium × lot size; brokerage and taxes (about ₹20–60 an order) are extra.</div>')
     lines.append("</div>")
     return "".join(lines)
+
+
+def next_event_line(news_data):
+    """One line under the day trend: the next high-impact event, if any in the next 24 h."""
+    from datetime import timedelta
+    if not news_data or "events" not in news_data:
+        return ""
+    now = news_data["now"]
+    for e in news_data["events"]:
+        if e["impact"] == "High" and e["time"] >= now - timedelta(minutes=10) and e["time"] <= now + timedelta(hours=24):
+            mins = (e["time"] - now).total_seconds() / 60
+            when = "now" if abs(mins) < 1 else f"in {mins:.0f} min" if 0 < mins < 120 else (
+                f"{-mins:.0f} min ago" if mins < 0 else f"{e['time']:%a %H:%M}")
+            return html(
+                '<div class="event-line">',
+                f'<span class="dot"></span><b>Next big event:</b> {escape(e["currency"])} {escape(e["title"])} '
+                f'at {e["time"]:%H:%M} IST ({when})',
+                "</div>",
+            )
+    return ""
+
+
+def news_block(news_data):
+    """Events table, NSE holidays and company announcements."""
+    from datetime import timedelta
+    if not news_data or "events" not in news_data:
+        return f'<p class="muted">News unavailable: {escape(str((news_data or {}).get("error", "")))}</p>'
+
+    now = news_data["now"]
+    out = []
+    events = [e for e in news_data["events"] if e["time"] >= now - timedelta(hours=12)][:14]
+    if events:
+        rows = []
+        for e in events:
+            tone = "var(--put)" if e["impact"] == "High" else "var(--wait)"
+            vals = " · ".join(f"{k} {escape(str(e[k]))}" for k in ("actual", "forecast", "previous") if e.get(k))
+            rows.append(
+                f'<tr><td>{e["time"]:%a %H:%M}</td><td><span class="imp" style="--c:{tone}"></span>{escape(e["currency"])}</td>'
+                f'<td>{escape(e["title"] or "")}<div class="vals">{vals}</div></td></tr>'
+            )
+        out.append('<h4>Economic calendar (IST)</h4><table class="events">' + "".join(rows) + "</table>")
+    elif not news_data.get("events_error"):
+        out.append('<p class="muted">No high or medium impact events left this week.</p>')
+    if news_data.get("events_error"):
+        out.append(f'<p class="muted">Forex Factory: {escape(news_data["events_error"])}</p>')
+
+    if news_data.get("holidays"):
+        out.append("<h4>NSE holidays</h4><ul>" + "".join(
+            f'<li>{escape(h["date"])}: {escape(h.get("name") or "")}</li>' for h in news_data["holidays"]) + "</ul>")
+    if news_data.get("announcements"):
+        out.append("<h4>Latest from index heavyweights (NSE)</h4><ul>" + "".join(
+            f'<li><b>{escape(a["symbol"])}</b> {escape(a["subject"])} <span class="muted">{escape(str(a.get("time") or ""))}</span></li>'
+            for a in news_data["announcements"][:12]) + "</ul>")
+    if news_data.get("nse_error"):
+        out.append(f'<p class="muted">NSE: {escape(news_data["nse_error"])}</p>')
+    return '<div class="news">' + "".join(out) + "</div>"
 
 
 def reasons(rec):

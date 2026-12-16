@@ -310,6 +310,15 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         chain=chain, next_chain=next_chain, now=asof, real_clock=real,
     )
 
+    # Scheduled events and news (cached; never breaks the analysis)
+    try:
+        import news as news_mod
+        news_data = news_mod.load(symbol_key)
+        news_mod.apply_to_signals({"scalp": scalp, "swing30": swing, "btst": btst}, news_data,
+                                  news_data["now"], real)
+    except Exception as exc:
+        news_data = {"error": str(exc)}
+
     recommendation = swing
     regular_recommendation = day_trend
 
@@ -330,6 +339,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "regular_recommendation": regular_recommendation,
         "day_trend": day_trend,
         "styles": {"scalp": scalp, "swing30": swing, "btst": btst},
+        "news": news_data,
         "day_stats": stats,
         "levels_to_watch": levels_to_watch(stats, timeframes, long_term=long_term),
         "long_term": long_term,
