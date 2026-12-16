@@ -182,6 +182,10 @@ CSS = """
 .levels strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 
 /* ---------- contract tickets ---------- */
+.budget .bal { display: flex; justify-content: space-between; align-items: baseline; margin: 0.2rem 0 0.6rem; }
+.budget .bal small { color: var(--muted); font-size: 0.86rem; }
+.budget .bal strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.budget .fine { color: var(--muted); font-size: 0.78rem; margin: -0.6rem 0 0.8rem; }
 .tickets { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 1.1rem; }
 .ticket {
   border-radius: 20px; padding: 16px 18px; background: var(--surface);
@@ -475,6 +479,66 @@ def tickets(rec):
         cards = [ticket(contract, "Suggested contract", edge)]
 
     return '<div class="tickets">' + "".join(cards) + "</div>"
+
+
+def budget_cards(plan):
+    """Balance plus what the suggested contract costs (and a cheaper one that fits)."""
+    if not plan:
+        return ""
+
+    balance = plan.get("balance")
+    lines = [
+        '<div class="budget">',
+        '<div class="bal"><small>F&amp;O balance to buy options</small>'
+        f'<strong>{fmt(balance, prefix="₹") if balance is not None else "not available"}</strong></div>',
+    ]
+
+    def card(opt, tag, edge, note):
+        c = opt["contract"]
+        lots = opt["lots_affordable"]
+        if balance is None:
+            fit = "Balance unknown"
+        elif lots:
+            fit = f"{lots} lot{'s' if lots > 1 else ''}"
+        else:
+            fit = f"Add {fmt(opt['shortfall'], prefix='₹')}"
+        return html(
+            f'<div class="ticket" style="--edge:{edge}">',
+            f'<div class="head"><span class="tag">{escape(tag)}</span><span class="exp">Expires {short_date(c.get("expiry"))}</span></div>',
+            f'<div class="strike">{c["strike"]:.0f} {escape(c["side"])}</div>',
+            f'<div class="note">{escape(note)}</div>' if note else "",
+            '<div class="row">',
+            f'<div><small>Premium</small><strong>{fmt(opt["price"], prefix="₹")}</strong></div>',
+            f'<div><small>Lot size</small><strong>{opt["lot_size"]}</strong></div>',
+            f'<div><small>1 lot costs</small><strong>{fmt(opt["lot_cost"], prefix="₹")}</strong></div>',
+            f'<div><small>You can buy</small><strong>{fit}</strong></div>',
+            "</div>",
+            f'<div class="sym">{escape(str(c.get("trading_symbol") or ""))}</div>',
+            "</div>",
+        )
+
+    sug = plan["suggested"]
+    fits = balance is not None and sug["lots_affordable"] > 0
+    cards = [card(
+        sug, "Suggested", "var(--call)" if fits else "var(--wait)",
+        "" if fits or balance is None else "Needs more money in your Groww account.",
+    )]
+    aff = plan.get("affordable")
+    if aff:
+        d = aff["contract"].get("delta")
+        cards.append(card(
+            aff, "Fits your balance", "var(--call)",
+            f"Further out of the money (delta {fmt(abs(d), 2) if d is not None else 'n/a'}): cheaper, "
+            "but it moves less with the index and loses value faster.",
+        ))
+    elif balance is not None and not fits:
+        cards.append('<div class="ticket" style="--edge:var(--muted)"><div class="note">'
+                     "No nearby strike on this side fits your balance.</div></div>")
+
+    lines.append('<div class="tickets">' + "".join(cards) + "</div>")
+    lines.append('<div class="fine">Costs are premium × lot size; brokerage and taxes (about ₹20–60 an order) are extra.</div>')
+    lines.append("</div>")
+    return "".join(lines)
 
 
 def reasons(rec):

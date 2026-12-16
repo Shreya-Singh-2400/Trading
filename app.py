@@ -21,6 +21,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 import alerts
+import budget
 import config
 import llm
 import ui_theme as ui
@@ -216,6 +217,117 @@ def fetch(force=False):
     return result
 
 
+
+# ============================================================
+# COST, BALANCE AND BUYING (two steps: Review, then Confirm)
+# ============================================================
+
+def orders_blocked_reason(market_open):
+    if not config.ALLOW_ORDERS:
+        return "Buying from here is off. Add ALLOW_ORDERS=1 to .env and restart to turn it on."
+    if not os.getenv("APP_PASSWORD", "").strip():
+        return "Set APP_PASSWORD in .env before buying from here (the page is reachable from your phone)."
+    if config.DATA_MODE != "groww":
+        return "Buying needs live Groww data (DATA_MODE=groww)."
+    if not market_open:
+        return "Market is closed, so buying is off."
+    return None
+
+
+def buy_panel(result, rec, market_open):
+    plan = budget.buy_plan(rec, [result.get("chain"), result.get("next_chain")], result.get("balance"), symbol)
+    if not plan:
+        return
+
+    st.markdown(ui.budget_cards(plan), unsafe_allow_html=True)
+    if result.get("balance_error"):
+        st.caption(f"Couldn't read your balance: {result['balance_error']}")
+
+    blocked = orders_blocked_reason(market_open)
+    draft_key = f"order_draft_{symbol}"
+    options = [("Suggested", plan["suggested"])]
+    if plan.get("affordable"):
+        options.append(("Fits your balance", plan["affordable"]))
+
+    draft = st.session_state.get(draft_key)
+
+    if not draft:
+        cols = st.columns(len(options))
+        for col, (tag, opt) in zip(cols, options):
+            c = opt["contract"]
+            can = opt["lots_affordable"] > 0 and not blocked
+            label = f"Buy {c['strike']:.0f} {c['side']}"
+            with col:
+                if col.button(label, key=f"review_{symbol}_{tag}", width="stretch", disabled=not can,
+                              icon=":material/shopping_cart:"):
+                    try:
+                        quote = provider.get_option_quote(c["trading_symbol"])
+                    except Exception as exc:
+                        st.error(f"Couldn't get a fresh price: {exc}")
+                        return
+                    price = budget.limit_price(quote, expected=opt["price"])
+                    if not price:
+                        st.error("No sensible live price for this contract right now (missing, or far from the "
+                                 "premium shown). Press Refresh and try again.")
+                        return
+                    fits = int((plan["balance"] or 0) // (price * opt["lot_size"]))
+                    if fits < 1:
+                        st.error(f"At the live price (₹{price:,.2f}) one lot costs ₹{price * opt['lot_size']:,.0f}, "
+                                 "more than your balance.")
+                        return
+                    st.session_state[draft_key] = {
+                        "trading_symbol": c["trading_symbol"], "label": label.removeprefix("Buy "),
+                        "expiry": c.get("expiry"), "lot_size": opt["lot_size"], "price": price,
+                        "max_lots": min(fits, config.ORDER_MAX_LOTS),
+                        "product": plan["product"], "created": time.time(),
+                    }
+                    st.rerun(scope="fragment")
+        if blocked:
+            st.caption(blocked)
+        elif not any(o["lots_affordable"] for _, o in options):
+            st.caption("Add money in the Groww app to buy the suggested contract.")
+        return
+
+    # Step 2: confirm
+    age = time.time() - draft["created"]
+    with st.container(border=True):
+        st.markdown(f"**Confirm: BUY {draft['label']}** ({draft['trading_symbol']}, expires {ui.short_date(draft['expiry'])})")
+        lots = st.number_input("Lots", min_value=1, max_value=draft["max_lots"], value=1, step=1, key=f"lots_{symbol}")
+        qty = lots * draft["lot_size"]
+        cost = qty * draft["price"]
+        bal = plan.get("balance") or 0
+        st.markdown(
+            f"{qty} qty at limit **₹{draft['price']:,.2f}** = about **₹{cost:,.0f}** "
+            f"(+ charges). Balance after ≈ ₹{bal - cost:,.0f}. "
+            f"{'Intraday (MIS)' if draft['product'] == 'MIS' else 'Carry forward (NRML)'}."
+        )
+        stale = age > 60
+        if cost > bal:
+            st.error("This is more than your balance. Pick fewer lots.")
+        if stale:
+            st.warning("This price is over a minute old. Cancel and review again.")
+        c1, c2 = st.columns(2)
+        confirm = c1.button("Confirm buy", type="primary", width="stretch", disabled=stale or bool(blocked) or cost > bal,
+                            key=f"confirm_{symbol}")
+        if c2.button("Cancel", width="stretch", key=f"cancel_{symbol}"):
+            st.session_state.pop(draft_key, None)
+            st.rerun(scope="fragment")
+
+    if confirm:
+        st.session_state.pop(draft_key, None)   # one click = at most one order
+        reference = "TA" + time.strftime("%y%m%d%H%M%S") + f"{int(time.time() * 1000) % 100:02d}"
+        try:
+            response = provider.place_option_buy(draft["trading_symbol"], qty, draft["price"], draft["product"], reference)
+        except Exception as exc:
+            st.error(f"Order not placed: {exc}")
+            return
+        order_id = response.get("groww_order_id")
+        status = response.get("order_status")
+        msg = f"Order sent: BUY {qty} {draft['trading_symbol']} @ ₹{draft['price']:,.2f}. Status: {status or 'unknown'} (id {order_id})."
+        st.session_state.setdefault("orders_today", []).insert(0, (time.strftime("%H:%M"), msg))
+        st.success(msg + " Check it in the Groww app; a limit order may wait until the price comes to it.")
+        st.toast(msg, icon=":material/check_circle:", duration="long")
+
 # ============================================================
 # THE LIVE PART (re-runs on its own when auto-refresh is on)
 # ============================================================
@@ -228,7 +340,7 @@ def live_view(force):
 
     pending = st.session_state.pop("pending_alerts", None)
     if pending:
-        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "EXIT", "exiting", "turned"))
+        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "EXIT", "exiting", "turned", "LOSS"))
         for m in pending:
             st.toast(m, icon=":material/notifications_active:", duration="long")
         st.html(
@@ -253,6 +365,12 @@ def live_view(force):
             for stamp, m in log:
                 st.write(f"**{stamp}** {m}")
 
+    placed = st.session_state.get("orders_today")
+    if placed:
+        with st.expander(f"Orders sent from here ({len(placed)})", icon=":material/receipt_long:"):
+            for stamp, m in placed:
+                st.write(f"**{stamp}** {m}")
+
     st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
 
@@ -269,6 +387,7 @@ def live_view(force):
     st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats")), unsafe_allow_html=True)
     st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
     st.markdown(ui.tickets(rec), unsafe_allow_html=True)
+    buy_panel(result, rec, market_open)
     st.markdown(ui.reasons(rec), unsafe_allow_html=True)
 
     st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)

@@ -1,0 +1,119 @@
+"""
+What the current suggestion costs, set against the F&O balance.
+
+For a BUY CALL / BUY PUT signal it returns up to two choices:
+  - "suggested": the rules' contract, its cost per lot, how many lots the
+    balance covers, and how much to add if it covers none
+  - "affordable": only when the suggested one doesn't fit, the strike closest
+    to it (same side, same expiry, further out of the money) whose one lot
+    fits the balance; cheaper strikes move less with the index and lose value
+    faster, so it is never picked below CHEAPEST_DELTA
+
+The money figures are premium x lot size and leave out brokerage and taxes
+(roughly Rs 20-60 per order on top).
+"""
+
+import math
+
+import config
+
+
+def _num(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value == value and value > 0 else None
+
+
+def _option(contract, lot, balance):
+    price = _num(contract.get("ltp"))
+    if not price:
+        return None
+    lot_cost = price * lot
+    lots = int(balance // lot_cost) if balance else 0
+    return {
+        "contract": contract,
+        "lot_size": lot,
+        "price": price,
+        "lot_cost": round(lot_cost, 2),
+        "lots_affordable": lots,
+        "shortfall": round(max(lot_cost - (balance or 0), 0), 2),
+    }
+
+
+def _cheaper_strike(chain, contract, lot, balance):
+    rows = chain.get("rows") if chain else None
+    if rows is None or rows.empty or not balance:
+        return None
+
+    side = contract["side"].lower()
+    ltp = rows[f"{side}_ltp"].fillna(0)
+    ok = rows[(ltp > 0) & (ltp * lot <= balance)]
+    if f"{side}_volume" in ok:
+        traded = ok[ok[f"{side}_volume"].fillna(0) > 0]
+        ok = traded if not traded.empty else ok
+    if f"{side}_delta" in ok:
+        ok = ok[ok[f"{side}_delta"].abs().fillna(1) >= config.CHEAPEST_DELTA]
+    # Further out of the money only: higher strikes for calls, lower for puts.
+    ok = ok[ok["strike"] > contract["strike"]] if side == "ce" else ok[ok["strike"] < contract["strike"]]
+    if ok.empty:
+        return None
+
+    row = ok.loc[(ok["strike"] - contract["strike"]).abs().idxmin()]
+    delta = row.get(f"{side}_delta")
+    return {
+        "side": contract["side"],
+        "expiry": contract.get("expiry"),
+        "strike": float(row["strike"]),
+        "trading_symbol": row.get(f"{side}_symbol"),
+        "ltp": float(row[f"{side}_ltp"]),
+        "delta": round(float(delta), 3) if delta is not None and delta == delta else None,
+    }
+
+
+def buy_plan(rec, chains, balance, symbol_key):
+    """None when there's nothing to buy; else {"suggested", "affordable", "balance", "product"}."""
+
+    if rec.get("action") not in ("BUY_CALL", "BUY_PUT"):
+        return None
+
+    contract = rec.get("next_contract") if rec.get("expiry_alert") and rec.get("next_contract") else rec.get("contract")
+    if not contract or not contract.get("trading_symbol"):
+        return None
+
+    lot = config.SYMBOLS[symbol_key].get("lot_size", 75)
+    suggested = _option(contract, lot, balance)
+    if not suggested:
+        return None
+
+    affordable = None
+    if balance is not None and suggested["lots_affordable"] == 0:
+        chain = next((c for c in chains if c and c.get("expiry") == contract.get("expiry")), None)
+        cheaper = _cheaper_strike(chain, contract, lot, balance)
+        affordable = _option(cheaper, lot, balance) if cheaper else None
+
+    return {
+        "suggested": suggested,
+        "affordable": affordable,
+        "balance": balance,
+        # BTST is held overnight (NRML); scalps and 30-minute trades are intraday (MIS).
+        "product": "NRML" if rec.get("mode") == "btst" or rec.get("style") == "btst" else "MIS",
+    }
+
+
+def limit_price(quote, expected=None):
+    """
+    Ask if quoted, else last price plus a small buffer, rounded up to the 0.05 tick.
+    None if there's no price, or if it is more than 30% away from the premium the
+    dashboard showed (a sign of a bad quote; better to refuse than to overpay).
+    """
+    ask = _num(quote.get("ask"))
+    ltp = _num(quote.get("ltp"))
+    raw = ask or (ltp * (1 + config.LIMIT_BUFFER_PCT / 100) if ltp else None)
+    if not raw:
+        return None
+    expected = _num(expected)
+    if expected and abs(raw / expected - 1) > 0.30:
+        return None
+    return round(math.ceil(raw / 0.05) * 0.05, 2)

@@ -6,7 +6,11 @@ one for the same index and raises an alert when:
   - a trade signal changes (e.g. Sit out -> Buy put, Buy call -> Sit out)
   - price reaches the stop or target of the signal that was showing
   - the day trend flips between bullish and bearish
+  - an open position's loss crosses LOSS_ALERT_RUPEES (Rs 1,000), and again at
+    each further Rs 1,000 (2,000, 3,000, ...)
 """
+
+import config
 
 STYLE_NAMES = {"scalp": "Scalp", "swing30": "30-min", "btst": "BTST"}
 ACTION_WORDS = {"BUY_CALL": "Buy call", "BUY_PUT": "Buy put", "NO_TRADE": "Sit out"}
@@ -24,7 +28,8 @@ def snapshot(result):
         styles[key] = {"action": rec.get("action"), "levels": rec.get("levels")}
     positions = {
         p["trading_symbol"]: {"verdict": p.get("verdict"), "note": (p.get("notes") or [""])[0],
-                              "label": f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]}
+                              "label": f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"],
+                              "pnl": p.get("pnl")}
         for p in result.get("positions") or []
     }
     return {
@@ -38,10 +43,11 @@ def snapshot(result):
 def changes(symbol, before, after):
     """Alert messages (most urgent first) between two snapshots."""
 
+    losses = loss_alerts(before, after)
     if not before:
-        return []
+        return losses
 
-    urgent, info = [], []
+    urgent, info = losses, []
     price = after.get("price")
 
     for key, now in after["styles"].items():
@@ -92,3 +98,24 @@ def changes(symbol, before, after):
         info.append(f"{symbol} day trend is now {after['day_side']} (was {before['day_side']}).")
 
     return urgent + info
+
+
+def _loss_step(pnl):
+    """0 below the threshold, 1 past Rs 1,000 loss, 2 past Rs 2,000, ..."""
+    step = config.LOSS_ALERT_RUPEES
+    if not isinstance(pnl, (int, float)) or step <= 0 or pnl > -step:
+        return 0
+    return int(-pnl // step)
+
+
+def loss_alerts(before, after):
+    out = []
+    for sym, now in (after.get("positions") or {}).items():
+        was = ((before or {}).get("positions") or {}).get(sym) or {}
+        new_step = _loss_step(now.get("pnl"))
+        if new_step > _loss_step(was.get("pnl")):
+            out.append(
+                f"LOSS ALERT: your {now['label']} is down ₹{-now['pnl']:,.0f} "
+                f"(past ₹{new_step * config.LOSS_ALERT_RUPEES:,.0f}). Check your stop."
+            )
+    return out

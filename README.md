@@ -146,6 +146,20 @@ The dashboard sidebar has buttons for the Groww **API keys** page and the **plan
 subscription** page. With TOTP login a new access token is created on every start, so you only
 need them if the plan lapses or you replace your key.
 
+## Loss alerts, balance and buying
+
+- **Loss alert:** with auto-refresh on, the dashboard beeps and notifies when an open
+  position is down ₹1,000, then again at ₹2,000, ₹3,000 and so on. Change the step with
+  `LOSS_ALERT_RUPEES` in `.env`.
+- **What it costs:** under a Buy call / Buy put signal you see your F&O balance (Groww's
+  "option buy" balance), the suggested contract's cost for one lot, how many lots you can
+  afford, or how much to add. If it doesn't fit, the nearest cheaper strike that does is
+  shown too (never below delta 0.20).
+- **Buying:** off by default. Add `ALLOW_ORDERS=1` (and `APP_PASSWORD`) to `.env` to show Buy
+  buttons. Buy → shows a confirm box with a fresh LIMIT price, lots, cost and balance after →
+  **Confirm buy** places one order. Intraday (MIS) for scalp / 30-min, NRML for BTST. Max
+  `ORDER_MAX_LOTS` lots per order. Exits are still done by you in the Groww app.
+
 ## Backtesting
 
 `backtester.py` walks forward through 5m candles. At each candle close it runs the full

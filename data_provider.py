@@ -89,6 +89,18 @@ class BaseDataProvider:
     def get_option_ltp(self, trading_symbol: str):
         return None
 
+    def get_balance(self):
+        """Rupees available to buy options, or None if the source can't say."""
+        return None
+
+    def get_option_quote(self, trading_symbol: str):
+        """{"ltp": .., "ask": ..} for one option contract."""
+        ltp = self.get_option_ltp(trading_symbol)
+        return {"ltp": ltp, "ask": None}
+
+    def place_option_buy(self, trading_symbol, quantity, price, product, reference):
+        raise RuntimeError("Orders can only be placed with live Groww data (DATA_MODE=groww).")
+
     # ---- shared ----
 
     def get_history(self, symbol_key, minutes, refresh=False) -> pd.DataFrame:
@@ -326,6 +338,9 @@ class DummyDataProvider(BaseDataProvider):
             "realised_pnl": 0.0,
             "product": "MIS",
         }]
+
+    def get_balance(self):
+        return config.DEMO_BALANCE or None
 
     def get_option_chain(self, symbol_key, expiry=None):
         """Black-Scholes synthetic chain around the last close. Labelled synthetic."""
@@ -690,6 +705,51 @@ class GrowwDataProvider(BaseDataProvider):
 
     def get_nearest_expiry(self, symbol_key):
         return self.get_upcoming_expiries(symbol_key, need=1)[0]
+
+    def get_balance(self):
+        """F&O 'option buy' balance from Groww, in rupees."""
+        response = self._call("get_available_margin_details") or {}
+        fno = response.get("fno_margin_details") or {}
+        value = fno.get("option_buy_balance_available")
+        return float(value) if isinstance(value, (int, float)) else None
+
+    def get_option_quote(self, trading_symbol):
+        quote = self._call(
+            "get_quote",
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_FNO", "FNO"),
+            trading_symbol=trading_symbol,
+        ) or {}
+        ltp = quote.get("last_price")
+        ask = quote.get("offer_price")
+        return {
+            "ltp": float(ltp) if isinstance(ltp, (int, float)) and ltp > 0 else None,
+            "ask": float(ask) if isinstance(ask, (int, float)) and ask > 0 else None,
+        }
+
+    def place_option_buy(self, trading_symbol, quantity, price, product, reference):
+        """One BUY LIMIT order on NSE F&O. Returns Groww's response (order id, status)."""
+        product_const = self._const("PRODUCT_NRML", "NRML") if product == "NRML" else self._const("PRODUCT_MIS", "MIS")
+        return self._call(
+            "place_order",
+            trading_symbol=trading_symbol,
+            quantity=int(quantity),
+            validity=self._const("VALIDITY_DAY", "DAY"),
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_FNO", "FNO"),
+            product=product_const,
+            order_type=self._const("ORDER_TYPE_LIMIT", "LIMIT"),
+            transaction_type=self._const("TRANSACTION_TYPE_BUY", "BUY"),
+            price=float(price),
+            order_reference_id=reference,
+        ) or {}
+
+    def get_order_status(self, groww_order_id):
+        return self._call(
+            "get_order_status",
+            groww_order_id=groww_order_id,
+            segment=self._const("SEGMENT_FNO", "FNO"),
+        ) or {}
 
     def get_option_chain(self, symbol_key, expiry=None):
         sym = config.SYMBOLS[symbol_key]
