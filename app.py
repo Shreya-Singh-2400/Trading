@@ -310,7 +310,7 @@ else:
     with chat_box:
         for msg in history:
             with st.chat_message(msg["role"], avatar=":material/person:" if msg["role"] == "user" else ":material/insights:"):
-                st.markdown(msg["content"])
+                st.markdown(llm.safe_markdown(msg["content"]))
 
     suggestions = [
         "Should I take this trade?",
@@ -335,12 +335,14 @@ else:
             with st.chat_message("user", avatar=":material/person:"):
                 st.markdown(question)
             with st.chat_message("assistant", avatar=":material/insights:"):
-                with st.spinner("Thinking..."):
-                    try:
-                        answer = llm.chat(llm.assistant_system_prompt(contexts), history[-12:])
-                    except Exception as exc:
-                        answer = f"Couldn't reach {assistant}: {exc}"
-                st.markdown(answer)
+                try:
+                    pieces = llm.chat_stream(llm.assistant_system_prompt(contexts), history[-12:])
+                    answer = st.write_stream(llm.safe_markdown(p) for p in pieces)
+                except Exception as exc:
+                    answer = f"Couldn't reach {assistant}: {exc}"
+                    st.markdown(answer)
+                answer = answer if isinstance(answer, str) else "".join(map(str, answer))
+                answer = answer.replace("\\$", "$")
         history.append({"role": "assistant", "content": answer})
 
     if history and st.button("Clear chat", icon=":material/delete_sweep:"):
@@ -430,7 +432,7 @@ with st.expander("Explain in plain English (AI)", icon=":material/auto_awesome:"
         with st.spinner("Writing..."):
             st.session_state[ai_key] = generate_ai_explanation(result)
     if ai_key in st.session_state:
-        st.markdown(st.session_state[ai_key])
+        st.markdown(llm.safe_markdown(st.session_state[ai_key]))
 
 
 # ============================================================

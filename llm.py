@@ -25,12 +25,18 @@ def provider_name():
     return None
 
 
-def chat(system: str, messages: list, max_tokens: int = 900) -> str:
-    """messages: [{"role": "user"|"assistant", "content": str}, ...]"""
-
+def _clean(messages):
     # The conversation must start with the user (a trimmed history may not).
     while messages and messages[0]["role"] != "user":
         messages = messages[1:]
+    return messages
+
+
+def chat_stream(system: str, messages: list, max_tokens: int = 1200):
+    """Yield the reply piece by piece, so the first words show within a second or two
+    instead of after the whole answer is written."""
+
+    messages = _clean(messages)
 
     if os.getenv("ANTHROPIC_API_KEY"):
         try:
@@ -39,13 +45,20 @@ def chat(system: str, messages: list, max_tokens: int = 900) -> str:
             raise LLMUnavailable("Run: pip install anthropic") from exc
 
         client = anthropic.Anthropic()
-        response = client.messages.create(
+        with client.messages.stream(
             model=config.ANTHROPIC_MODEL,
             max_tokens=max_tokens,
-            system=system,
+            # Cached for a few minutes, so follow-up questions on the same
+            # analysis skip re-reading it and answer sooner.
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=messages,
-        )
-        return "".join(block.text for block in response.content if getattr(block, "type", "") == "text")
+        ) as stream:
+            for text in stream.text_stream:
+                yield text
+            final = stream.get_final_message()
+        if getattr(final, "stop_reason", None) == "max_tokens":
+            yield "\n\n_(Answer cut short. Ask a narrower question.)_"
+        return
 
     if os.getenv("OPENAI_API_KEY"):
         try:
@@ -54,15 +67,29 @@ def chat(system: str, messages: list, max_tokens: int = 900) -> str:
             raise LLMUnavailable("Run: pip install openai") from exc
 
         client = OpenAI()
-        response = client.chat.completions.create(
+        stream = client.chat.completions.create(
             model=config.LLM_MODEL,
             messages=[{"role": "system", "content": system}] + messages,
+            stream=True,
         )
-        return response.choices[0].message.content or ""
+        for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
+        return
 
     raise LLMUnavailable(
         "Add ANTHROPIC_API_KEY (for Claude) or OPENAI_API_KEY to your .env file, then restart."
     )
+
+
+def chat(system: str, messages: list, max_tokens: int = 1200) -> str:
+    """messages: [{"role": "user"|"assistant", "content": str}, ...]"""
+    return "".join(chat_stream(system, messages, max_tokens))
+
+
+def safe_markdown(text: str) -> str:
+    """Streamlit reads $...$ as maths and hides the text between; show dollar signs as-is."""
+    return text.replace("$", "\\$")
 
 
 # ============================================================
@@ -147,4 +174,4 @@ Rules engine output:
 
 
 def assistant_system_prompt(contexts: list) -> str:
-    return ASSISTANT_RULES + json.dumps(contexts, indent=1, default=str)
+    return ASSISTANT_RULES + json.dumps(contexts, separators=(",", ":"), default=str)
