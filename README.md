@@ -197,6 +197,13 @@ The **News & events** section (and a "Next big event" line under the day trend) 
   heavyweight stocks. Fetched at most every 30 minutes. NSE sometimes blocks scripted
   requests; the rest of the dashboard keeps working when it does.
 
+- **Headlines** from Economic Times, Moneycontrol and a Google News search (US Fed, RBI, tariffs,
+  Trump, crude oil...), fetched at most every 15 minutes; the ones most likely to move Indian indices
+  are listed first. **Summarise the news (AI)** turns them and the key events into a short "what
+  matters and why" list (shared by phone and laptop for the hour).
+- The calendar shows only **key events** (high impact, US / China / central-bank decisions) unless
+  you switch on **Show all calendar events**.
+
 Effect on signals (fixed rules): scalp and 30-min reads **sit out from 15 min before to 10 min
 after a high-impact event**; BTST warns about high-impact events overnight and holidays before the
 next session. Headlines don't change the call; the **AI news brief** button and the chat explain them.

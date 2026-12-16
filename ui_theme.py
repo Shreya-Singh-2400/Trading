@@ -197,6 +197,8 @@ CSS = """
 .news .imp { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c); margin-right: .35rem; }
 .news .vals, .news .muted, p.muted { color: var(--muted); font-size: .8rem; }
 .news ul { padding-left: 1.1rem; font-size: .88rem; }
+.news ul.hl li { margin-bottom: .35rem; }
+.news a { color: var(--text); text-decoration: none; border-bottom: 1px solid rgba(255,255,255,.2); }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
 .premiums .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
@@ -596,15 +598,37 @@ def next_event_line(news_data):
     return ""
 
 
-def news_block(news_data):
-    """Events table, NSE holidays and company announcements."""
+def headlines_block(news_data, limit=8):
+    """The headlines most likely to move Indian indices (by keyword), newest first."""
+    hl = (news_data or {}).get("headlines") or []
+    top = [h for h in hl if h["score"] >= 3][:limit] or sorted(hl, key=lambda h: -h["score"])[:5]
+    out = []
+    if top:
+        items = []
+        for h in top:
+            when = f'{h["time"]:%H:%M}' if h.get("time") else ""
+            title = escape(h["title"])
+            link = f'<a href="{escape(h["link"])}" target="_blank" rel="noopener">{title}</a>' if h.get("link") else title
+            items.append(f'<li>{link} <span class="muted">{escape(h["source"])} {when}</span></li>')
+        out.append("<h4>Headlines that can move the market</h4><ul class=\"hl\">" + "".join(items) + "</ul>")
+    if (news_data or {}).get("headlines_error"):
+        out.append(f'<p class="muted">Headlines: {escape(news_data["headlines_error"])}</p>')
+    return '<div class="news">' + "".join(out) + "</div>" if out else ""
+
+
+def news_block(news_data, show_all=False):
+    """Events table, NSE holidays and company announcements. Only key events unless show_all."""
     from datetime import timedelta
+    import news as news_mod
     if not news_data or "events" not in news_data:
         return f'<p class="muted">News unavailable: {escape(str((news_data or {}).get("error", "")))}</p>'
 
     now = news_data["now"]
     out = []
-    events = [e for e in news_data["events"] if e["time"] >= now - timedelta(hours=12)][:14]
+    events = [e for e in news_data["events"] if e["time"] >= now - timedelta(hours=12)]
+    if not show_all:
+        events = [e for e in events if news_mod.is_key_event(e)]
+    events = events[:14]
     if events:
         rows = []
         for e in events:
@@ -614,9 +638,11 @@ def news_block(news_data):
                 f'<tr><td>{e["time"]:%a %H:%M}</td><td><span class="imp" style="--c:{tone}"></span>{escape(e["currency"])}</td>'
                 f'<td>{escape(e["title"] or "")}<div class="vals">{vals}</div></td></tr>'
             )
-        out.append('<h4>Economic calendar (IST)</h4><table class="events">' + "".join(rows) + "</table>")
+        title = "Economic calendar (IST)" if show_all else "Key events (IST): high impact, US / China / central banks"
+        out.append(f'<h4>{title}</h4><table class="events">' + "".join(rows) + "</table>")
     elif not news_data.get("events_error"):
-        out.append('<p class="muted">No high or medium impact events left this week.</p>')
+        out.append('<p class="muted">No key events in the next few days.</p>' if not show_all
+                   else '<p class="muted">No high or medium impact events left this week.</p>')
     if news_data.get("events_error"):
         out.append(f'<p class="muted">Forex Factory: {escape(news_data["events_error"])}</p>')
 

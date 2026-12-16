@@ -409,6 +409,14 @@ def buy_panel(result, rec, market_open):
 # THE LIVE PART (re-runs on its own when auto-refresh is on)
 # ============================================================
 
+@st.cache_resource
+def _brief_store():
+    return {}
+
+
+_BRIEFS = _brief_store()
+
+
 @st.fragment(run_every=config.AUTO_REFRESH_SECONDS if auto else None)
 def live_view(force):
     result = fetch(force)
@@ -513,18 +521,23 @@ def live_view(force):
 
     with st.expander("News & events", icon=":material/newspaper:"):
         news_data = result.get("news")
-        brief_key = f"news_brief_{symbol}"
         if llm.provider_name() and news_data and "events" in news_data:
-            if st.button("AI news brief", icon=":material/auto_awesome:", key=f"brief_btn_{symbol}"):
-                try:
-                    st.session_state[brief_key] = (time.strftime("%H:%M"), llm.news_brief(news_data, symbol))
-                except Exception as exc:
-                    st.session_state[brief_key] = (time.strftime("%H:%M"), f"Couldn't write the brief: {exc}")
-            if brief_key in st.session_state:
-                stamp, text = st.session_state[brief_key]
+            hour = time.strftime("%Y-%m-%d %H")
+            brief_key = f"news_brief_{symbol}_{hour}"
+            if st.button("Summarise the news (AI)", icon=":material/auto_awesome:", key=f"brief_btn_{symbol}"):
+                with st.spinner("Reading the headlines and events..."):
+                    try:
+                        _BRIEFS[brief_key] = (time.strftime("%H:%M"), llm.news_brief(news_data, symbol))
+                    except Exception as exc:
+                        _BRIEFS[brief_key] = (time.strftime("%H:%M"), f"Couldn't write the summary: {exc}")
+            if brief_key in _BRIEFS:
+                stamp, text = _BRIEFS[brief_key]
                 st.markdown(llm.safe_markdown(text))
-                st.caption(f"Written at {stamp}. Explains likely impact; it doesn't change the signals.")
-        st.markdown(ui.news_block(news_data), unsafe_allow_html=True)
+                st.caption(f"Written at {stamp} from the headlines and events below. It explains possible "
+                           "impact; it doesn't change the signals.")
+        st.markdown(ui.headlines_block(news_data), unsafe_allow_html=True)
+        show_all = st.toggle("Show all calendar events", key=f"all_events_{symbol}")
+        st.markdown(ui.news_block(news_data, show_all=show_all), unsafe_allow_html=True)
         st.caption("Signals sit out from 15 min before to 10 min after a high-impact event; BTST warns about "
                    "overnight events and holidays. Headlines don't change the call.")
 
