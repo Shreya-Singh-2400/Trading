@@ -4,7 +4,7 @@ NIFTY / BANKNIFTY Market Intelligence Dashboard
     - CALL / PUT / NO-TRADE suggestion (rule-based, options_advisor.py)
     - Multi-timeframe technical analysis (1h / 15m / 5m)
     - Option-chain context (PCR, OI walls, suggested strike)
-    - Backtest results
+    - Signal log (how live signals turned out)
     - AI explanation of the already-computed analysis
 
 The AI explains the deterministic analysis. It never generates the signal.
@@ -462,7 +462,7 @@ def live_view(force):
         off_at = daily if daily and (daily - now_ist()).total_seconds() <= 1800 else None
     if off_at:
         mins = int((off_at - now_ist()).total_seconds() // 60)
-        st.warning(f"Laptop shuts down at {off_at:%H:%M} (in {max(mins, 0)} min). Cancel it under *Laptop* at the bottom.", icon=":material/power_settings_new:")
+        st.warning(f"Laptop shuts down at {off_at:%H:%M} (in {max(mins, 0)} min). Cancel it under *Laptop* in the left pane.", icon=":material/power_settings_new:")
         warned = st.session_state.setdefault("shutdown_warned", set())
         if mins <= 5 and off_at.isoformat() not in warned:
             warned.add(off_at.isoformat())
@@ -705,69 +705,35 @@ with st.expander("Explain in plain English (AI)", icon=":material/auto_awesome:"
 
 
 # ============================================================
-# BACKTEST
+# LAPTOP POWER, in the left pane (shut the home laptop down from the phone)
 # ============================================================
 
-with st.expander("Backtest results", icon=":material/monitoring:"):
-    st.caption(
-        "Trades the index itself (call = long, put = short). Option time decay and IV "
-        "are not simulated."
-    )
-    try:
-        trades = pd.read_csv(f"{symbol}_backtest_trades.csv")
-        equity = pd.read_csv(f"{symbol}_equity_curve.csv")
-
-        total_trades = len(trades)
-        winning_trades = int((trades["pnl"] > 0).sum()) if total_trades else 0
-        win_rate = winning_trades / total_trades * 100 if total_trades else 0
-
-        b1, b2, b3 = st.columns(3)
-        b1.metric("Trades", total_trades)
-        b2.metric("Win rate", f"{win_rate:.1f}%")
-        b3.metric("Net (points)", f"{trades['pnl'].sum():,.2f}" if total_trades else "0.00")
-
-        if not equity.empty:
-            equity["timestamp"] = pd.to_datetime(equity["timestamp"])
-            st.line_chart(equity.set_index("timestamp")["equity"], width="stretch", color="#3DDC97")
-
-        st.dataframe(trades, width="stretch", hide_index=True)
-
-    except FileNotFoundError:
-        st.write("No backtest yet. Run `python backtester.py` on the laptop, then refresh.")
-
-
-# ============================================================
-# LAPTOP POWER (shut the home laptop down from the phone)
-# ============================================================
-
-with st.expander("Laptop", icon=":material/laptop_windows:"):
+with st.sidebar:
+    st.divider()
+    st.markdown("**Laptop**")
     if not laptop_power.supported():
         st.caption("Shutdown controls work only when the dashboard runs on the Windows laptop.")
     else:
         now = now_ist()
         scheduled = laptop_power.status(now)
-        st.write(
-            f"Shutdown scheduled for **{scheduled:%H:%M}**." if scheduled
-            else "No shutdown scheduled. The dashboard and phone access stop when the laptop is off; switch it on again by hand."
-        )
+        daily = laptop_power.daily_time()
+        if scheduled:
+            st.write(f"Shutdown scheduled for **{scheduled:%H:%M}**.")
+        elif not daily:
+            st.caption("No shutdown scheduled. When the laptop is off, the dashboard and phone access stop; "
+                       "switch it on again manually.")
 
         four = now.replace(hour=16, minute=0, second=0, microsecond=0)
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            if st.button("Shut down at 4:00 PM", width="stretch", disabled=now >= four):
-                ok, msg = laptop_power.schedule(four, now)
-                (st.success if ok else st.error)(msg)
-        with c2:
-            if st.button("Shut down in 5 min", width="stretch"):
-                ok, msg = laptop_power.schedule(now + timedelta(minutes=5), now)
-                (st.success if ok else st.error)(msg)
-        with c3:
-            if st.button("Cancel shutdown", width="stretch",
-                         disabled=not (scheduled or laptop_power.next_daily(now))):
-                ok, msg = laptop_power.cancel()
-                (st.success if ok else st.error)(msg)
-        daily = laptop_power.daily_time()
-        st.divider()
+        if st.button("Shut down at 4:00 PM", width="stretch", disabled=now >= four):
+            ok, msg = laptop_power.schedule(four, now)
+            (st.success if ok else st.error)(msg)
+        if st.button("Shut down in 5 min", width="stretch"):
+            ok, msg = laptop_power.schedule(now + timedelta(minutes=5), now)
+            (st.success if ok else st.error)(msg)
+        if st.button("Cancel shutdown", width="stretch", disabled=not (scheduled or laptop_power.next_daily(now))):
+            ok, msg = laptop_power.cancel()
+            (st.success if ok else st.error)(msg)
+
         if daily:
             st.write(f"**Every weekday at {daily}** the laptop shuts down (2-minute warning; weekends skipped).")
             if st.button("Stop daily shutdown", width="stretch", icon=":material/event_busy:"):
@@ -775,18 +741,17 @@ with st.expander("Laptop", icon=":material/laptop_windows:"):
                 (st.success if ok else st.error)(msg)
                 if ok:
                     st.rerun()
-        else:
-            if st.button("Shut down every weekday at 4:00 PM", width="stretch", icon=":material/event_repeat:"):
-                ok, msg = laptop_power.daily_on("16:00")
-                (st.success if ok else st.error)(msg)
-                if ok:
-                    st.rerun()
-        st.caption("You'll get a sound alert 5 minutes before (keep the dashboard open). Windows also shows a "
-                   "warning on the laptop. Cancel shutdown stops today's countdown only; Stop daily shutdown ends the routine.")
+        elif st.button("Shut down every weekday at 4:00 PM", width="stretch", icon=":material/event_repeat:"):
+            ok, msg = laptop_power.daily_on("16:00")
+            (st.success if ok else st.error)(msg)
+            if ok:
+                st.rerun()
+        st.caption("Sound alert 5 minutes before (keep the dashboard open); Windows also warns on the laptop. "
+                   "Cancel shutdown stops today's only; Stop daily shutdown ends the routine.")
 
 
 st.markdown(
     '<p class="fineprint">Decision support, not financial advice. Option buyers can lose the whole '
-    "premium. Paper-trade and backtest on real data before acting on any suggestion.</p>",
+    "premium. Paper-trade and check the signal log before acting on any suggestion.</p>",
     unsafe_allow_html=True,
 )
