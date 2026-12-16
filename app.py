@@ -234,6 +234,78 @@ def orders_blocked_reason(market_open):
     return None
 
 
+def exit_panel(result, market_open):
+    """Exit buttons for bought positions: Exit -> confirm box -> one SELL LIMIT for the chosen quantity."""
+    longs = [p for p in result.get("positions") or [] if (p.get("quantity") or 0) > 0]
+    if not longs:
+        return
+
+    blocked = orders_blocked_reason(market_open)
+    key = f"exit_draft_{symbol}"
+    draft = st.session_state.get(key)
+    lot = config.SYMBOLS[symbol].get("lot_size", 1)
+
+    if not draft:
+        cols = st.columns(min(len(longs), 3))
+        for i, p in enumerate(longs):
+            name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
+            if cols[i % len(cols)].button(f"Exit {name} ({p['quantity']:.0f} qty)", key=f"exit_{p['trading_symbol']}",
+                                          width="stretch", disabled=bool(blocked), icon=":material/logout:"):
+                try:
+                    quote = provider.get_option_quote(p["trading_symbol"])
+                except Exception as exc:
+                    st.error(f"Couldn't get a fresh price: {exc}")
+                    return
+                price = budget.exit_price(quote, expected=p.get("ltp"))
+                if not price:
+                    st.error("No sensible live price for this contract right now. Press Refresh and try again.")
+                    return
+                st.session_state[key] = {
+                    "trading_symbol": p["trading_symbol"], "label": name, "held": int(p["quantity"]),
+                    "price": price, "avg": p.get("avg_price"), "product": p.get("product"), "created": time.time(),
+                }
+                st.rerun(scope="fragment")
+        if blocked:
+            st.caption(blocked.replace("buying", "exiting").replace("Buying", "Exiting"))
+        return
+
+    with st.container(border=True):
+        st.markdown(f"**Confirm: EXIT {draft['label']}** ({draft['trading_symbol']}, {draft['product']})")
+        step = lot if draft["held"] % lot == 0 else 1
+        qty = st.number_input("Quantity to sell", min_value=step, max_value=draft["held"], value=draft["held"],
+                              step=step, key=f"exit_qty_{symbol}")
+        value = qty * draft["price"]
+        pnl = (draft["price"] - draft["avg"]) * qty if draft.get("avg") else None
+        st.markdown(
+            f"Sell {qty} at limit **₹{draft['price']:,.2f}** = about **₹{value:,.0f}**"
+            + (f", P&L about **₹{pnl:,.0f}**" if pnl is not None else "")
+            + " (before charges)."
+        )
+        stale = time.time() - draft["created"] > 60
+        if stale:
+            st.warning("This price is over a minute old. Cancel and press Exit again.")
+        c1, c2 = st.columns(2)
+        confirm = c1.button("Confirm exit", type="primary", width="stretch", disabled=stale or bool(blocked),
+                            key=f"confirm_exit_{symbol}")
+        if c2.button("Cancel", width="stretch", key=f"cancel_exit_{symbol}"):
+            st.session_state.pop(key, None)
+            st.rerun(scope="fragment")
+
+    if confirm:
+        st.session_state.pop(key, None)   # one click = at most one order
+        reference = "TX" + time.strftime("%y%m%d%H%M%S") + f"{int(time.time() * 1000) % 100:02d}"
+        try:
+            response = provider.place_option_sell(draft["trading_symbol"], qty, draft["price"], draft["product"], reference)
+        except Exception as exc:
+            st.error(f"Exit order not placed: {exc}")
+            return
+        msg = (f"Exit sent: SELL {qty} {draft['trading_symbol']} @ ₹{draft['price']:,.2f}. "
+               f"Status: {response.get('order_status') or 'unknown'} (id {response.get('groww_order_id')}).")
+        st.session_state.setdefault("orders_today", []).insert(0, (time.strftime("%H:%M"), msg))
+        st.success(msg + " Check it in the Groww app; if the price runs away, the limit order may wait.")
+        st.toast(msg, icon=":material/check_circle:", duration="long")
+
+
 def buy_panel(result, rec, market_open):
     plan = budget.buy_plan(rec, [result.get("chain"), result.get("next_chain")], result.get("balance"), symbol,
                            today=f"{result['asof']:%Y-%m-%d}")
@@ -375,6 +447,7 @@ def live_view(force):
                 st.write(f"**{stamp}** {m}")
 
     st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
+    exit_panel(result, market_open)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
 
     style_label = st.segmented_control(

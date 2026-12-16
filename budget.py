@@ -172,3 +172,20 @@ def limit_price(quote, expected=None):
     if expected and abs(raw / expected - 1) > 0.30:
         return None
     return round(math.ceil(raw / 0.05) * 0.05, 2)
+
+
+def exit_price(quote, expected=None):
+    """
+    Price for a SELL that closes a position: the bid if quoted, else last price
+    minus a small buffer, rounded down to the 0.05 tick. None if missing or more
+    than 30% away from the premium shown (a sign of a bad quote).
+    """
+    bid = _num(quote.get("bid"))
+    ltp = _num(quote.get("ltp"))
+    raw = bid or (ltp * (1 - config.LIMIT_BUFFER_PCT / 100) if ltp else None)
+    if not raw:
+        return None
+    expected = _num(expected)
+    if expected and abs(raw / expected - 1) > 0.30:
+        return None
+    return max(round(math.floor(raw / 0.05) * 0.05, 2), 0.05)

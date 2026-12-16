@@ -158,7 +158,10 @@ need them if the plan lapses or you replace your key.
 - **Buying:** off by default. Add `ALLOW_ORDERS=1` (and `APP_PASSWORD`) to `.env` to show Buy
   buttons. Buy → shows a confirm box with a fresh LIMIT price, lots, cost and balance after →
   **Confirm buy** places one order. Intraday (MIS) for scalp / 30-min, NRML for BTST. Max
-  `ORDER_MAX_LOTS` lots per order. Exits are still done by you in the Groww app.
+  `ORDER_MAX_LOTS` lots per order.
+- **Exiting:** with orders on, each bought position gets an **Exit** button → confirm box
+  (quantity, fresh limit price at the bid, P&L) → **Confirm exit** sends one SELL LIMIT with the
+  same product (MIS/NRML) as the position.
 - **Budget picks:** for each expiry it also shows the strongest contract costing up to
   `NIFTY_BUDGET` / `BANKNIFTY_BUDGET` (₹10,000 by default) per lot.
 - **Assistant:** the green **Ask AI** button, bottom-right, opens the chat.
