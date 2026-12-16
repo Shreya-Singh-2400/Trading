@@ -449,6 +449,9 @@ def live_view(force):
                 st.write(f"**{stamp}** {m}")
 
     off_at = laptop_power.status(now_ist())
+    if not off_at:   # the daily shutdown, once it's within 30 minutes
+        daily = laptop_power.next_daily(now_ist())
+        off_at = daily if daily and (daily - now_ist()).total_seconds() <= 1800 else None
     if off_at:
         mins = int((off_at - now_ist()).total_seconds() // 60)
         st.warning(f"Laptop shuts down at {off_at:%H:%M} (in {max(mins, 0)} min). Cancel it under *Laptop* at the bottom.", icon=":material/power_settings_new:")
@@ -746,10 +749,27 @@ with st.expander("Laptop", icon=":material/laptop_windows:"):
                 ok, msg = laptop_power.schedule(now + timedelta(minutes=5), now)
                 (st.success if ok else st.error)(msg)
         with c3:
-            if st.button("Cancel shutdown", width="stretch", disabled=not scheduled):
+            if st.button("Cancel shutdown", width="stretch",
+                         disabled=not (scheduled or laptop_power.next_daily(now))):
                 ok, msg = laptop_power.cancel()
                 (st.success if ok else st.error)(msg)
-        st.caption("You'll get a sound alert 5 minutes before (keep the dashboard open). Windows also shows a warning on the laptop.")
+        daily = laptop_power.daily_time()
+        st.divider()
+        if daily:
+            st.write(f"**Every weekday at {daily}** the laptop shuts down (2-minute warning; weekends skipped).")
+            if st.button("Stop daily shutdown", width="stretch", icon=":material/event_busy:"):
+                ok, msg = laptop_power.daily_off()
+                (st.success if ok else st.error)(msg)
+                if ok:
+                    st.rerun()
+        else:
+            if st.button("Shut down every weekday at 4:00 PM", width="stretch", icon=":material/event_repeat:"):
+                ok, msg = laptop_power.daily_on("16:00")
+                (st.success if ok else st.error)(msg)
+                if ok:
+                    st.rerun()
+        st.caption("You'll get a sound alert 5 minutes before (keep the dashboard open). Windows also shows a "
+                   "warning on the laptop. Cancel shutdown stops today's countdown only; Stop daily shutdown ends the routine.")
 
 
 st.markdown(
