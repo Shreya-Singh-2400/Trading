@@ -235,7 +235,8 @@ def orders_blocked_reason(market_open):
 
 
 def buy_panel(result, rec, market_open):
-    plan = budget.buy_plan(rec, [result.get("chain"), result.get("next_chain")], result.get("balance"), symbol)
+    plan = budget.buy_plan(rec, [result.get("chain"), result.get("next_chain")], result.get("balance"), symbol,
+                           today=f"{result['asof']:%Y-%m-%d}")
     if not plan:
         return
 
@@ -248,6 +249,8 @@ def buy_panel(result, rec, market_open):
     options = [("Suggested", plan["suggested"])]
     if plan.get("affordable"):
         options.append(("Fits your balance", plan["affordable"]))
+    for i, w in enumerate(plan.get("within_budget") or []):
+        options.append((f"Budget {i}", w))
 
     draft = st.session_state.get(draft_key)
 
@@ -256,7 +259,7 @@ def buy_panel(result, rec, market_open):
         for col, (tag, opt) in zip(cols, options):
             c = opt["contract"]
             can = opt["lots_affordable"] > 0 and not blocked
-            label = f"Buy {c['strike']:.0f} {c['side']}"
+            label = f"Buy {c['strike']:.0f} {c['side']} ({ui.short_date(c.get('expiry'))})"
             with col:
                 if col.button(label, key=f"review_{symbol}_{tag}", width="stretch", disabled=not can,
                               icon=":material/shopping_cart:"):
@@ -276,7 +279,7 @@ def buy_panel(result, rec, market_open):
                                  "more than your balance.")
                         return
                     st.session_state[draft_key] = {
-                        "trading_symbol": c["trading_symbol"], "label": label.removeprefix("Buy "),
+                        "trading_symbol": c["trading_symbol"], "label": f"{c['strike']:.0f} {c['side']}",
                         "expiry": c.get("expiry"), "lot_size": opt["lot_size"], "price": price,
                         "max_lots": min(fits, config.ORDER_MAX_LOTS),
                         "product": plan["product"], "created": time.time(),
@@ -407,66 +410,68 @@ rec = result.get("styles", {}).get(STYLES[st.session_state.get("trade_style") or
 # TRADE ASSISTANT (chat)
 # ============================================================
 
-st.markdown('<div class="section-title">Ask the assistant</div>', unsafe_allow_html=True)
+# Floating "Ask AI" button in the bottom-right corner; the chat opens above it.
+with st.container(key="chat_fab"):
+    with st.popover("Ask AI", icon=":material/forum:"):
+        st.markdown("**Ask the assistant**")
+        assistant = llm.provider_name()
+        history = st.session_state.setdefault("chat_history", [])
 
-assistant = llm.provider_name()
-history = st.session_state.setdefault("chat_history", [])
+        if not assistant:
+            st.caption(
+                "Add ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY to your .env file and restart "
+                "to chat about the current signals."
+            )
+        else:
+            st.caption(
+                f"{assistant} sees the rules' latest analysis for "
+                + " and ".join(k.removeprefix("analysis_") for k in st.session_state if k.startswith("analysis_"))
+                + ". It explains; the decision is yours."
+            )
 
-if not assistant:
-    st.caption(
-        "Add ANTHROPIC_API_KEY (Claude) or OPENAI_API_KEY to your .env file and restart "
-        "to chat about the current signals."
-    )
-else:
-    st.caption(
-        f"{assistant} sees the rules' latest analysis for "
-        + " and ".join(k.removeprefix("analysis_") for k in st.session_state if k.startswith("analysis_"))
-        + ". Switch index above to add the other one. It explains and compares; the decision is yours."
-    )
+            chat_box = st.container()
 
-    chat_box = st.container()
+            with chat_box:
+                for msg in history:
+                    with st.chat_message(msg["role"], avatar=":material/person:" if msg["role"] == "user" else ":material/insights:"):
+                        st.markdown(llm.safe_markdown(msg["content"]))
 
-    with chat_box:
-        for msg in history:
-            with st.chat_message(msg["role"], avatar=":material/person:" if msg["role"] == "user" else ":material/insights:"):
-                st.markdown(llm.safe_markdown(msg["content"]))
+            suggestions = [
+                "Should I take this trade?",
+                "Nearest or next expiry?",
+                "NIFTY or BANKNIFTY today?",
+                "What would change the signal?",
+            ]
+            picked = st.pills("Quick questions", suggestions, label_visibility="collapsed", key=f"pill_{len(history)}")
+            # Inside a container the input sits here in the page instead of being pinned
+            # to the bottom (which also made the page open scrolled down).
+            with st.container():
+                typed = st.chat_input("Ask about today's trade")
+            question = typed or picked
 
-    suggestions = [
-        "Should I take this trade?",
-        "Nearest or next expiry?",
-        "NIFTY or BANKNIFTY today?",
-        "What would change the signal?",
-    ]
-    picked = st.pills("Quick questions", suggestions, label_visibility="collapsed", key=f"pill_{len(history)}")
-    # Inside a container the input sits here in the page instead of being pinned
-    # to the bottom (which also made the page open scrolled down).
-    with st.container():
-        typed = st.chat_input("Ask about today's trade")
-    question = typed or picked
+            if question and assistant:
+                history.append({"role": "user", "content": question})
+                contexts = [
+                    llm.analysis_context(st.session_state[k])
+                    for k in st.session_state if k.startswith("analysis_")
+                ]
+                with chat_box:
+                    with st.chat_message("user", avatar=":material/person:"):
+                        st.markdown(question)
+                    with st.chat_message("assistant", avatar=":material/insights:"):
+                        try:
+                            pieces = llm.chat_stream(llm.assistant_system_prompt(contexts), history[-12:])
+                            answer = st.write_stream(llm.safe_markdown(p) for p in pieces)
+                        except Exception as exc:
+                            answer = f"Couldn't reach {assistant}: {exc}"
+                            st.markdown(answer)
+                        answer = answer if isinstance(answer, str) else "".join(map(str, answer))
+                        answer = answer.replace("\\$", "$")
+                history.append({"role": "assistant", "content": answer})
 
-    if question and assistant:
-        history.append({"role": "user", "content": question})
-        contexts = [
-            llm.analysis_context(st.session_state[k])
-            for k in st.session_state if k.startswith("analysis_")
-        ]
-        with chat_box:
-            with st.chat_message("user", avatar=":material/person:"):
-                st.markdown(question)
-            with st.chat_message("assistant", avatar=":material/insights:"):
-                try:
-                    pieces = llm.chat_stream(llm.assistant_system_prompt(contexts), history[-12:])
-                    answer = st.write_stream(llm.safe_markdown(p) for p in pieces)
-                except Exception as exc:
-                    answer = f"Couldn't reach {assistant}: {exc}"
-                    st.markdown(answer)
-                answer = answer if isinstance(answer, str) else "".join(map(str, answer))
-                answer = answer.replace("\\$", "$")
-        history.append({"role": "assistant", "content": answer})
-
-    if history and st.button("Clear chat", icon=":material/delete_sweep:"):
-        st.session_state["chat_history"] = []
-        st.rerun()
+            if history and st.button("Clear chat", icon=":material/delete_sweep:"):
+                st.session_state["chat_history"] = []
+                st.rerun()
 
 
 # ============================================================
