@@ -32,7 +32,7 @@ def _clean(messages):
     return messages
 
 
-def chat_stream(system: str, messages: list, max_tokens: int = 1200):
+def chat_stream(system: str, messages: list, max_tokens: int = 2500):
     """Yield the reply piece by piece, so the first words show within a second or two
     instead of after the whole answer is written."""
 
@@ -82,7 +82,7 @@ def chat_stream(system: str, messages: list, max_tokens: int = 1200):
     )
 
 
-def chat(system: str, messages: list, max_tokens: int = 1200) -> str:
+def chat(system: str, messages: list, max_tokens: int = 2500) -> str:
     """messages: [{"role": "user"|"assistant", "content": str}, ...]"""
     return "".join(chat_stream(system, messages, max_tokens))
 
@@ -167,7 +167,9 @@ How to help:
 - The decision is hers. Don't present anything as certain or as personal financial advice.
 - Point out when the data is stale (market closed, old candles) and suggest pressing Refresh.
 - If she has open positions (my_open_positions), answer about those first: verdict, stop, target, P&L.
-- Keep answers short and scannable for a phone: a direct answer first, then a few bullets.
+- Keep answers short and scannable for a phone: a direct answer first, then at most 5 bullets,
+  about 150 words in all. Cover only what she asked (e.g. only the read she asks about);
+  give more detail only if she asks for it.
 
 Rules engine output:
 """
