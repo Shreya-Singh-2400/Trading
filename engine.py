@@ -324,6 +324,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "overall": overall,
         "timeframes": timeframes,
         "chain": chain,
+        "next_chain": next_chain,
         "chain_error": chain_error,
         "recommendation": recommendation,
         "regular_recommendation": regular_recommendation,
@@ -345,5 +346,12 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
             )
         except Exception as exc:
             result["positions_error"] = str(exc)
+
+    # F&O balance for the "what it costs / can I afford it" panel
+    result["balance"], result["balance_error"] = None, None
+    try:
+        result["balance"] = provider.get_balance()
+    except Exception as exc:
+        result["balance_error"] = str(exc)
 
     return result

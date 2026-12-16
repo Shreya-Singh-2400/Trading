@@ -148,6 +148,19 @@ POSITION_PREMIUM_STOP_PCT = 30   # suggested exit if the premium falls this % be
 SHOW_POSITIONS = os.getenv("SHOW_POSITIONS", "1").strip() != "0"
 DEMO_POSITIONS = os.getenv("DEMO_POSITIONS", "").strip() == "1"   # dummy mode previews only
 
+# Alert when an open position's loss crosses this many rupees (and every further step of it)
+LOSS_ALERT_RUPEES = float(os.getenv("LOSS_ALERT_RUPEES", "1000") or 1000)
+
+# ---------- Buying from the dashboard ----------
+# Off unless ALLOW_ORDERS=1 in .env (and APP_PASSWORD must be set too).
+# Orders are always: BUY, LIMIT price, the lots you pick (max ORDER_MAX_LOTS),
+# placed only after you press Confirm. Nothing is ever bought automatically.
+ALLOW_ORDERS = os.getenv("ALLOW_ORDERS", "").strip() == "1"
+ORDER_MAX_LOTS = int(os.getenv("ORDER_MAX_LOTS", "2") or 2)
+LIMIT_BUFFER_PCT = 1.0        # limit price this % above the last price when no ask is quoted
+CHEAPEST_DELTA = 0.20         # never suggest a cheaper strike with |delta| below this
+DEMO_BALANCE = float(os.getenv("DEMO_BALANCE", "0") or 0)   # dummy mode previews only
+
 # Dashboard auto-refresh interval (seconds)
 AUTO_REFRESH_SECONDS = int(os.getenv("AUTO_REFRESH_SECONDS", "60"))
 
