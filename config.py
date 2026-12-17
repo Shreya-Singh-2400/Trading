@@ -164,7 +164,8 @@ TRADE_BUDGET = {
     "BANKNIFTY": float(os.getenv("BANKNIFTY_BUDGET", "10000") or 10000),
 }
 LIMIT_BUFFER_PCT = 1.0        # limit price this % above the last price when no ask is quoted
-CHEAPEST_DELTA = 0.20         # never suggest a cheaper strike with |delta| below this
+CHEAPEST_DELTA = 0.20         # cheaper strikes below this |delta| are shown only as a marked "long shot"
+LONG_SHOT_DELTA = 0.05        # ...and never below this
 DEMO_BALANCE = float(os.getenv("DEMO_BALANCE", "0") or 0)   # dummy mode previews only
 
 # Dashboard auto-refresh interval (seconds)

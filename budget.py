@@ -42,7 +42,7 @@ def _option(contract, lot, balance):
     }
 
 
-def _cheaper_strike(chain, contract, lot, balance):
+def _cheaper_strike(chain, contract, lot, balance, min_delta=None):
     rows = chain.get("rows") if chain else None
     if rows is None or rows.empty or not balance:
         return None
@@ -54,7 +54,7 @@ def _cheaper_strike(chain, contract, lot, balance):
         traded = ok[ok[f"{side}_volume"].fillna(0) > 0]
         ok = traded if not traded.empty else ok
     if f"{side}_delta" in ok:
-        ok = ok[ok[f"{side}_delta"].abs().fillna(1) >= config.CHEAPEST_DELTA]
+        ok = ok[ok[f"{side}_delta"].abs().fillna(1) >= (config.CHEAPEST_DELTA if min_delta is None else min_delta)]
     # Further out of the money only: higher strikes for calls, lower for puts.
     ok = ok[ok["strike"] > contract["strike"]] if side == "ce" else ok[ok["strike"] < contract["strike"]]
     if ok.empty:
@@ -131,7 +131,15 @@ def buy_plan(rec, chains, balance, symbol_key, today=None):
     if balance is not None and suggested["lots_affordable"] == 0:
         chain = next((c for c in chains if c and c.get("expiry") == contract.get("expiry")), None)
         cheaper = _cheaper_strike(chain, contract, lot, balance)
+        far = False
+        if not cheaper:
+            # Nothing sensible fits: show the strongest one that does, down to a
+            # very low delta, clearly marked as a long shot.
+            cheaper = _cheaper_strike(chain, contract, lot, balance, min_delta=config.LONG_SHOT_DELTA)
+            far = bool(cheaper)
         affordable = _option(cheaper, lot, balance) if cheaper else None
+        if affordable:
+            affordable["long_shot"] = far
 
     # Picks within your per-lot budget (e.g. Rs 10,000), one per loaded expiry
     budget = config.TRADE_BUDGET.get(symbol_key)
@@ -153,6 +161,7 @@ def buy_plan(rec, chains, balance, symbol_key, today=None):
         "budget": budget,
         "balance": balance,
         # BTST is held overnight (NRML); scalps and 30-minute trades are intraday (MIS).
+        "symbol": symbol_key,
         "product": "NRML" if rec.get("mode") == "btst" or rec.get("style") == "btst" else "MIS",
     }
 

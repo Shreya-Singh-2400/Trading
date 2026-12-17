@@ -563,11 +563,19 @@ def budget_cards(plan):
     aff = plan.get("affordable")
     if aff:
         d = aff["contract"].get("delta")
-        cards.append(card(
-            aff, "Fits your balance", "var(--call)",
-            f"Further out of the money (delta {fmt(abs(d), 2) if d is not None else 'n/a'}): cheaper, "
-            "but it moves less with the index and loses value faster.",
-        ))
+        dtxt = fmt(abs(d), 2) if d is not None else "n/a"
+        if aff.get("long_shot"):
+            cards.append(card(
+                aff, "Fits your balance: long shot", "var(--wait)",
+                f"Far from the price (delta {dtxt}): it gains only if {plan.get('symbol', 'the index')} makes a big, quick move "
+                "past this strike. Most options this cheap expire worthless; risk only what you can lose fully.",
+            ))
+        else:
+            cards.append(card(
+                aff, "Fits your balance", "var(--call)",
+                f"Further out of the money (delta {dtxt}): cheaper, "
+                "but it moves less with the index and loses value faster.",
+            ))
     budget = plan.get("budget")
     for w in plan.get("within_budget") or []:
         d = w["contract"].get("delta")
