@@ -87,6 +87,10 @@ def changes(symbol, before, after):
             continue
         if now["verdict"] == "EXIT":
             urgent.insert(0, f"EXIT your {now['label']}: {now['note']}")
+        elif now["verdict"] == "BOOK_PROFIT":
+            urgent.insert(0, f"BOOK PROFIT on your {now['label']}: {now['note']}")
+        elif now["verdict"] == "TIGHTEN":
+            info.append(f"Your {now['label']} is in profit with a pullback sign: {now['note']}")
         elif now["verdict"] == "WATCH":
             info.append(f"Watch your {now['label']}: {now['note']}")
         elif now["verdict"] == "HOLD" and was["verdict"] != "HOLD":

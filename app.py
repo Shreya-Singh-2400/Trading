@@ -425,7 +425,7 @@ def live_view(force):
 
     pending = st.session_state.pop("pending_alerts", None)
     if pending:
-        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "EXIT", "exiting", "turned", "LOSS"))
+        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "EXIT", "exiting", "turned", "LOSS", "BOOK PROFIT"))
         for m in pending:
             st.toast(m, icon=":material/notifications_active:", duration="long")
         st.html(

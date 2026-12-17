@@ -31,3 +31,4 @@ signal_log.csv
 *_equity_curve.csv
 .shutdown_schedule.json
 .shutdown_daily.json
+.position_peaks.json

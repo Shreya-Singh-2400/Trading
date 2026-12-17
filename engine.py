@@ -365,6 +365,12 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "long_term": long_term,
     }
 
+    # Last few completed 5-min candles (for pullback checks on open positions)
+    result["last_5m_candles"] = (
+        last_5m[["open", "high", "low", "close"]].tail(3).astype(float).to_dict("records")
+        if last_5m is not None and len(last_5m) else []
+    )
+
     # Your open positions on this index (Groww only; skipped if unavailable)
     result["positions"] = []
     result["positions_error"] = None
