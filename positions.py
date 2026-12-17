@@ -90,7 +90,9 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         against = watch.get("below" if bullish else "above") or []
         favour = watch.get("above" if bullish else "below") or []
         if against:
-            item["stop"] = {"level": against[0][1], "name": against[0][0]}
+            item["stop"] = profit_guard.ratchet_stop(
+                sym, avg, {"level": against[0][1], "name": against[0][0]}, bullish
+            )
         if favour:
             item["target"] = {"level": favour[0][1], "name": favour[0][0]}
         if avg:

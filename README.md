@@ -229,6 +229,9 @@ Added on top of the indicator reads for scalp and up-to-30-min trades:
 
 ## Booking profit on open positions
 
+The **index stop only ever trails in your favour**: as the index moves your way, the stop moves
+up to the nearest level behind it (down, for puts), and it never moves back even if price returns.
+
 For each bought option the dashboard remembers the best premium since you bought it
 (`.position_peaks.json`). Once you've been up 15%+, a **trailing exit** keeps part of the best
 profit (50% of it for a 15–40% best gain, 65% for 40–80%, 75% above that); if the premium falls

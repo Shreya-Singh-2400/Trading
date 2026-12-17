@@ -6,6 +6,10 @@ does, is (1) never let a good profit turn into a small one, and (2) flag the
 signs that usually come before a pullback, so you hear about them while you
 are still in profit.
 
+0. The index stop never loosens: as price moves your way the nearest level
+   behind it rises (calls) / falls (puts), and the best one is kept even if
+   price comes back, so the stop only ever trails in your favour.
+
 1. Trailing exit on the premium. The highest premium since you bought is
    remembered (in .position_peaks.json). Once the position has been up 15% or
    more, an exit price is set that keeps part of the best profit:
@@ -54,15 +58,35 @@ def update_peak(sym, avg, ltp, now_label):
     """Remember the highest premium for this position (keyed by symbol + buy price)."""
     data = _load()
     key = f"{sym}|{avg:.2f}"
-    rec = data.get(key)
-    if not rec or ltp > rec["peak"]:
-        rec = {"peak": ltp, "at": now_label, "seen": time.time()}
+    rec = data.get(key) or {"peak": 0, "at": ""}
+    if ltp > rec.get("peak", 0):
+        rec.update(peak=ltp, at=now_label)
     rec["seen"] = time.time()
     data[key] = rec
     # forget positions not seen for a week
     data = {k: v for k, v in data.items() if time.time() - v.get("seen", 0) < 7 * 86400}
     _save(data)
     return rec
+
+
+def ratchet_stop(sym, avg, stop, bullish):
+    """
+    The index stop only ever moves in your favour: up for calls, down for puts.
+    Returns the stop to use ({"level", "name"}), remembering the best one so far.
+    """
+    if not stop or not avg:
+        return stop
+    data = _load()
+    key = f"{sym}|{avg:.2f}"
+    rec = data.setdefault(key, {"peak": 0, "at": "", "seen": time.time()})
+    best = rec.get("stop")
+    better = best is None or (stop["level"] > best["level"] if bullish else stop["level"] < best["level"])
+    if better:
+        rec["stop"] = {"level": stop["level"], "name": stop["name"]}
+        _save(data)
+        return stop
+    return {"level": best["level"], "name": f"{best['name']}, raised earlier" if bullish else f"{best['name']}, lowered earlier",
+            "trailed": True}
 
 
 def trail_price(avg, peak):
