@@ -32,16 +32,17 @@ def _parse(symbol, chains):
             hit = rows[rows[f"{side}_symbol"] == symbol]
             if not hit.empty:
                 r = hit.iloc[0]
-                return float(r["strike"]), side.upper(), chain.get("expiry"), r.get(f"{side}_delta"), r.get(f"{side}_ltp")
+                return (float(r["strike"]), side.upper(), chain.get("expiry"), r.get(f"{side}_delta"), r.get(f"{side}_ltp"),
+                        r.get(f"{side}_theta"))
 
     m = re.search(r"(\d+)(CE|PE)$", symbol)
     if not m:
-        return None, None, None, None, None
+        return None, None, None, None, None, None
     digits, side = m.groups()
     # NIFTY / BANKNIFTY strikes are 5 digits at current levels; the digits
     # before them belong to the expiry code.
     strike = float(digits[-5:]) if len(digits) >= 5 else float(digits)
-    return strike, side, None, None, None
+    return strike, side, None, None, None, None
 
 
 def analyse_positions(raw, symbol, result, chains, quote_fn=None):
@@ -59,7 +60,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         sym = pos["trading_symbol"]
         qty = pos["quantity"]
         avg = pos["net_price"]
-        strike, side, expiry, delta, chain_ltp = _parse(sym, chains)
+        strike, side, expiry, delta, chain_ltp, theta = _parse(sym, chains)
 
         ltp = None
         if quote_fn:
@@ -78,6 +79,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             "quantity": qty, "avg_price": avg, "ltp": ltp, "pnl": pnl, "pnl_pct": pnl_pct,
             "realised_pnl": pos.get("realised_pnl"), "product": pos.get("product"),
             "verdict": "HOLD", "notes": [], "stop": None, "target": None, "premium_stop": None,
+            "delta": delta if isinstance(delta, (int, float)) and delta == delta else None,
+            "theta": theta if isinstance(theta, (int, float)) and theta == theta else None,
         }
 
         if qty < 0:
@@ -90,7 +93,9 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         against = watch.get("below" if bullish else "above") or []
         favour = watch.get("above" if bullish else "below") or []
         if against:
-            item["stop"] = {"level": against[0][1], "name": against[0][0]}
+            item["stop"] = profit_guard.ratchet_stop(
+                sym, avg, {"level": against[0][1], "name": against[0][0]}, bullish
+            )
         if favour:
             item["target"] = {"level": favour[0][1], "name": favour[0][0]}
         if avg:
@@ -139,7 +144,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
 
         # Profit: trailing exit from the best premium, and pullback signs
         asof = result.get("asof")
-        profit_guard.apply(item, result, spot, f"{asof:%H:%M}" if asof is not None else "")
+        profit_guard.apply(item, result, spot, f"{asof:%H:%M}" if asof is not None else "",
+                           lot=config.SYMBOLS.get(symbol, {}).get("lot_size", 1))
 
         if expiry and result.get("asof") is not None and str(expiry)[:10] == f"{result['asof']:%Y-%m-%d}":
             item["notes"].append("Expires today: premium decays fast into the close.")

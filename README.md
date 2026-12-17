@@ -229,6 +229,9 @@ Added on top of the indicator reads for scalp and up-to-30-min trades:
 
 ## Booking profit on open positions
 
+The **index stop only ever trails in your favour**: as the index moves your way, the stop moves
+up to the nearest level behind it (down, for puts), and it never moves back even if price returns.
+
 For each bought option the dashboard remembers the best premium since you bought it
 (`.position_peaks.json`). Once you've been up 15%+, a **trailing exit** keeps part of the best
 profit (50% of it for a 15–40% best gain, 65% for 40–80%, 75% above that); if the premium falls
@@ -237,3 +240,13 @@ also watches for **pullback signs**: a 5-min close back through the previous can
 flipping, the index at its target level, a stretched 5-min RSI, the index back through VWAP, and
 after 15:00 for intraday. One sign = **Tighten**; two or more = **Book profit**. These are signs,
 not certainties.
+
+**How much to sell** is worked out from the odds over the next 30 minutes, per lot: the premium
+you'd gain if the index reaches the next level in your favour (U), what you'd give back if it falls
+to your trailing stop / trailing exit (D), and 30 minutes of time decay (T). The chance p starts at
+the hit rate of your last 30+ signals in the signal log (50% until then) and moves with the reads,
+premiums and pullback signs. Expected value of holding = p·U − (1−p)·D − T; the Kelly share
+f = EV / U says how much of the position the edge justifies (all of it at 0.40+). The rest is sold,
+in whole lots. EV below zero means sell all. Floors that always apply: stop hit → all; intraday
+after 15:00 → all; trailing exit hit → 75%+ (all if the day trend isn't with you); target reached
+→ 50%+. The card shows the numbers, the alert says how many lots, and the Exit box is pre-filled.

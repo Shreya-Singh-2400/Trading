@@ -1056,6 +1056,16 @@ def positions_cards(symbol, positions, error=None):
             t = p["target"]
             word_dir = "above" if p["side"] == "CE" else "below"
             plan.append(f"<b>Target:</b> {escape(symbol)} {word_dir} <b>{fmt(t['level'])}</b> ({escape(t['name'])}).")
+        if p.get("exit_text"):
+            plan.insert(0, f'<b style="color:{tone}">Suggested exit:</b> {escape(p["exit_text"])}')
+        hv = p.get("hold_value")
+        if hv:
+            plan.append(
+                f"<b>Odds of holding (next 30 min, per lot):</b> about {hv['p'] * 100:.0f}% chance of "
+                f"+₹{hv['up']:,.0f} vs −₹{hv['down']:,.0f} to your exit, time decay −₹{hv['decay']:,.0f} "
+                f"→ worth <b>{'+' if hv['ev'] >= 0 else '−'}₹{abs(hv['ev']):,.0f}</b> a lot "
+                f"(Kelly {hv['kelly']:+.2f}). <span class=\"muted\">Chance is an estimate; {escape(hv['p_source'])}.</span>"
+            )
         if p.get("peak") and p.get("peak_pct", 0) > 0:
             plan.append(f"<b>Best so far:</b> ₹{fmt(p['peak'])} ({p['peak_pct']:+.1f}%) at {escape(str(p.get('peak_at') or ''))}.")
         if p.get("trail"):

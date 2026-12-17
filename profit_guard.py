@@ -6,6 +6,10 @@ does, is (1) never let a good profit turn into a small one, and (2) flag the
 signs that usually come before a pullback, so you hear about them while you
 are still in profit.
 
+0. The index stop never loosens: as price moves your way the nearest level
+   behind it rises (calls) / falls (puts), and the best one is kept even if
+   price comes back, so the stop only ever trails in your favour.
+
 1. Trailing exit on the premium. The highest premium since you bought is
    remembered (in .position_peaks.json). Once the position has been up 15% or
    more, an exit price is set that keeps part of the best profit:
@@ -23,6 +27,13 @@ are still in profit.
    - for intraday (MIS), it's after 15:00
    One sign: TIGHTEN (shown, no alarm). Two or more: BOOK PROFIT (alarm).
    Reaching the target level also suggests booking at least half.
+
+3. How much to sell (whole lots; at least one lot is kept unless it's all):
+   decided by the expected-value / Kelly model below whenever you're in
+   profit. Floors that always apply: stop hit / signal against you -> all;
+   intraday after 15:00 -> all; trailing exit hit -> at least 75% (all if the
+   day trend isn't with you); target reached -> at least 50%. With 1 lot it's
+   all or nothing.
 """
 
 import json
@@ -54,15 +65,35 @@ def update_peak(sym, avg, ltp, now_label):
     """Remember the highest premium for this position (keyed by symbol + buy price)."""
     data = _load()
     key = f"{sym}|{avg:.2f}"
-    rec = data.get(key)
-    if not rec or ltp > rec["peak"]:
-        rec = {"peak": ltp, "at": now_label, "seen": time.time()}
+    rec = data.get(key) or {"peak": 0, "at": ""}
+    if ltp > rec.get("peak", 0):
+        rec.update(peak=ltp, at=now_label)
     rec["seen"] = time.time()
     data[key] = rec
     # forget positions not seen for a week
     data = {k: v for k, v in data.items() if time.time() - v.get("seen", 0) < 7 * 86400}
     _save(data)
     return rec
+
+
+def ratchet_stop(sym, avg, stop, bullish):
+    """
+    The index stop only ever moves in your favour: up for calls, down for puts.
+    Returns the stop to use ({"level", "name"}), remembering the best one so far.
+    """
+    if not stop or not avg:
+        return stop
+    data = _load()
+    key = f"{sym}|{avg:.2f}"
+    rec = data.setdefault(key, {"peak": 0, "at": "", "seen": time.time()})
+    best = rec.get("stop")
+    better = best is None or (stop["level"] > best["level"] if bullish else stop["level"] < best["level"])
+    if better:
+        rec["stop"] = {"level": stop["level"], "name": stop["name"]}
+        _save(data)
+        return stop
+    return {"level": best["level"], "name": f"{best['name']}, raised earlier" if bullish else f"{best['name']}, lowered earlier",
+            "trailed": True}
 
 
 def trail_price(avg, peak):
@@ -110,7 +141,117 @@ def pullback_signs(bullish, result, spot, product):
     return signs
 
 
-def apply(item, result, spot, now_label):
+# ============================================================
+# 4. How much to keep: expected value + Kelly
+# ============================================================
+# For the next ~30 minutes, per unit of the option:
+#   U = premium gained if the index reaches the next level in your favour
+#       (target, capped at 3 x 5-min ATR) = distance x delta
+#   D = premium lost if it falls back to your (trailing) stop or trailing exit,
+#       whichever comes first, also capped at 3 x 5-min ATR = distance x delta
+#   T = time decay over 30 minutes (theta)
+#   p = estimated chance of reaching U before D: starts at the hit rate of past
+#       30-minute signals in the signal log (50% until there are 30 of them),
+#       then +5% for each read agreeing with you, -5% for each leaning against,
+#       -7% for each pullback sign, +5% if the premiums confirm; kept in 15-85%.
+#   Expected value of holding  EV = p*U - (1-p)*D - T
+#   Kelly share                f  = EV / U   (the classic p - (1-p)/b, minus decay)
+# Keep a share f / 0.40 of the lots (all of them at a strong edge of 0.40+),
+# sell the rest. EV <= 0 means the odds no longer pay for the risk: sell all.
+
+KELLY_FULL = 0.40
+HORIZON_MIN = 30
+
+
+def _base_p():
+    try:
+        import signal_log
+        log = signal_log.summary()
+        for row in (log or {}).get("stats", []):
+            if row["style"] == "swing30" and row["closed"] >= 30 and row["win_rate_pct"] is not None:
+                return row["win_rate_pct"] / 100, f"{row['win_rate_pct']}% hit rate of your last {row['closed']} 30-min signals"
+    except Exception:
+        pass
+    return 0.5, "50% to start (the signal log will calibrate this after 30 signals)"
+
+
+def hold_value(item, result, spot, signs, lot):
+    tf5 = (result.get("timeframes") or {}).get("5m") or {}
+    atr = tf5.get("atr")
+    if not isinstance(spot, (int, float)) or not isinstance(atr, (int, float)) or atr <= 0:
+        return None
+    bullish = item["side"] == "CE"
+    d = abs(item.get("delta") or 0.5)
+
+    tgt = (item.get("target") or {}).get("level")
+    up_pts = (tgt - spot if bullish else spot - tgt) if isinstance(tgt, (int, float)) else None
+    if not up_pts or up_pts <= 0.2 * atr:
+        up_pts = 1.5 * atr if not up_pts or up_pts <= 0 else up_pts
+    up_pts = min(up_pts, 3 * atr)
+    stop = (item.get("stop") or {}).get("level")
+    dn_pts = (spot - stop if bullish else stop - spot) if isinstance(stop, (int, float)) else 1.5 * atr
+    if item.get("trail") and item["ltp"] > item["trail"]:
+        dn_pts = min(dn_pts, (item["ltp"] - item["trail"]) / d)   # the trailing exit gets you out first
+    # Same 30-minute horizon both ways: a far stop won't be reached in 30 min either
+    dn_pts = min(max(dn_pts, 0.5 * atr), 3 * atr)
+
+    U = up_pts * d
+    D = min(dn_pts * d, item["ltp"])
+    theta = abs(item.get("theta") or 0)
+    T = theta * HORIZON_MIN / 375          # theta is per trading day of 375 minutes
+
+    p, p_src = _base_p()
+    styles = result.get("styles") or {}
+    mine, opp = ("BUY_CALL", "BUY_PUT") if bullish else ("BUY_PUT", "BUY_CALL")
+    for key in ("scalp", "swing30"):
+        rec = styles.get(key) or {}
+        if rec.get("action") == mine:
+            p += 0.05
+        elif rec.get("action") == opp or rec.get("direction") == ("BEARISH" if bullish else "BULLISH"):
+            p -= 0.05
+    day = str((result.get("overall") or {}).get("overall_bias", ""))
+    if ("BULL" in day) == bullish and ("BULL" in day or "BEAR" in day):
+        p += 0.05
+    elif "BULL" in day or "BEAR" in day:
+        p -= 0.05
+    if (result.get("premium") or {}).get("state") == ("CALL_CONFIRMED" if bullish else "PUT_CONFIRMED"):
+        p += 0.05
+    p -= 0.07 * len(signs)
+    p = min(max(p, 0.15), 0.85)
+
+    ev = p * U - (1 - p) * D - T
+    f = ev / U if U > 0 else -1
+    keep = min(max(f / KELLY_FULL, 0.0), 1.0)
+    return {
+        "p": round(p, 2), "p_source": p_src, "up": round(U * lot, 0), "down": round(D * lot, 0),
+        "decay": round(T * lot, 0), "ev": round(ev * lot, 0), "kelly": round(f, 2), "keep": keep,
+    }
+
+
+def exit_plan(item, lot, pct, why):
+    """How many lots to sell: pct of the lots held, in whole lots, keeping at least one when pct < 100."""
+    qty = int(item["quantity"])
+    lot = int(lot or 1)
+    lots = qty // lot if qty % lot == 0 else None
+    if not lots:                      # odd quantity: work in units
+        n = qty if pct >= 100 else max(1, int(qty * pct / 100 + 0.5))
+        item.update(exit_qty=n, exit_lots=None, lots_held=None, exit_pct=pct,
+                    exit_text=f"Sell {n} of {qty} ({why}).")
+        return
+    if pct >= 100 or lots == 1:
+        n = lots
+    else:
+        n = min(max(1, int(lots * pct / 100 + 0.5)), lots - 1) if lots > 1 else 1
+    keep = lots - n
+    text = f"Sell {n} of {lots} lot{'s' if lots > 1 else ''} ({n * lot} qty)"
+    if keep:
+        text += f", keep {keep} with the trailing exit"
+    if lots == 1 and pct < 100:
+        text = "Only 1 lot, so it can't be split: book it, or hold with the trailing exit"
+    item.update(exit_qty=n * lot, exit_lots=n, lots_held=lots, exit_pct=pct, exit_text=f"{text} ({why}).")
+
+
+def apply(item, result, spot, now_label, lot=1):
     """Add peak, trailing exit and pullback signs to one bought position; may set BOOK_PROFIT / TIGHTEN."""
     ltp, avg = item.get("ltp"), item.get("avg_price")
     if not isinstance(ltp, (int, float)) or not avg or item["quantity"] <= 0:
@@ -127,29 +268,73 @@ def apply(item, result, spot, now_label):
 
     gain = (ltp / avg - 1) * 100
     if item["verdict"] == "EXIT":
+        exit_plan(item, lot, 100, "stop or signal against you: protect the capital")
         return   # a stop or a flipped signal already says exit
+
+    day = str((result.get("overall") or {}).get("overall_bias", ""))
+    trend_with_me = ("BULL" in day) if bullish else ("BEAR" in day)
+    pct, why = 0, ""
 
     book, notes = [], []
     if trail and ltp <= trail:
+        pct, why = (75, "trailing exit hit; the day trend still favours you, so keep a small runner") if trend_with_me \
+            else (100, "trailing exit hit")
         book.append(f"Premium fell from its best ₹{peak['peak']:,.2f} to ₹{ltp:,.2f}, below your trailing exit "
                     f"₹{trail:,.2f}: book what's left of the profit.")
 
     if gain >= SIGNS_FROM_PCT:
         signs = pullback_signs(bullish, result, spot, item.get("product"))
+        late = any("after 15:00" in x for x in signs)
+        if late:
+            pct, why = 100, "intraday position near the close"
         if len(signs) >= 2:
             book.append(f"Up {gain:.0f}% and {len(signs)} pullback signs:")
             book += signs
+            if len(signs) >= 3 and pct < 75:
+                pct, why = 75, f"{len(signs)} pullback signs"
+            elif pct < 50:
+                pct, why = 50, "2 pullback signs"
         elif signs:
             notes.append(f"Up {gain:.0f}%, one pullback sign; keep the trailing exit tight.")
             notes += signs
             if item["verdict"] == "HOLD":
                 item["verdict"] = "TIGHTEN"
+            if pct < 25 and (item["quantity"] // max(int(lot), 1)) >= 4:
+                pct, why = 25, "one pullback sign"
 
         tgt = item.get("target")
         if tgt and isinstance(spot, (int, float)):
             hit = spot >= tgt["level"] if bullish else spot <= tgt["level"]
             if hit:
                 book.append(f"Target reached ({tgt['name']}, {tgt['level']:,.2f}): book at least half.")
+                if pct < 50:
+                    pct, why = 50, "target reached: lock half, trail the rest"
+
+    # Expected value of holding decides how much to keep, whenever you're in profit
+    if gain > 0:
+        signs_now = pullback_signs(bullish, result, spot, item.get("product")) if gain >= SIGNS_FROM_PCT else []
+        hv = hold_value(item, result, spot, signs_now, lot)
+        if hv:
+            item["hold_value"] = hv
+            model_pct = int(round((1 - hv["keep"]) * 100))
+            hard = pct if why.startswith(("intraday", "trailing", "target")) else 0
+            if model_pct >= hard:
+                pct = model_pct
+                why = ("the odds no longer pay for the risk: expected value of holding is below zero"
+                       if hv["ev"] <= 0 else f"keeps the share the odds justify (Kelly {hv['kelly']:+.2f})")
+            lots_held = item["quantity"] // max(int(lot), 1) or 1
+            if 0 < pct < 100 and int(lots_held * pct / 100 + 0.5) == 0 and not why.startswith(("intraday", "trailing", "target")):
+                pct = 0      # less than half a lot: not worth a sale
+            if pct >= 50 and not book:
+                book.append(f"Holding is worth only about ₹{hv['ev']:,.0f} a lot now: book most of it.")
+            elif 0 < pct < 50 and item["verdict"] == "HOLD":
+                item["verdict"] = "TIGHTEN"
+                notes.insert(0, "In profit; the odds favour taking some off.")
+            elif pct == 0:
+                notes.insert(0, f"Hold all: the odds still pay (about +₹{hv['ev']:,.0f} a lot expected over 30 min).")
+
+    if pct:
+        exit_plan(item, lot, pct, why)
 
     rest = [n for n in item["notes"] if not n.startswith("Nothing against")]
     if book:

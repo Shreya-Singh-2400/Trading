@@ -265,6 +265,7 @@ def exit_panel(result, market_open):
                 st.session_state[key] = {
                     "trading_symbol": p["trading_symbol"], "label": name, "held": int(p["quantity"]),
                     "price": price, "avg": p.get("avg_price"), "product": p.get("product"), "created": time.time(),
+                    "suggested": int(p.get("exit_qty") or p["quantity"]),
                 }
                 st.rerun(scope="fragment")
         if blocked:
@@ -274,8 +275,11 @@ def exit_panel(result, market_open):
     with st.container(border=True):
         st.markdown(f"**Confirm: EXIT {draft['label']}** ({draft['trading_symbol']}, {draft['product']})")
         step = lot if draft["held"] % lot == 0 else 1
-        qty = st.number_input("Quantity to sell", min_value=step, max_value=draft["held"], value=draft["held"],
+        default = min(max(draft.get("suggested") or draft["held"], step), draft["held"])
+        qty = st.number_input("Quantity to sell", min_value=step, max_value=draft["held"], value=default,
                               step=step, key=f"exit_qty_{symbol}")
+        if default < draft["held"]:
+            st.caption(f"Pre-filled with the suggested partial exit ({default} of {draft['held']}); change it if you like.")
         value = qty * draft["price"]
         pnl = (draft["price"] - draft["avg"]) * qty if draft.get("avg") else None
         st.markdown(
