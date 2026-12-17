@@ -212,6 +212,7 @@ CSS = """
 .budget .bal { display: flex; justify-content: space-between; align-items: baseline; margin: 0.2rem 0 0.6rem; }
 .budget .bal small { color: var(--muted); font-size: 0.86rem; }
 .budget .bal strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.budget .sugcost { font-size: .95rem; margin: 0 0 .8rem; font-variant-numeric: tabular-nums; }
 .budget .fine { color: var(--muted); font-size: 0.78rem; margin: -0.6rem 0 0.8rem; }
 .tickets { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 1.1rem; }
 .ticket {
@@ -544,12 +545,21 @@ def budget_cards(plan):
             "</div>",
         )
 
+    # The suggested contract already has its own card above; here just its cost.
     sug = plan["suggested"]
     fits = balance is not None and sug["lots_affordable"] > 0
-    cards = [card(
-        sug, "Suggested", "var(--call)" if fits else "var(--wait)",
-        "" if fits or balance is None else "Needs more money in your Groww account.",
-    )]
+    c = sug["contract"]
+    if balance is None:
+        verdict = ""
+    elif fits:
+        verdict = f'<span style="color:var(--call)">you can buy {sug["lots_affordable"]} lot{"s" if sug["lots_affordable"] > 1 else ""}</span>'
+    else:
+        verdict = f'<span style="color:var(--wait)">add {fmt(sug["shortfall"], prefix="₹")} to buy 1 lot</span>'
+    lines.append(
+        f'<div class="sugcost">Suggested {c["strike"]:.0f} {escape(c["side"])}: 1 lot ({sug["lot_size"]}) costs '
+        f'<b>{fmt(sug["lot_cost"], prefix="₹")}</b>{", " + verdict if verdict else ""}.</div>'
+    )
+    cards = []
     aff = plan.get("affordable")
     if aff:
         d = aff["contract"].get("delta")
@@ -567,7 +577,8 @@ def budget_cards(plan):
             f"(delta {fmt(abs(d), 2) if d is not None else 'n/a'}).",
         ))
 
-    lines.append('<div class="tickets">' + "".join(cards) + "</div>")
+    if cards:
+        lines.append('<div class="tickets">' + "".join(cards) + "</div>")
     if balance is not None and not fits and not aff:
         lines.append('<div class="fine">No nearby strike on this side fits your current balance.</div>')
     if budget and not plan.get("within_budget") and sug["lot_cost"] > budget:
