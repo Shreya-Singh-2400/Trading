@@ -226,3 +226,14 @@ Added on top of the indicator reads for scalp and up-to-30-min trades:
   cheaper strangle, and how much range a typical day has left.
 - **Signal log** (`signal_log.csv`, not in git): every Buy call / Buy put on live data is scored as
   TARGET, STOP or TIMEOUT, with win rate and average points per read.
+
+## Booking profit on open positions
+
+For each bought option the dashboard remembers the best premium since you bought it
+(`.position_peaks.json`). Once you've been up 15%+, a **trailing exit** keeps part of the best
+profit (50% of it for a 15–40% best gain, 65% for 40–80%, 75% above that); if the premium falls
+there the card turns **Book profit** and you get the sound / notification. While you're 10%+ up it
+also watches for **pullback signs**: a 5-min close back through the previous candle, premiums
+flipping, the index at its target level, a stretched 5-min RSI, the index back through VWAP, and
+after 15:00 for intraday. One sign = **Tighten**; two or more = **Book profit**. These are signs,
+not certainties.

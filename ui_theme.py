@@ -1022,6 +1022,8 @@ VERDICT_STYLE = {
     "HOLD": ("Hold", "var(--call)"),
     "WATCH": ("Watch", "var(--wait)"),
     "EXIT": ("Exit", "var(--put)"),
+    "BOOK_PROFIT": ("Book profit", "#F5C451"),
+    "TIGHTEN": ("Tighten", "var(--wait)"),
 }
 
 
@@ -1054,7 +1056,12 @@ def positions_cards(symbol, positions, error=None):
             t = p["target"]
             word_dir = "above" if p["side"] == "CE" else "below"
             plan.append(f"<b>Target:</b> {escape(symbol)} {word_dir} <b>{fmt(t['level'])}</b> ({escape(t['name'])}).")
-        if p.get("premium_stop"):
+        if p.get("peak") and p.get("peak_pct", 0) > 0:
+            plan.append(f"<b>Best so far:</b> ₹{fmt(p['peak'])} ({p['peak_pct']:+.1f}%) at {escape(str(p.get('peak_at') or ''))}.")
+        if p.get("trail"):
+            plan.append(f"<b>Trailing exit:</b> book if the premium falls to <b>₹{fmt(p['trail'])}</b> "
+                        f"(keeps {p['trail_keep_pct']}% of the best profit).")
+        if p.get("premium_stop") and not p.get("trail"):
             plan.append(f"<b>Premium stop:</b> exit if the premium falls to <b>₹{fmt(p['premium_stop'])}</b> "
                         f"({config_pct()}% below your buy price).")
 

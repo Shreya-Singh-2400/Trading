@@ -17,6 +17,7 @@ note, because their risk works the other way round.
 import re
 
 import config
+import profit_guard
 
 
 def _parse(symbol, chains):
@@ -135,6 +136,10 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             item["verdict"], item["notes"] = "WATCH", reasons_watch + reasons_hold
         else:
             item["verdict"], item["notes"] = "HOLD", reasons_hold or ["Nothing against the position right now."]
+
+        # Profit: trailing exit from the best premium, and pullback signs
+        asof = result.get("asof")
+        profit_guard.apply(item, result, spot, f"{asof:%H:%M}" if asof is not None else "")
 
         if expiry and result.get("asof") is not None and str(expiry)[:10] == f"{result['asof']:%Y-%m-%d}":
             item["notes"].append("Expires today: premium decays fast into the close.")
