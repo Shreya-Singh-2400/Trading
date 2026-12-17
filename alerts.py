@@ -29,7 +29,7 @@ def snapshot(result):
     positions = {
         p["trading_symbol"]: {"verdict": p.get("verdict"), "note": (p.get("notes") or [""])[0],
                               "label": f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"],
-                              "pnl": p.get("pnl")}
+                              "pnl": p.get("pnl"), "exit": p.get("exit_text")}
         for p in result.get("positions") or []
     }
     return {
@@ -86,9 +86,9 @@ def changes(symbol, before, after):
         if not was or was["verdict"] == now["verdict"]:
             continue
         if now["verdict"] == "EXIT":
-            urgent.insert(0, f"EXIT your {now['label']}: {now['note']}")
+            urgent.insert(0, f"EXIT your {now['label']}: {now['note']} {now.get('exit') or ''}".strip())
         elif now["verdict"] == "BOOK_PROFIT":
-            urgent.insert(0, f"BOOK PROFIT on your {now['label']}: {now['note']}")
+            urgent.insert(0, f"BOOK PROFIT on your {now['label']}: {now.get('exit') or now['note']}")
         elif now["verdict"] == "TIGHTEN":
             info.append(f"Your {now['label']} is in profit with a pullback sign: {now['note']}")
         elif now["verdict"] == "WATCH":
