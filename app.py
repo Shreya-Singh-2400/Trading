@@ -600,7 +600,7 @@ rec = result.get("styles", {}).get(STYLES[st.session_state.get("trade_style") or
 
 # Floating "Ask AI" button in the bottom-right corner; the chat opens above it.
 with st.container(key="chat_fab"):
-    with st.popover("Ask AI", icon=":material/forum:"):
+    with st.popover("Ask AI", icon=":material/smart_toy:"):
         st.markdown("**Ask the assistant**")
         assistant = llm.provider_name()
         history = st.session_state.setdefault("chat_history", [])
