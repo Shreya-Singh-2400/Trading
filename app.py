@@ -716,28 +716,7 @@ full_col, ai_col = st.columns(2)
 
 with full_col:
     with st.expander("Full analysis", icon=":material/insights:"):
-        a1, a2 = st.columns(2)
-        a1.metric("Overall bias", ui.bias_words(overall.get("overall_bias"))[0])
-        a2.metric("Weighted score", f"{overall.get('weighted_score', 0):.2f}")
-        for label, key in [
-            ("Market state", "market_state"),
-            ("Timeframe agreement", "timeframe_agreement"),
-            ("Higher-timeframe confirmation", "higher_timeframe_confirmation"),
-            ("Structure agreement", "structure_agreement"),
-            ("Momentum agreement", "momentum_agreement"),
-            ("Trend strength", "overall_trend_strength"),
-        ]:
-            st.write(f"**{label}:** {str(overall.get(key, '–')).replace('_', ' ').capitalize()}")
-
-        st.markdown("**Support and resistance**")
-        for tf in ["1h", "15m", "5m"]:
-            data = timeframe_analysis[tf]
-            st.write(f"{tf}: support {ui.fmt(data.get('support'))}, resistance {ui.fmt(data.get('resistance'))}")
-
-        st.markdown("**Evidence**")
-        for evidence in overall.get("evidence", []):
-            st.write(f"- {evidence}")
-
+        st.markdown(ui.full_analysis(overall, timeframe_analysis), unsafe_allow_html=True)
 
 
 with ai_col:
