@@ -218,6 +218,18 @@ CSS = """
 .plot .edge.top { top: .1rem; }
 .plot .edge.bottom { bottom: .1rem; }
 .projnote { color: var(--muted); font-size: .78rem; margin-top: .3rem; }
+.scalper { margin: .2rem 0 1rem; }
+.sc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+@media (max-width: 760px) { .sc-grid { grid-template-columns: 1fr; } }
+.cc { border: 1px solid rgba(255,255,255,.08); border-top: 2px solid var(--cc); border-radius: 12px; padding: .45rem .5rem .3rem; background: rgba(255,255,255,.015); }
+.cc-head { display: flex; gap: .45rem; align-items: baseline; flex-wrap: wrap; font-size: .9rem; }
+.cc-head .cc-sub { color: var(--muted); font-size: .76rem; }
+.cc-head .cc-px { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cc-head .cc-px em { font-style: normal; font-size: .78rem; margin-left: .2rem; }
+.cc-svg { width: 100%; height: auto; display: block; margin-top: .25rem; }
+.cc-lab { font: 600 8.5px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.cc-lab.mute { fill: rgba(147,164,190,.85); font-weight: 500; }
+.cc-lab.dark { fill: #06140D; }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
 .premiums .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
@@ -900,6 +912,165 @@ def straddle_card(sd, symbol):
         "".join(f'<div class="note">{escape(x)}</div>' for x in extra),
         "</div>",
     )
+
+
+# ============================================================
+# Scalper view: CALL premium | spot | PUT premium, 1-minute candles
+# ============================================================
+
+def _rsi(closes, n=14):
+    if len(closes) <= n:
+        return [None] * len(closes)
+    out = [None] * len(closes)
+    gains = [max(b - a, 0) for a, b in zip(closes, closes[1:])]
+    losses = [max(a - b, 0) for a, b in zip(closes, closes[1:])]
+    ag, al = sum(gains[:n]) / n, sum(losses[:n]) / n
+    for i in range(n, len(closes)):
+        if i > n:
+            ag = (ag * (n - 1) + gains[i - 1]) / n
+            al = (al * (n - 1) + losses[i - 1]) / n
+        out[i] = 100 - 100 / (1 + ag / al) if al else 100.0
+    return out
+
+
+def _ema(values, n=9):
+    k, out, e = 2 / (n + 1), [], None
+    for v in values:
+        e = v if e is None else v * k + e * (1 - k)
+        out.append(e)
+    return out
+
+
+def candle_chart(df, title, sub, colour, lines=None, show_n=45, uid="c"):
+    """
+    1-minute candles with EMA 9 (blue), volume bars and RSI(14), like a broker's
+    scalper chart. lines: [(label, price, colour)] drawn across the price area.
+    """
+    if df is None or len(df) < 3:
+        return f'<div class="cc empty"><div class="cc-head"><b>{escape(title)}</b></div><p class="muted">No 1-minute data yet.</p></div>'
+
+    d = df.tail(show_n + 30).reset_index(drop=True)          # extra history so EMA / RSI are warmed up
+    o, h, l, c = (d[k].astype(float).tolist() for k in ("open", "high", "low", "close"))
+    v = [float(x or 0) for x in (d["volume"] if "volume" in d else [0] * len(d))]
+    ema, rsi = _ema(c), _rsi(c)
+    start = max(len(d) - show_n, 0)
+    o, h, l, c, v, ema, rsi = (x[start:] for x in (o, h, l, c, v, ema, rsi))
+    times = [str(t)[11:16] for t in d["timestamp"].iloc[start:]]
+    n = len(c)
+
+    W, PT, PB, VT, VB, RT, RB, R = 400, 8, 150, 152, 182, 192, 246, 352   # R = right edge of plot (labels after)
+    lines = [(a, b, col) for a, b, col in (lines or []) if isinstance(b, (int, float))]
+    lo = min(l + [b for _, b, _ in lines if abs(b - c[-1]) < (max(h) - min(l)) * 1.5])
+    hi = max(h + [b for _, b, _ in lines if abs(b - c[-1]) < (max(h) - min(l)) * 1.5])
+    pad = (hi - lo) * 0.06 or 1
+    lo, hi = lo - pad, hi + pad
+    Y = lambda p: PT + (hi - p) / (hi - lo) * (PB - PT)
+    step = R / n
+    X = lambda i: step * (i + 0.5)
+    bw = max(step * 0.62, 1.2)
+
+    g = [f'<svg viewBox="0 0 {W} 262" class="cc-svg" role="img" aria-label="{escape(title)} 1-minute chart">']
+    # price lines
+    for lab, price, col in lines:
+        if lo <= price <= hi:
+            g.append(f'<line x1="0" x2="{R}" y1="{Y(price):.1f}" y2="{Y(price):.1f}" stroke="{col}" stroke-width=".8" stroke-dasharray="3 3"/>')
+            g.append(f'<text x="{R + 3}" y="{Y(price) + 3:.1f}" fill="{col}" class="cc-lab">{escape(lab)}</text>')
+    # candles
+    for i in range(n):
+        up = c[i] >= o[i]
+        col = "#3DDC97" if up else "#FF6B7F"
+        x = X(i)
+        g.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{Y(h[i]):.1f}" y2="{Y(l[i]):.1f}" stroke="{col}" stroke-width="1"/>')
+        top, bot = Y(max(o[i], c[i])), Y(min(o[i], c[i]))
+        g.append(f'<rect x="{x - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(bot - top, .8):.1f}" fill="{col}"/>')
+    # EMA 9
+    g.append('<polyline fill="none" stroke="#5AA9FF" stroke-width="1.3" points="'
+             + " ".join(f"{X(i):.1f},{Y(e):.1f}" for i, e in enumerate(ema)) + '"/>')
+    # last price tag
+    last_col = "#3DDC97" if c[-1] >= o[-1] else "#FF6B7F"
+    g.append(f'<line x1="0" x2="{R}" y1="{Y(c[-1]):.1f}" y2="{Y(c[-1]):.1f}" stroke="{last_col}" stroke-width=".6" stroke-dasharray="1 3"/>')
+    g.append(f'<rect x="{R + 1}" y="{Y(c[-1]) - 7:.1f}" width="{W - R - 1}" height="14" rx="3" fill="{last_col}"/>')
+    g.append(f'<text x="{R + 4}" y="{Y(c[-1]) + 3.5:.1f}" class="cc-lab dark">{c[-1]:,.2f}</text>')
+    # price scale (top / bottom)
+    if abs(Y(c[-1]) - (PT + 3)) > 14:
+        g.append(f'<text x="{R + 3}" y="{PT + 6}" class="cc-lab mute">{hi:,.0f}</text>')
+    if abs(Y(c[-1]) - (PB - 3)) > 14:
+        g.append(f'<text x="{R + 3}" y="{PB}" class="cc-lab mute">{lo:,.0f}</text>')
+    # volume
+    vmax = max(v) if v else 0
+    if vmax > 0:
+        for i in range(n):
+            hgt = v[i] / vmax * (VB - VT)
+            col = "rgba(61,220,151,.45)" if c[i] >= o[i] else "rgba(255,107,127,.45)"
+            g.append(f'<rect x="{X(i) - bw / 2:.1f}" y="{VB - hgt:.1f}" width="{bw:.1f}" height="{hgt:.1f}" fill="{col}"/>')
+    # RSI
+    RY = lambda r: RT + (100 - r) / 100 * (RB - RT)
+    g.append(f'<rect x="0" y="{RT}" width="{R}" height="{RB - RT}" fill="rgba(255,255,255,.025)"/>')
+    for lvl in (70, 30):
+        g.append(f'<line x1="0" x2="{R}" y1="{RY(lvl):.1f}" y2="{RY(lvl):.1f}" stroke="rgba(147,164,190,.35)" stroke-dasharray="2 3" stroke-width=".7"/>')
+    pts = [(X(i), RY(r)) for i, r in enumerate(rsi) if r is not None]
+    if len(pts) > 1:
+        g.append('<polyline fill="none" stroke="#F5C451" stroke-width="1.1" points="' + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts) + '"/>')
+    if rsi[-1] is not None:
+        g.append(f'<text x="{R + 3}" y="{RY(rsi[-1]) + 3:.1f}" class="cc-lab" fill="#F5C451">{rsi[-1]:.1f}</text>')
+    g.append(f'<text x="2" y="{RT + 9}" class="cc-lab mute">RSI 14</text>')
+    # times
+    for i in (0, n // 2, n - 1):
+        anchor = "start" if i == 0 else ("end" if i == n - 1 else "middle")
+        g.append(f'<text x="{X(i):.1f}" y="259" text-anchor="{anchor}" class="cc-lab mute">{times[i]}</text>')
+    g.append("</svg>")
+
+    first = float(df["open"].iloc[0])
+    chg = (c[-1] / first - 1) * 100 if first else 0
+    return html(
+        f'<div class="cc" style="--cc:{colour}">',
+        f'<div class="cc-head"><b>{escape(title)}</b><span class="cc-sub">{escape(sub)}</span>'
+        f'<span class="cc-px">₹{c[-1]:,.2f} <em style="color:{"var(--call)" if chg >= 0 else "var(--put)"}">{chg:+.1f}%</em></span></div>'
+        if "CE" in title or "PE" in title else
+        f'<div class="cc-head"><b>{escape(title)}</b><span class="cc-sub">{escape(sub)}</span>'
+        f'<span class="cc-px">{c[-1]:,.2f} <em style="color:{"var(--call)" if chg >= 0 else "var(--put)"}">{chg:+.2f}%</em></span></div>',
+        "".join(g),
+        "</div>",
+    )
+
+
+def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=None):
+    """CALL premium | spot | PUT premium side by side (stacked on phones)."""
+    if spot_df is None and not charts:
+        return ""
+    spot_lines = []
+    if prev_day:
+        spot_lines += [("Y high", prev_day.get("high"), "rgba(196,167,255,.9)"),
+                       ("Y low", prev_day.get("low"), "rgba(196,167,255,.9)")]
+    if stats and isinstance(stats.get("prev_close"), (int, float)):
+        spot_lines.append(("Prev close", stats["prev_close"], "rgba(147,164,190,.9)"))
+    if tri:
+        spot_lines += [("Tri top", tri.get("upper_now"), "#F5C451"), ("Tri bottom", tri.get("lower_now"), "#F5C451")]
+
+    parts = []
+    if charts:
+        k, exp = charts["strike"], short_date(charts.get("expiry"))
+        parts.append(candle_chart(charts["ce"], f"{k:.0f} CE", f"{exp}, 1m", "var(--call)", uid="ce"))
+    parts.append(candle_chart(spot_df, symbol, "spot, 1m", "var(--text)", spot_lines, uid="spot"))
+    if charts:
+        parts.append(candle_chart(charts["pe"], f"{k:.0f} PE", f"{exp}, 1m", "var(--put)", uid="pe"))
+
+    state_text = {
+        "CALL_CONFIRMED": ("CALL up, PUT down: buyers confirmed", "var(--call)"),
+        "PUT_CONFIRMED": ("PUT up, CALL down: sellers confirmed", "var(--put)"),
+        "BOTH_RISING": ("Both premiums rising: volatility, not direction (dicey)", "var(--wait)"),
+        "BOTH_FALLING": ("Both premiums falling: time decay, quiet market", "var(--muted)"),
+        "MIXED": ("Premiums don't confirm either side yet", "var(--muted)"),
+    }.get((read or {}).get("state"))
+    foot = ""
+    if state_text:
+        foot = (f'<div class="pstate" style="color:{state_text[1]}">{state_text[0]} '
+                f'<span class="muted">(last 5 min: CALL {read["ce_change_pct"]:+.1f}%, PUT {read["pe_change_pct"]:+.1f}%)</span></div>')
+    pd_line = ""
+    if prev_day:
+        pd_line = (f'<div class="pd">Yesterday: open {fmt(prev_day["open"])}, high {fmt(prev_day["high"])}, '
+                   f'low {fmt(prev_day["low"])}, close {fmt(prev_day["close"])}</div>')
+    return ('<div class="scalper"><div class="sc-grid">' + "".join(parts) + "</div>" + foot + pd_line + "</div>")
 
 
 def reasons(rec):
