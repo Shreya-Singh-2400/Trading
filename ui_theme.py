@@ -90,6 +90,22 @@ CSS = """
 .brand .pill.fake { color: var(--wait); border-color: rgba(242, 193, 78, 0.35); }
 .stApp p.asof { color: var(--muted); font-size: 0.86rem; margin: 0.2rem 0 1rem; }
 .stApp p.asof.wait { color: var(--muted); margin-top: -0.6rem; font-style: italic; }
+/* Left-pane open / close arrows: same round glowing look as the refresh button */
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] button {
+  width: 2.4rem !important; height: 2.4rem !important; border-radius: 50% !important;
+  display: inline-flex !important; align-items: center; justify-content: center;
+  border: 1px solid rgba(61,220,151,.45) !important;
+  background: radial-gradient(circle at 30% 30%, rgba(61,220,151,.28), rgba(61,220,151,.06)) !important;
+  box-shadow: 0 0 14px rgba(61,220,151,.18); transition: transform .25s ease, box-shadow .2s ease;
+}
+[data-testid="stExpandSidebarButton"]:hover, [data-testid="stSidebarCollapseButton"] button:hover {
+  transform: scale(1.08); box-shadow: 0 0 20px rgba(61,220,151,.35);
+}
+[data-testid="stExpandSidebarButton"] span, [data-testid="stSidebarCollapseButton"] button span { color: var(--call) !important; }
+[data-testid="stSidebarCollapseButton"] { visibility: visible !important; }
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] button { transition: none; }
+}
 /* Keep the index switch and refresh button on one line, also on phones */
 .st-key-index_row [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .6rem; }
 .st-key-index_row [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; }
