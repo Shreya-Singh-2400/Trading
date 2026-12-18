@@ -176,6 +176,9 @@ with st.container(key="index_row"):
     with again:
         refresh = st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now")
 
+# A different background per index, so it's obvious which one you're looking at
+st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
+
 auto_col, sound_col = st.columns([1, 2], vertical_alignment="center")
 with auto_col:
     auto = st.toggle(

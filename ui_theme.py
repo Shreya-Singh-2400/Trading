@@ -1376,6 +1376,36 @@ def full_analysis(overall, timeframes):
     )
 
 
+INDEX_THEMES = {
+    # NIFTY keeps the original teal look; BANKNIFTY gets a warm violet / amber one
+    "BANKNIFTY": {
+        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(168, 85, 247, 0.26), transparent 62%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(245, 158, 11, 0.20), transparent 60%),"
+               "radial-gradient(800px 600px at 50% 115%, rgba(236, 72, 153, 0.10), transparent 60%),"
+               "linear-gradient(180deg, #17122A 0%, #0F0B1E 100%)"),
+        "accent": "#C084FC",
+    },
+}
+
+
+def index_theme(symbol):
+    """Page background and index-switch colour for the selected index."""
+    t = INDEX_THEMES.get(symbol)
+    if not t:
+        return ""
+    return (
+        "<style>"
+        f".stApp {{ background: {t['bg']} !important; background-attachment: fixed !important; }}"
+        f".st-key-index_row [data-testid='stButtonGroup'] button[aria-checked='true'],"
+        f".st-key-index_row button[kind='segmented_controlActive'] {{ border-color: {t['accent']} !important;"
+        f" color: {t['accent']} !important; background: rgba(192,132,252,.14) !important; }}"
+        ".stApp::before { content: 'BANKNIFTY'; position: fixed; left: 50%; top: 4.2rem; transform: translateX(-50%);"
+        " font: 800 7.5rem/1 Inter, sans-serif; color: rgba(192,132,252,.045); letter-spacing: .04em; pointer-events: none;"
+        " z-index: 0; white-space: nowrap; }"
+        "</style>"
+    )
+
+
 def reasons(rec):
     groups = [
         ("Why", rec.get("reasons"), "var(--call)"),
