@@ -163,7 +163,7 @@ need them if the plan lapses or you replace your key.
   (quantity, fresh limit price at the bid, P&L) → **Confirm exit** sends one SELL LIMIT with the
   same product (MIS/NRML) as the position.
 - **Budget picks:** for each expiry it also shows the strongest contract costing up to
-  `NIFTY_BUDGET` / `BANKNIFTY_BUDGET` (₹10,000 by default) per lot.
+  `NIFTY_BUDGET` (₹5,000) / `BANKNIFTY_BUDGET` (₹10,000) per lot.
 - **Assistant:** the green **Ask AI** button, bottom-right, opens the chat.
 
 ## Backtesting

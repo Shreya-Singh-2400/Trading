@@ -160,7 +160,7 @@ ORDER_MAX_LOTS = int(os.getenv("ORDER_MAX_LOTS", "2") or 2)
 # Per-lot spend you're comfortable with; the dashboard also shows the best contract
 # whose one lot costs up to this, for each expiry (nearest and next)
 TRADE_BUDGET = {
-    "NIFTY": float(os.getenv("NIFTY_BUDGET", "10000") or 10000),
+    "NIFTY": float(os.getenv("NIFTY_BUDGET", "5000") or 5000),
     "BANKNIFTY": float(os.getenv("BANKNIFTY_BUDGET", "10000") or 10000),
 }
 LIMIT_BUFFER_PCT = 1.0        # limit price this % above the last price when no ask is quoted

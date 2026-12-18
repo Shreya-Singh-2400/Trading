@@ -41,6 +41,7 @@ st.set_page_config(
     page_title="Trading Agent",  # iPhone uses the first letter if no icon is found
     page_icon="static/apple-touch-icon.png",
     layout="wide",
+    initial_sidebar_state="collapsed",   # open it with the » button at the top left
 )
 
 # Home-screen icon for "Add to Home Screen" on iPhone/Android. Streamlit has no
@@ -153,19 +154,20 @@ st.sidebar.caption(
 
 st.markdown(ui.brand(provider.name), unsafe_allow_html=True)
 
-pick, again = st.columns([3, 1], vertical_alignment="bottom")
+with st.container(key="index_row"):
+    pick, again = st.columns([10, 1], vertical_alignment="center")
 
-with pick:
-    symbol = st.segmented_control(
-        "Index",
-        list(config.SYMBOLS),
-        default=list(config.SYMBOLS)[0],
-        label_visibility="collapsed",
-        width="stretch",
-    ) or list(config.SYMBOLS)[0]
+    with pick:
+        symbol = st.segmented_control(
+            "Index",
+            list(config.SYMBOLS),
+            default=list(config.SYMBOLS)[0],
+            label_visibility="collapsed",
+            width="stretch",
+        ) or list(config.SYMBOLS)[0]
 
-with again:
-    refresh = st.button("Refresh", icon=":material/refresh:", width="stretch")
+    with again:
+        refresh = st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now")
 
 auto_col, sound_col = st.columns([1, 2], vertical_alignment="center")
 with auto_col:
