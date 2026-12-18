@@ -246,6 +246,15 @@ CSS = """
 .fc-range { margin-top: .5rem; font-size: .95rem; font-variant-numeric: tabular-nums; }
 .fc-pull { margin-top: .3rem; font-size: .9rem; color: var(--text); }
 .fc-note { margin-top: .5rem; color: var(--muted); font-size: .8rem; }
+.fa { font-size: .86rem; line-height: 1.3; }
+.fa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem .8rem; margin-bottom: .5rem; }
+.fa-grid small { display: block; color: var(--muted); font-size: .72rem; }
+.fa-grid span { font-weight: 600; }
+.fa-sr { width: 100%; border-collapse: collapse; margin: .2rem 0 .4rem; font-variant-numeric: tabular-nums; }
+.fa-sr th { text-align: left; color: var(--muted); font-weight: 500; font-size: .74rem; padding: .15rem .3rem; }
+.fa-sr td { padding: .15rem .3rem; border-top: 1px solid rgba(255,255,255,.06); }
+.fa-ev { margin: .2rem 0 0; padding-left: 1rem; }
+.fa-ev li { margin: .1rem 0; }
 .scalper { margin: .2rem 0 1rem; }
 .sc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
 @media (max-width: 760px) { .sc-grid { grid-template-columns: 1fr; } }
@@ -1197,6 +1206,36 @@ def model_report(fc, status):
         '<p class="muted">Retrains itself every day after the close. Inputs: EMAs, RSI, MACD, ADX, Bollinger, '
         "VWAP, momentum, volatility, yesterday's high / low / open / close, the first 5-minute candle's "
         "high / low / middle, the gap, range used, time of day and weekday.</p>",
+    )
+
+
+def full_analysis(overall, timeframes):
+    """The rules' full read, compact: key facts in a tight grid, levels in a small table."""
+    from html import escape as esc
+    word = lambda k: esc(str(overall.get(k, "–")).replace("_", " ").capitalize())
+    facts = [
+        ("Overall bias", esc(bias_words(overall.get("overall_bias"))[0])),
+        ("Weighted score", f"{overall.get('weighted_score', 0):.2f}"),
+        ("Market state", word("market_state")),
+        ("Trend strength", word("overall_trend_strength")),
+        ("Timeframes", word("timeframe_agreement")),
+        ("Higher timeframe", word("higher_timeframe_confirmation")),
+        ("Structure", word("structure_agreement")),
+        ("Momentum", word("momentum_agreement")),
+    ]
+    grid = "".join(f"<div><small>{k}</small><span>{v}</span></div>" for k, v in facts)
+    rows = "".join(
+        f"<tr><td>{tf}</td><td>{fmt((timeframes.get(tf) or {}).get('support'))}</td>"
+        f"<td>{fmt((timeframes.get(tf) or {}).get('resistance'))}</td></tr>"
+        for tf in ("1h", "15m", "5m")
+    )
+    import re
+    tidy = lambda t: re.sub(r"\b[A-Z]+_[A-Z_]+\b|\b[A-Z]{5,}\b", lambda m: m.group(0).replace("_", " ").lower(), str(t))
+    ev = "".join(f"<li>{esc(tidy(e))}</li>" for e in overall.get("evidence", []))
+    return (
+        f'<div class="fa"><div class="fa-grid">{grid}</div>'
+        f'<table class="fa-sr"><tr><th>TF</th><th>Support</th><th>Resistance</th></tr>{rows}</table>'
+        + (f'<ul class="fa-ev">{ev}</ul>' if ev else "") + "</div>"
     )
 
 
