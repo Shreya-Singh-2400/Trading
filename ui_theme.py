@@ -223,9 +223,9 @@ CSS = """
   box-shadow: 0 0 14px rgba(242,193,78,.15);
 }
 .st-key-alerts_bell button p, .st-key-alerts_bell button span { color: #F2C14E !important; font-weight: 700; }
-.st-key-alerts_bell button { height: 2.7rem; padding: 0 .85rem; }
-.st-key-alerts_bell button span[data-testid="stIconMaterial"] { font-size: 1.7rem !important; }
-.st-key-alerts_bell button p { font-size: 1.1rem; }
+.st-key-alerts_bell button { height: 2.5rem; padding: 0 .8rem; }
+.st-key-alerts_bell button span[data-testid="stIconMaterial"] { font-size: 1.4rem !important; }
+.st-key-alerts_bell button p { font-size: 1.02rem; }
 .bell-list p { margin: .25rem 0; font-size: .86rem; line-height: 1.35; }
 .bell-list b { color: var(--muted); font-weight: 600; margin-right: .3rem; }
 
