@@ -214,6 +214,10 @@ CSS = """
 .news ul { padding-left: 1.1rem; font-size: .88rem; }
 .news ul.hl li { margin-bottom: .35rem; }
 .news a { color: var(--text); text-decoration: none; border-bottom: 1px solid rgba(255,255,255,.2); }
+.plot .edge { position: absolute; left: .3rem; font-size: .72rem; color: rgba(196,167,255,.85); }
+.plot .edge.top { top: .1rem; }
+.plot .edge.bottom { bottom: .1rem; }
+.projnote { color: var(--muted); font-size: .78rem; margin-top: .3rem; }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
 .premiums .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
@@ -343,11 +347,44 @@ def plain(text):
     return re.sub(r"\b[A-Z]+(?:_[A-Z]+)+\b", lambda m: m.group(0).replace("_", " ").lower(), str(text))
 
 
-def sparkline(closes, levels, accent, stats=None):
+SESSION_START, SESSION_END = 9 * 60 + 15, 15 * 60 + 30
+
+
+def _minute(label):
+    """'HH:MM' -> minutes since midnight, or None for other labels (e.g. the previous session's)."""
+    try:
+        hh, mm = str(label).split(":")
+        return int(hh) * 60 + int(mm) if len(str(label)) == 5 else None
+    except ValueError:
+        return None
+
+
+def projection(closes, minute_now):
     """
-    Price line for the latest session, with stop and target marked, plus
-    yesterday's close as a dashed line and the high / low / last prices
-    (so it can be checked against a broker's chart).
+    Likely range by 15:30 from today's own volatility: the last price
+    +/- one standard deviation of 1-minute moves x sqrt(minutes left)
+    (about a 68% band). Centred on the last price: it shows how far the
+    index usually travels in the time left, not which way.
+    """
+    if minute_now is None or minute_now >= SESSION_END - 1:
+        return None
+    per_min = [c for i, (_, c) in enumerate(closes) if i % 4 == 3]      # each minute's close
+    if len(per_min) < 15:
+        return None
+    moves = [b - a for a, b in zip(per_min, per_min[1:])]
+    mean = sum(moves) / len(moves)
+    sd = (sum((m - mean) ** 2 for m in moves) / (len(moves) - 1)) ** 0.5
+    left = SESSION_END - minute_now
+    band = sd * left ** 0.5
+    last = closes[-1][1]
+    return {"from": minute_now, "last": last, "band": band, "low": last - band, "high": last + band, "left": left}
+
+
+def sparkline(closes, levels, accent, stats=None, extras=None):
+    """
+    Price line for the latest session, with stop and target, yesterday's
+    open / high / low / close, the 5-min triangle trendlines when there is
+    one, and the likely range for the rest of the day (a shaded cone).
 
     The SVG stretches to the card (lines keep their thickness); labels are
     HTML so they stay the same size on a phone and a wide screen.
@@ -355,55 +392,127 @@ def sparkline(closes, levels, accent, stats=None):
 
     if len(closes) < 2:
         return ""
-
+    extras = extras or {}
     prices = [c for _, c in closes]
+
+    # x axis: clock time 09:15-15:30 when the points are today's, else evenly spaced
+    mins = [_minute(t) for t, _ in closes]
+    timed = all(m is not None for m in mins)
+    if timed:
+        xs, seen = [], {}
+        for m in mins:
+            seen[m] = seen.get(m, -1) + 1
+            xs.append(m + seen[m] / 4)
+        def X(minute):
+            return (minute - SESSION_START) / (SESSION_END - SESSION_START) * 1000
+        xpts = [X(v) for v in xs]
+    else:
+        step = 1000 / (len(prices) - 1)
+        xpts = [i * step for i in range(len(prices))]
+        X = None
+
     marks = []
     if levels:
         marks = [("Stop", levels.get("stop"), "var(--put)", ""), ("Target", levels.get("target"), "var(--call)", "")]
-
     prev_close = stats.get("prev_close") if stats else None
     if isinstance(prev_close, (int, float)):
         marks.append(("Prev close", prev_close, "rgba(147, 164, 190, 0.9)", "muted"))
-
+    pdl = extras.get("prev_day") or {}
+    yday = [("Y high", pdl.get("high")), ("Y low", pdl.get("low")), ("Y open", pdl.get("open"))]
     marks = [m for m in marks if isinstance(m[1], (int, float))]
 
-    lo = min(prices + [m[1] for m in marks])
-    hi = max(prices + [m[1] for m in marks])
+    proj = projection(closes, int(xs[-1]) if timed else None) if X and extras.get("projection", True) else None
+
+    core = prices + [m[1] for m in marks] + ([proj["low"], proj["high"]] if proj else [])
+    lo, hi = min(core), max(core)
+    span = hi - lo or 1
+    # yesterday's levels join the scale only if they're near; far ones get an edge label
+    near = [(n, v) for n, v in yday if isinstance(v, (int, float)) and lo - span * 0.6 <= v <= hi + span * 0.6]
+    far = [(n, v) for n, v in yday if isinstance(v, (int, float)) and (n, v) not in near]
+    lo = min([lo] + [v for _, v in near])
+    hi = max([hi] + [v for _, v in near])
     pad = (hi - lo) * 0.08 or 1
     lo, hi = lo - pad, hi + pad
 
     def y(v):  # 0 (top) .. 100 (bottom)
         return 100 - (v - lo) / (hi - lo) * 100
 
-    step = 1000 / (len(prices) - 1)
-    pts = " ".join(f"{i * step:.1f},{y(v):.2f}" for i, v in enumerate(prices))
-
+    pts = " ".join(f"{x:.1f},{y(v):.2f}" for x, v in zip(xpts, prices))
+    end_x = xpts[-1]
     svg = [
         '<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Price today">',
         '<defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">',
         f'<stop offset="0%" stop-color="{accent}" stop-opacity="0.28"/>',
         f'<stop offset="100%" stop-color="{accent}" stop-opacity="0"/>',
         "</linearGradient></defs>",
-        f'<polygon points="0,100 {pts} 1000,100" fill="url(#fill)"/>',
+        f'<polygon points="{xpts[0]:.1f},100 {pts} {end_x:.1f},100" fill="url(#fill)"/>',
     ]
 
-    # Right-hand labels: last price first, then the lines; nudge apart so they don't overlap
     labels = [(y(prices[-1]), f"{prices[-1]:,.2f}", None, "last")]
+
+    # Likely range for the rest of the day
+    if proj:
+        x0, x1 = X(proj["from"]), 1000
+        svg.append(
+            f'<polygon points="{x0:.1f},{y(proj["last"]):.2f} {x1},{y(proj["high"]):.2f} {x1},{y(proj["low"]):.2f}" '
+            'fill="rgba(147,164,190,0.13)" stroke="rgba(147,164,190,0.35)" stroke-width="1" stroke-dasharray="2 4" '
+            'vector-effect="non-scaling-stroke"/>'
+        )
+        svg.append(f'<line x1="{x0:.1f}" x2="1000" y1="{y(proj["last"]):.2f}" y2="{y(proj["last"]):.2f}" '
+                   'stroke="rgba(147,164,190,0.5)" stroke-width="1" stroke-dasharray="1 5" vector-effect="non-scaling-stroke"/>')
+
     for name, value, colour, cls in marks:
         dash = "3 4" if cls == "muted" else "5 5"
-        svg.append(f'<line x1="0" x2="1000" y1="{y(value):.2f}" y2="{y(value):.2f}" stroke="{colour}" stroke-width="1" stroke-dasharray="{dash}" opacity="0.85"/>')
+        svg.append(f'<line x1="0" x2="1000" y1="{y(value):.2f}" y2="{y(value):.2f}" stroke="{colour}" stroke-width="1" stroke-dasharray="{dash}" opacity="0.85" vector-effect="non-scaling-stroke"/>')
         labels.append((y(value), name, colour, cls))
+
+    ycol = "rgba(196, 167, 255, 0.85)"
+    for name, value in near:
+        svg.append(f'<line x1="0" x2="1000" y1="{y(value):.2f}" y2="{y(value):.2f}" stroke="{ycol}" stroke-width="1" stroke-dasharray="1 4" vector-effect="non-scaling-stroke"/>')
+        labels.append((y(value), name, ycol, "yday"))
+
+    # Triangle trendlines from the 5-min chart
+    tri = extras.get("triangle")
+    if tri and X and tri.get("t_last"):
+        import pandas as pd
+        t_last = pd.Timestamp(tri["t_last"])
+        t_start = pd.Timestamp(tri["t_start"])
+        m_last = t_last.hour * 60 + t_last.minute + 5
+        m_start = (t_start.hour * 60 + t_start.minute) if t_start.date() == t_last.date() else SESSION_START
+        m_end = min(m_last + 30, SESSION_END)
+        for key, slope in (("upper_now", "upper_slope_min"), ("lower_now", "lower_slope_min")):
+            v_at = lambda m: tri[key] + tri[slope] * (m - m_last + 5)
+            svg.append(
+                f'<line x1="{X(m_start):.1f}" y1="{y(v_at(m_start)):.2f}" x2="{X(m_end):.1f}" y2="{y(v_at(m_end)):.2f}" '
+                'stroke="#F5C451" stroke-width="1.5" opacity="0.9" vector-effect="non-scaling-stroke"/>'
+            )
+        labels.append((y(v_at(m_end)), f"{tri['type']} triangle", "#F5C451", "yday"))
+
     svg += [f'<polyline class="price" points="{pts}"/>', "</svg>"]
 
-    placed, spans = [], []
-    for pos, text, colour, cls in sorted(labels, key=lambda l: l[0]):
-        while any(abs(pos - p) < 13 for p in placed):
-            pos += 13
-        placed.append(pos)
+    # Space the right-hand labels at least GAP apart, keeping them inside the chart
+    GAP = 11
+    ordered = sorted(labels, key=lambda l: l[0])
+    pos_list = []
+    for pos, *_ in ordered:
+        pos_list.append(max(pos, pos_list[-1] + GAP) if pos_list else pos)
+    overflow = (pos_list[-1] - 100) if pos_list else 0
+    if overflow > 0:
+        pos_list = [p - overflow for p in pos_list]
+        for i in range(len(pos_list)):
+            floor = -5 + i * GAP
+            pos_list[i] = max(pos_list[i], floor)
+    spans = []
+    for pos, (_, text, colour, cls) in zip(pos_list, ordered):
         if cls == "last":
             spans.append(f'<span class="last" style="top:{pos:.2f}%">{text}</span>')
         else:
             spans.append(f'<span class="mark {cls}" style="top:{pos:.2f}%;color:{colour}">{escape(text)}</span>')
+    for top in (True, False):
+        group = [(n, v) for n, v in far if (v > hi) == top]
+        if group:
+            text = ", ".join(f"{n.replace('Y ', '')} {fmt(v)}" for n, v in group)
+            spans.append(f'<span class="edge {"top" if top else "bottom"}">{"↑" if top else "↓"} Yesterday {escape(text)}</span>')
 
     facts = ""
     if stats:
@@ -411,21 +520,29 @@ def sparkline(closes, levels, accent, stats=None):
         facts = '<div class="prices">' + "".join(
             f"<span>{name} <b>{fmt(value)}</b></span>" for name, value in items if isinstance(value, (int, float))
         ) + "</div>"
+    proj_note = ""
+    if proj:
+        proj_note = (f'<div class="projnote">Shaded cone: likely range by 15:30, about {fmt(proj["low"])} to '
+                     f'{fmt(proj["high"])} (68% of days at today\'s volatility). It shows how far, not which way.</div>')
 
+    left_label = closes[0][0] if not timed else "09:15"
+    right_label = closes[-1][0] if not timed else "15:30"
+    dot_left = end_x / 10
     return html(
         '<div class="chart">',
         facts,
         '<div class="plot">',
         "".join(svg),
-        f'<span class="dot" style="left:100%;top:{y(prices[-1]):.2f}%"></span>',
+        f'<span class="dot" style="left:{dot_left:.2f}%;top:{y(prices[-1]):.2f}%"></span>',
         "".join(spans),
         "</div>",
-        f'<div class="times"><span>{escape(closes[0][0])}</span><span>{escape(closes[-1][0])}</span></div>',
+        f'<div class="times"><span>{escape(left_label)}</span><span>{escape(right_label)}</span></div>',
+        proj_note,
         "</div>",
     )
 
 
-def signal_card(symbol, rec, closes, stats=None):
+def signal_card(symbol, rec, closes, stats=None, extras=None):
     action = rec["action"]
     accent = ACCENTS[action]
     levels = rec.get("levels") or {}
@@ -478,7 +595,7 @@ def signal_card(symbol, rec, closes, stats=None):
         f'<div class="verdict">{VERDICTS[action]}</div>',
         f'<div class="sub">{sub}</div>',
         meter,
-        sparkline(closes, levels if show_levels else None, accent, stats),
+        sparkline(closes, levels if show_levels else None, accent, stats, extras),
         level_row,
         "</div>",
     )

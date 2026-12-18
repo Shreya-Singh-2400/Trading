@@ -250,7 +250,15 @@ def triangle(df5, lookback=40):
     target = (upper_now + height) if breakout in ("UP", "UP_EARLIER") else (
         (lower_now - height) if breakout in ("DOWN", "DOWN_EARLIER") else None)
 
+    stamps = pd.to_datetime(d["timestamp"]) if "timestamp" in d else None
+    chart = {}
+    if stamps is not None:
+        chart = {
+            "t_start": str(stamps.iloc[start]), "t_last": str(stamps.iloc[last]),
+            "upper_slope_min": float(a_u) / 5, "lower_slope_min": float(a_l) / 5,   # points per minute
+        }
     return {
+        **chart,
         "type": kind, "upper_now": round(float(upper_now), 2), "lower_now": round(float(lower_now), 2),
         "breakout": breakout, "near_apex": near_apex, "height": round(float(height), 2),
         "measured_target": round(float(target), 2) if target else None, "bars": int(last - start),
