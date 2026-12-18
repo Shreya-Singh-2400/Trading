@@ -135,6 +135,12 @@ def pullback_signs(bullish, result, spot, product):
         if (bullish and spot < vwap) or (not bullish and spot > vwap):
             signs.append(f"The index is back {'below' if bullish else 'above'} today's average ({vwap:,.2f}).")
 
+    fc = result.get("forecast") or {}
+    if fc and (fc.get("report") or {}).get("pullback_edge"):
+        p_pb = fc["drop_10"] if bullish else fc["rise_10"]
+        if p_pb >= 0.6:
+            signs.append(f"The model gives a {p_pb * 100:.0f}% chance of a pullback against you within 10 minutes.")
+
     asof = result.get("asof")
     if str(product or "").upper() == "MIS" and asof is not None and (asof.hour, asof.minute) >= (15, 0):
         signs.append("It's after 15:00 and this is intraday (MIS): book before the auto square-off.")
@@ -199,6 +205,21 @@ def hold_value(item, result, spot, signs, lot):
     D = min(dn_pts * d, item["ltp"])
     theta = abs(item.get("theta") or 0)
     T = theta * HORIZON_MIN / 375          # theta is per trading day of 375 minutes
+
+    fc = result.get("forecast") or {}
+    rep = fc.get("report") or {}
+    if fc and rep.get("has_edge"):
+        # The trained model's own odds (tested on unseen days) replace the rule-of-thumb steps
+        p = fc["up_30"] if bullish else 1 - fc["up_30"]
+        p -= 0.04 * len(signs)
+        p = min(max(p, 0.10), 0.90)
+        ev = p * U - (1 - p) * D - T
+        f = ev / U if U > 0 else -1
+        return {
+            "p": round(p, 2), "p_source": "the forecast model's 30-minute odds (tested on unseen days)",
+            "up": round(U * lot, 0), "down": round(D * lot, 0), "decay": round(T * lot, 0),
+            "ev": round(ev * lot, 0), "kelly": round(f, 2), "keep": min(max(f / KELLY_FULL, 0.0), 1.0),
+        }
 
     p, p_src = _base_p()
     styles = result.get("styles") or {}

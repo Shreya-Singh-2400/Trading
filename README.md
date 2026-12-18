@@ -258,3 +258,26 @@ broker's scalper screen: the at-the-money **CALL premium**, the **index (spot)**
 premium**. Each has EMA 9 (blue), volume (options) and RSI 14 (gold). The spot chart also shows
 yesterday's high / low, yesterday's close and triangle lines when there is one. Below them, one
 line says whether the premiums confirm a side over the last 5 minutes.
+
+## Forecast model (what's likely next)
+
+`forecast.py` trains on about 6 months of Groww 5-minute candles (plus daily candles) for each
+index and predicts, for the latest candle: the chance the index is higher in 15 and 30 minutes, the
+likely 30-minute move (20th / 50th / 80th percentile), and the chance of a pullback in the next 10
+minutes. Inputs combine everything the app looks at: EMAs, RSI, MACD, ADX, Bollinger, VWAP, momentum,
+volatility, yesterday's high / low / open / close, the first 5-minute candle's high / low / middle,
+the gap, range used, time of day and weekday.
+
+- **Tested honestly:** walk-forward on the newest ~10 weeks (each block predicted by models trained
+  only on earlier days), with a day-level bootstrap. The "Forecast model: how it was tested" section
+  shows accuracy and AUC. If it doesn't beat a coin flip reliably, it says "no proven edge" and the
+  Forecast tab won't suggest trades.
+- **Trades:** the Forecast tab (default) buys a call / put only when the chance is above the
+  threshold that was right 56%+ of the time on unseen days.
+- **Exits:** with an edge, the model's 30-minute odds and pullback chance drive the profit-booking
+  maths and pullback warnings.
+- **Live track record:** every forecast is logged (`forecast_log.csv`) and scored 15 / 30 minutes
+  later; the card shows the live hit rate.
+- **Training:** starts automatically in the background when the dashboard runs and the model is
+  missing or older than the last close (takes a few minutes the first time). Or run
+  `python forecast.py`. Needs `pip install -r requirements.txt` (scikit-learn).

@@ -315,11 +315,30 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         chain=chain, next_chain=next_chain, now=asof, real_clock=real,
     )
 
+    # Forecast model: what is likely next (trained on Groww history, tested on unseen days)
+    fc, fc_status = None, None
+    try:
+        import forecast as fmod
+        import forecast_signal
+        fc_status = fmod.STATUS.get(symbol_key)
+        if real and provider.name != "dummy":
+            fc = fmod.predict(symbol_key, last_5m, daily)
+            if fc:
+                fmod.log_forecast(symbol_key, fc)
+                fmod.score_log(symbol_key, one_min)
+        fcast = forecast_signal.recommend(symbol_key, fc, fc_status, chain, next_chain, asof, real, ctx=ctx,
+                                          rule_styles={"scalp": scalp, "swing30": swing})
+    except Exception as exc:
+        fcast = {"symbol": symbol_key, "mode": "forecast", "action": "NO_TRADE", "direction": None,
+                 "confidence": "NONE", "points": 0, "max_points": 5, "reasons": [], "warnings": [],
+                 "blockers": [f"Forecast unavailable: {str(exc)[:200]}"], "levels": None, "contract": None,
+                 "next_contract": None, "expiry_alert": None, "chain_summary": None, "hold": None}
+
     # Scheduled events and news (cached; never breaks the analysis)
     try:
         import news as news_mod
         news_data = news_mod.load(symbol_key)
-        news_mod.apply_to_signals({"scalp": scalp, "swing30": swing, "btst": btst}, news_data,
+        news_mod.apply_to_signals({"scalp": scalp, "swing30": swing, "btst": btst, "forecast": fcast}, news_data,
                                   news_data["now"], real)
     except Exception as exc:
         news_data = {"error": str(exc)}
@@ -330,7 +349,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
             signal_log.evaluate(symbol_key, one_min)
             t = pd.Timestamp(asof)
             if t.weekday() < 5 and (9, 15) <= (t.hour, t.minute) < (15, 30):
-                signal_log.record(symbol_key, {"scalp": scalp, "swing30": swing, "btst": btst}, asof)
+                signal_log.record(symbol_key, {"forecast": fcast, "scalp": scalp, "swing30": swing, "btst": btst}, asof)
         except Exception:
             pass
 
@@ -353,7 +372,10 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "recommendation": recommendation,
         "regular_recommendation": regular_recommendation,
         "day_trend": day_trend,
-        "styles": {"scalp": scalp, "swing30": swing, "btst": btst},
+        "styles": {"forecast": fcast, "scalp": scalp, "swing30": swing, "btst": btst},
+        "forecast": fc,
+        "forecast_status": fc_status,
+        "opening_range": opening_range(last_5m, asof),
         "news": news_data,
         "prev_day": ctx.get("prev_day"),
         "premium": ctx.get("premium"),
@@ -445,3 +467,16 @@ def expiry_straddle(chain, stats, long_term, symbol_key, asof):
     spot = float(chain.get("underlying_ltp") or 0) or (stats or {}).get("last")
     lot = config.SYMBOLS[symbol_key].get("lot_size", 1)
     return lead_rules.straddle(chain, spot, lot, long_term, stats)
+
+
+def opening_range(last_5m, asof):
+    """Today's first 5-minute candle: high, low and middle (None before 09:20)."""
+    if last_5m is None or not len(last_5m):
+        return None
+    t = pd.to_datetime(last_5m["timestamp"])
+    today = last_5m[t.dt.date == pd.Timestamp(asof).date()]
+    if today.empty:
+        return None
+    first = today.iloc[0]
+    hi, lo = float(first["high"]), float(first["low"])
+    return {"high": hi, "low": lo, "mid": (hi + lo) / 2}

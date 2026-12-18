@@ -24,8 +24,8 @@ import config
 PATH = Path(__file__).resolve().parent / "signal_log.csv"
 FIELDS = ["time", "symbol", "style", "action", "spot", "stop", "target", "hold_min",
           "contract", "premium", "confidence", "outcome", "result_points", "closed_at"]
-HOLD = {"scalp": config.SCALP_MAX_HOLD_MIN, "swing30": config.SWING_MAX_HOLD_MIN, "btst": None}
-REPEAT_MIN = {"scalp": 10, "swing30": 30, "btst": 24 * 60}
+HOLD = {"forecast": 30, "scalp": config.SCALP_MAX_HOLD_MIN, "swing30": config.SWING_MAX_HOLD_MIN, "btst": None}
+REPEAT_MIN = {"forecast": 30, "scalp": 10, "swing30": 30, "btst": 24 * 60}
 
 
 def _read():

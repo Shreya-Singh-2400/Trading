@@ -32,3 +32,5 @@ signal_log.csv
 .shutdown_schedule.json
 .shutdown_daily.json
 .position_peaks.json
+models/
+forecast_log.csv
