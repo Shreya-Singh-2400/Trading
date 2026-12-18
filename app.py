@@ -522,7 +522,8 @@ def live_view(force):
     if result.get("premium_charts") or result.get("spot_1m") is not None:
         st.markdown(ui.scalper_view(symbol, result.get("premium_charts"), result.get("spot_1m"), result.get("premium"),
                                     result.get("prev_day"), result.get("day_stats"), result.get("triangle"),
-                                    result.get("opening_range")),
+                                    result.get("opening_range"),
+                                    rec.get("levels") if rec.get("action") != "NO_TRADE" else None),
                     unsafe_allow_html=True)
     else:
         st.markdown(ui.prev_day_line(result.get("prev_day")), unsafe_allow_html=True)
