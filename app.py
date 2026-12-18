@@ -497,7 +497,9 @@ def live_view(force):
     ) or "Scalp"
     rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
 
-    st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats")), unsafe_allow_html=True)
+    st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats"),
+                               {"prev_day": result.get("prev_day"), "triangle": result.get("triangle")}),
+                unsafe_allow_html=True)
     st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
     st.markdown(ui.tickets(rec), unsafe_allow_html=True)
     buy_panel(result, rec, market_open)
@@ -660,30 +662,6 @@ with st.expander("Option chain", icon=":material/table_rows:"):
     else:
         st.write("No option chain for this view.")
 
-with st.expander("Full analysis", icon=":material/insights:"):
-    a1, a2 = st.columns(2)
-    a1.metric("Overall bias", ui.bias_words(overall.get("overall_bias"))[0])
-    a2.metric("Weighted score", f"{overall.get('weighted_score', 0):.2f}")
-    for label, key in [
-        ("Market state", "market_state"),
-        ("Timeframe agreement", "timeframe_agreement"),
-        ("Higher-timeframe confirmation", "higher_timeframe_confirmation"),
-        ("Structure agreement", "structure_agreement"),
-        ("Momentum agreement", "momentum_agreement"),
-        ("Trend strength", "overall_trend_strength"),
-    ]:
-        st.write(f"**{label}:** {str(overall.get(key, '–')).replace('_', ' ').capitalize()}")
-
-    st.markdown("**Support and resistance**")
-    for tf in ["1h", "15m", "5m"]:
-        data = timeframe_analysis[tf]
-        st.write(f"{tf}: support {ui.fmt(data.get('support'))}, resistance {ui.fmt(data.get('resistance'))}")
-
-    st.markdown("**Evidence**")
-    for evidence in overall.get("evidence", []):
-        st.write(f"- {evidence}")
-
-
 def generate_ai_explanation(result):
     """Plain-English walk-through of the rules' answer. The model never makes the call."""
     try:
@@ -701,19 +679,48 @@ def generate_ai_explanation(result):
 
 ai_key = f"ai_{symbol}"
 
-with st.expander("Explain in plain English (AI)", icon=":material/auto_awesome:"):
-    st.caption("The AI explains the rules' answer. It does not make the call.")
-    if st.button("Write explanation", width="stretch"):
-        with st.spinner("Writing..."):
-            st.session_state[ai_key] = generate_ai_explanation(result)
-    if ai_key in st.session_state:
-        st.markdown(llm.safe_markdown(st.session_state[ai_key]))
+
+full_col, ai_col = st.columns(2)
+
+with full_col:
+    with st.expander("Full analysis", icon=":material/insights:"):
+        a1, a2 = st.columns(2)
+        a1.metric("Overall bias", ui.bias_words(overall.get("overall_bias"))[0])
+        a2.metric("Weighted score", f"{overall.get('weighted_score', 0):.2f}")
+        for label, key in [
+            ("Market state", "market_state"),
+            ("Timeframe agreement", "timeframe_agreement"),
+            ("Higher-timeframe confirmation", "higher_timeframe_confirmation"),
+            ("Structure agreement", "structure_agreement"),
+            ("Momentum agreement", "momentum_agreement"),
+            ("Trend strength", "overall_trend_strength"),
+        ]:
+            st.write(f"**{label}:** {str(overall.get(key, '–')).replace('_', ' ').capitalize()}")
+
+        st.markdown("**Support and resistance**")
+        for tf in ["1h", "15m", "5m"]:
+            data = timeframe_analysis[tf]
+            st.write(f"{tf}: support {ui.fmt(data.get('support'))}, resistance {ui.fmt(data.get('resistance'))}")
+
+        st.markdown("**Evidence**")
+        for evidence in overall.get("evidence", []):
+            st.write(f"- {evidence}")
+
+
+
+with ai_col:
+    with st.expander("Explain in plain English (AI)", icon=":material/auto_awesome:"):
+        st.caption("The AI explains the rules' answer. It does not make the call.")
+        if st.button("Write explanation", width="stretch"):
+            with st.spinner("Writing..."):
+                st.session_state[ai_key] = generate_ai_explanation(result)
+        if ai_key in st.session_state:
+            st.markdown(llm.safe_markdown(st.session_state[ai_key]))
 
 
 # ============================================================
 # LAPTOP POWER, in the left pane (shut the home laptop down from the phone)
 # ============================================================
-
 with st.sidebar:
     st.divider()
     st.markdown("**Laptop**")
