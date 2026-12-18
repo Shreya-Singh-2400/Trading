@@ -273,9 +273,9 @@ CSS = """
 .fc { border: 1px solid rgba(255,255,255,.09); border-radius: 18px; padding: 1rem 1.1rem; margin: .4rem 0 1rem;
   background: linear-gradient(160deg, rgba(90,169,255,.10), rgba(255,255,255,.02)); }
 .fc-k { font-size: .9rem; color: var(--text); font-weight: 600; margin-bottom: .55rem; }
-.fc-row { display: grid; grid-template-columns: 6.5rem 5.5rem 1fr; align-items: center; gap: .6rem; margin: .3rem 0; }
+.fc-row { display: grid; grid-template-columns: 6.5rem 4.6rem 1fr; align-items: center; gap: .6rem; margin: .3rem 0; }
 .fc-l { color: var(--muted); font-size: .88rem; }
-.fc-p { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fc-p { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fc-bar { position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,.06); }
 .fc-bar i { position: absolute; top: 0; bottom: 0; border-radius: 99px; }
 .fc-bar b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,.35); }
@@ -1178,7 +1178,7 @@ def forecast_card(symbol, fc, status, live=None):
         pct = p * 100 if up else (1 - p) * 100
         col = "var(--call)" if up else "var(--put)"
         return (f'<div class="fc-row"><span class="fc-l">{label}</span>'
-                f'<span class="fc-p" style="color:{col}">{pct:.0f}% {"up" if up else "down"}</span>'
+                f'<span class="fc-p" style="color:{col}" title="{"up" if up else "down"}">{pct:.0f}% {"▲" if up else "▼"}</span>'
                 f'<span class="fc-bar"><i style="left:50%;width:{abs(p - 0.5) * 100:.1f}%;'
                 f'{"" if up else "transform:translateX(-100%);"}background:{col}"></i><b></b></span></div>')
 
