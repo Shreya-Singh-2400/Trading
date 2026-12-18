@@ -214,6 +214,18 @@ CSS = """
 
 /* ---------- contract tickets ---------- */
 /* Floating assistant button, bottom-right */
+/* ---- Alerts bell, top-right corner ---- */
+.st-key-alerts_bell { position: fixed; top: .65rem; right: 1.2rem; z-index: 1000005; width: auto !important; }
+.st-key-alerts_bell button {
+  min-height: 0; height: 2.4rem; padding: 0 .75rem; border-radius: 10px;
+  border: 1px solid rgba(242,193,78,.45);
+  background: radial-gradient(circle at 30% 30%, rgba(242,193,78,.25), rgba(242,193,78,.05));
+  box-shadow: 0 0 14px rgba(242,193,78,.15);
+}
+.st-key-alerts_bell button p, .st-key-alerts_bell button span { color: #F2C14E !important; font-weight: 700; }
+.bell-list p { margin: .25rem 0; font-size: .86rem; line-height: 1.35; }
+.bell-list b { color: var(--muted); font-weight: 600; margin-right: .3rem; }
+
 /* ---- Ask AI: a chatbot bubble (robot face, "online" dot, speech-bubble tail) ---- */
 .st-key-chat_fab { position: fixed; right: 1.2rem; bottom: 1.3rem; z-index: 1000; width: auto !important; }
 .st-key-chat_fab button {
