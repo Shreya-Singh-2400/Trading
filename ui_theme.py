@@ -234,6 +234,18 @@ CSS = """
 .plot .edge.top { top: .1rem; }
 .plot .edge.bottom { bottom: .1rem; }
 .projnote { color: var(--muted); font-size: .78rem; margin-top: .3rem; }
+.fc { border: 1px solid rgba(255,255,255,.09); border-radius: 18px; padding: 1rem 1.1rem; margin: .4rem 0 1rem;
+  background: linear-gradient(160deg, rgba(90,169,255,.10), rgba(255,255,255,.02)); }
+.fc-k { font-size: .9rem; color: var(--text); font-weight: 600; margin-bottom: .55rem; }
+.fc-row { display: grid; grid-template-columns: 6.5rem 5.5rem 1fr; align-items: center; gap: .6rem; margin: .3rem 0; }
+.fc-l { color: var(--muted); font-size: .88rem; }
+.fc-p { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fc-bar { position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,.06); }
+.fc-bar i { position: absolute; top: 0; bottom: 0; border-radius: 99px; }
+.fc-bar b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,.35); }
+.fc-range { margin-top: .5rem; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.fc-pull { margin-top: .3rem; font-size: .9rem; color: var(--text); }
+.fc-note { margin-top: .5rem; color: var(--muted); font-size: .8rem; }
 .scalper { margin: .2rem 0 1rem; }
 .sc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
 @media (max-width: 760px) { .sc-grid { grid-template-columns: 1fr; } }
@@ -447,6 +459,10 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
         marks.append(("Prev close", prev_close, "rgba(147, 164, 190, 0.9)", "muted"))
     pdl = extras.get("prev_day") or {}
     yday = [("Y high", pdl.get("high")), ("Y low", pdl.get("low")), ("Y open", pdl.get("open"))]
+    orng = extras.get("opening_range") or {}
+    if orng:
+        marks += [("First 5m high", orng.get("high"), "#5AA9FF", "orh"), ("First 5m mid", orng.get("mid"), "rgba(90,169,255,.75)", "orm"),
+                  ("First 5m low", orng.get("low"), "#5AA9FF", "orl")]
     marks = [m for m in marks if isinstance(m[1], (int, float))]
 
     proj = projection(closes, int(xs[-1]) if timed else None) if X and extras.get("projection", True) else None
@@ -591,6 +607,10 @@ def signal_card(symbol, rec, closes, stats=None, extras=None):
             sub = f"A 1-minute momentum burst with the 5-minute trend: a quick {side} scalp."
         elif mode == "btst":
             sub = f"Today is closing {'strong' if action == 'BUY_CALL' else 'weak'}: a {'call' if action == 'BUY_CALL' else 'put'} to hold overnight for tomorrow's open."
+        elif mode == "forecast":
+            fcx = rec.get("forecast") or {}
+            sub = (f"The model gives a {max(fcx.get('p_up', .5), 1 - fcx.get('p_up', .5)) * 100:.0f}% chance {symbol} "
+                   f"{side}s over the next {fcx.get('horizon', '30')} minutes.")
         elif mode == "swing30":
             sub = f"5- and 15-minute trends line up for {symbol} to {side} over the next half hour."
         else:
@@ -1050,7 +1070,7 @@ def candle_chart(df, title, sub, colour, lines=None, show_n=45, uid="c"):
     )
 
 
-def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=None):
+def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=None, orng=None):
     """CALL premium | spot | PUT premium side by side (stacked on phones)."""
     if spot_df is None and not charts:
         return ""
@@ -1062,6 +1082,9 @@ def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=N
         spot_lines.append(("Prev close", stats["prev_close"], "rgba(147,164,190,.9)"))
     if tri:
         spot_lines += [("Tri top", tri.get("upper_now"), "#F5C451"), ("Tri bottom", tri.get("lower_now"), "#F5C451")]
+    if orng:
+        spot_lines += [("5m high", orng["high"], "#5AA9FF"), ("5m mid", orng["mid"], "rgba(90,169,255,.7)"),
+                       ("5m low", orng["low"], "#5AA9FF")]
 
     parts = []
     if charts:
@@ -1087,6 +1110,94 @@ def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=N
         pd_line = (f'<div class="pd">Yesterday: open {fmt(prev_day["open"])}, high {fmt(prev_day["high"])}, '
                    f'low {fmt(prev_day["low"])}, close {fmt(prev_day["close"])}</div>')
     return ('<div class="scalper"><div class="sc-grid">' + "".join(parts) + "</div>" + foot + pd_line + "</div>")
+
+
+# ============================================================
+# Forecast card and the model's test report
+# ============================================================
+
+def forecast_card(symbol, fc, status, live=None):
+    if not fc:
+        st_ = (status or {}).get("state")
+        msg = ("Training the forecast model on Groww history. The first run takes a few minutes; "
+               "the dashboard keeps working meanwhile." if st_ == "training" else
+               f"Forecast not available yet. {escape((status or {}).get('message') or 'It trains automatically on live Groww data.')}")
+        return f'<div class="fc"><div class="fc-k">Forecast</div><p class="muted">{msg}</p></div>'
+
+    rep = fc["report"]
+    h = rep.get("trade_horizon") or "30"
+    hz = rep["horizons"][h]
+
+    def bar(p, label):
+        up = p >= 0.5
+        pct = p * 100 if up else (1 - p) * 100
+        col = "var(--call)" if up else "var(--put)"
+        return (f'<div class="fc-row"><span class="fc-l">{label}</span>'
+                f'<span class="fc-p" style="color:{col}">{pct:.0f}% {"up" if up else "down"}</span>'
+                f'<span class="fc-bar"><i style="left:50%;width:{abs(p - 0.5) * 100:.1f}%;'
+                f'{"" if up else "transform:translateX(-100%);"}background:{col}"></i><b></b></span></div>')
+
+    edge_txt = (
+        f"Tested on the last {rep.get('test_days')} days it hadn't seen: when it was {hz['threshold'] * 100:.0f}%+ "
+        f"sure, it was right {hz['hit_when_confident'] * 100:.0f}% of the time ({hz['share_confident'] * 100:.0f}% of candles)."
+        if hz.get("has_edge") else
+        f"No proven edge on the last {rep.get('test_days')} unseen days (AUC {rep['up_' + h].get('auc')}): "
+        "shown for information, not used for trades."
+    )
+    live_txt = ""
+    if live and live["n"] < 20:
+        live_txt = f"Live track record: {live['n']} forecasts scored so far (shown once there are 20)."
+    elif live:
+        live_txt = f"Live since {escape(live['since'])}: right {live['hit'] * 100:.0f}% of {live['n']} forecasts"
+        if live.get("n_confident"):
+            live_txt += f", {live['hit_confident'] * 100:.0f}% of {live['n_confident']} confident ones"
+        live_txt += "."
+    pull = ""
+    if rep.get("pullback_edge"):
+        pull = (f'<div class="fc-pull">Next 10 min: {fc["drop_10"] * 100:.0f}% chance of a dip, '
+                f'{fc["rise_10"] * 100:.0f}% chance of a pop (of half a 5-min range or more).</div>')
+    return html(
+        '<div class="fc">',
+        f'<div class="fc-k">Forecast for {escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
+        bar(fc["up_15"], "Next 15 min"),
+        bar(fc["up_30"], "Next 30 min"),
+        f'<div class="fc-range">Likely 30-minute move: <b>{fc["q20"]:+.0f}</b> to <b>{fc["q80"]:+.0f}</b> points '
+        f'(middle {fc["q50"]:+.0f}), about {fc["spot"] + fc["q20"]:,.0f} to {fc["spot"] + fc["q80"]:,.0f}.</div>',
+        pull,
+        f'<div class="fc-note">{edge_txt} {live_txt}</div>',
+        "</div>",
+    )
+
+
+def model_report(fc, status):
+    rep = (fc or {}).get("report")
+    if not rep:
+        return f'<p class="muted">{escape((status or {}).get("message") or "No trained model yet.")}</p>'
+    rows = []
+    names = {"up_15": "Up in 15 min", "up_30": "Up in 30 min", "drop_10": "Dip within 10 min", "rise_10": "Pop within 10 min"}
+    for k, name in names.items():
+        r = rep.get(k) or {}
+        rows.append(f"<tr><td>{name}</td><td>{r.get('accuracy', 0) * 100:.0f}%</td><td>{r.get('auc')}</td>"
+                    f"<td>{r.get('auc_low_5pct')}</td><td>{escape(str(r.get('model')))}</td></tr>")
+    hz = rep.get("horizons", {})
+    return html(
+        f'<p>Trained {escape(rep["trained_at"])} on {rep["days"]} days of 5-minute candles '
+        f'({escape(rep["first_day"])} to {escape(rep["last_day"])}). Every figure below is from the newest '
+        f'{rep.get("test_days")} days, each predicted by models trained only on earlier days.</p>',
+        '<table class="events"><tr><td><b>Question</b></td><td><b>Right</b></td><td><b>AUC</b></td>'
+        '<td><b>AUC, unlucky case</b></td><td><b>Model</b></td></tr>', "".join(rows), "</table>",
+        f'<p class="muted">AUC 0.50 = coin flip; 0.55+ is a useful edge for trading. "Unlucky case" is the '
+        f'5th percentile when the test days are resampled; above 0.50 means the edge is unlikely to be luck. '
+        f'30-minute range: actual moves fell inside the 20-80% band {rep["range_30"]["inside_20_80"] * 100:.0f}% '
+        f'of the time (ideal 60%).</p>',
+        "".join(f'<p>{h}-minute trades: {"edge found" if v["has_edge"] else "no proven edge"}'
+                + (f", trade at {v['threshold'] * 100:.0f}%+ (right {v['hit_when_confident'] * 100:.0f}% on "
+                   f"{v['share_confident'] * 100:.0f}% of candles)" if v.get("threshold") else "") + "</p>"
+                for h, v in hz.items()),
+        '<p class="muted">Retrains itself every day after the close. Inputs: EMAs, RSI, MACD, ADX, Bollinger, '
+        "VWAP, momentum, volatility, yesterday's high / low / open / close, the first 5-minute candle's "
+        "high / low / middle, the gap, range used, time of day and weekday.</p>",
+    )
 
 
 def reasons(rec):

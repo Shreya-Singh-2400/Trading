@@ -336,7 +336,7 @@ def apply_to_signals(styles, news, now, real_clock):
         when = (f"in {risk['minutes']:.0f} min" if risk["minutes"] > 0 else f"{-risk['minutes']:.0f} min ago")
         msg = (f"High-impact event: {risk['currency']} {risk['title']} at {risk['time']:%H:%M} IST ({when}). "
                "Prices can jump either way around it.")
-        for key in ("scalp", "swing30"):
+        for key in ("scalp", "swing30", "forecast"):
             rec = styles.get(key)
             if rec and rec.get("action") in ("BUY_CALL", "BUY_PUT"):
                 rec["action"] = "NO_TRADE"

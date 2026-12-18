@@ -136,6 +136,13 @@ except Exception as exc:
     groww_shortcuts(heading=False)
     st.stop()
 
+# Forecast model: train in the background if it's missing or older than the last close
+try:
+    import forecast as _fmod
+    _fmod.ensure_trained(provider, list(config.SYMBOLS), real=provider.name != "dummy")
+except Exception:
+    pass
+
 
 # ============================================================
 # SIDEBAR (rarely needed: Groww shortcuts)
@@ -180,7 +187,7 @@ with auto_col:
 with sound_col:
     st.html(ui.ENABLE_ALERTS, unsafe_allow_javascript=True)
 
-STYLES = {"Scalp": "scalp", "Up to 30 min": "swing30", "BTST": "btst"}
+STYLES = {"Forecast": "forecast", "Scalp": "scalp", "Up to 30 min": "swing30", "BTST": "btst"}
 cache_key = f"analysis_{symbol}"
 
 
@@ -415,6 +422,16 @@ def buy_panel(result, rec, market_open):
 # THE LIVE PART (re-runs on its own when auto-refresh is on)
 # ============================================================
 
+def forecast_live(symbol, fc):
+    try:
+        import forecast as fmod
+        h = ((fc or {}).get("report") or {}).get("trade_horizon") or "30"
+        thr = (((fc or {}).get("report") or {}).get("horizons") or {}).get(h, {}).get("threshold")
+        return fmod.live_record(symbol, h, thr)
+    except Exception:
+        return None
+
+
 @st.cache_resource
 def _brief_store():
     return {}
@@ -477,37 +494,51 @@ def live_view(force):
 
     st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
     exit_panel(result, market_open)
-    st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
+    # 1. What's likely next
+    st.markdown(ui.forecast_card(symbol, result.get("forecast"), result.get("forecast_status"),
+                                 forecast_live(symbol, result.get("forecast"))), unsafe_allow_html=True)
     st.markdown(ui.next_event_line(result.get("news")), unsafe_allow_html=True)
+
+    # 2. The trade
+    style_label = st.segmented_control(
+        "Trade style",
+        list(STYLES),
+        default="Forecast",
+        key="trade_style",
+        label_visibility="collapsed",
+        width="stretch",
+    ) or "Forecast"
+    rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
+
+    extras = {"prev_day": result.get("prev_day"), "triangle": result.get("triangle"),
+              "opening_range": result.get("opening_range")}
+    st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats"), extras),
+                unsafe_allow_html=True)
+    st.markdown(ui.tickets(rec), unsafe_allow_html=True)
+    buy_panel(result, rec, market_open)
+    st.markdown(ui.reasons(rec), unsafe_allow_html=True)
+
+    # 3. The three charts
     if result.get("premium_charts") or result.get("spot_1m") is not None:
         st.markdown(ui.scalper_view(symbol, result.get("premium_charts"), result.get("spot_1m"), result.get("premium"),
-                                    result.get("prev_day"), result.get("day_stats"), result.get("triangle")),
+                                    result.get("prev_day"), result.get("day_stats"), result.get("triangle"),
+                                    result.get("opening_range")),
                     unsafe_allow_html=True)
     else:
         st.markdown(ui.prev_day_line(result.get("prev_day")), unsafe_allow_html=True)
     if result.get("straddle"):
         st.markdown(ui.straddle_card(result["straddle"], symbol), unsafe_allow_html=True)
 
-    style_label = st.segmented_control(
-        "Trade style",
-        list(STYLES),
-        default="Scalp",
-        key="trade_style",
-        label_visibility="collapsed",
-        width="stretch",
-    ) or "Scalp"
-    rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
+    # 4. What has already happened (folded away)
+    with st.expander("Market so far: day trend, levels, timeframes", icon=":material/history:"):
+        st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")),
+                    unsafe_allow_html=True)
+        st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
+        st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
+        st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
 
-    st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats"),
-                               {"prev_day": result.get("prev_day"), "triangle": result.get("triangle")}),
-                unsafe_allow_html=True)
-    st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
-    st.markdown(ui.tickets(rec), unsafe_allow_html=True)
-    buy_panel(result, rec, market_open)
-    st.markdown(ui.reasons(rec), unsafe_allow_html=True)
-
-    st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
-    st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+    with st.expander("Forecast model: how it was tested", icon=":material/science:"):
+        st.markdown(ui.model_report(result.get("forecast"), result.get("forecast_status")), unsafe_allow_html=True)
 
     with st.expander("Signal log: how the signals did", icon=":material/fact_check:"):
         import signal_log
@@ -516,7 +547,7 @@ def live_view(force):
             st.caption("Nothing yet. Every Buy call / Buy put shown on live data during market hours is "
                        "recorded here, then marked TARGET, STOP or TIMEOUT from the index's 1-minute candles.")
         else:
-            names = {"scalp": "Scalp", "swing30": "Up to 30 min", "btst": "BTST"}
+            names = {"forecast": "Forecast", "scalp": "Scalp", "swing30": "Up to 30 min", "btst": "BTST"}
             st.dataframe(
                 pd.DataFrame(log["stats"]).assign(style=lambda d: d["style"].map(names)).rename(columns={
                     "style": "Read", "signals": "Signals", "closed": "Closed", "hit_target": "Hit target",
@@ -557,7 +588,7 @@ live_view(refresh)
 result = st.session_state[cache_key]
 overall = result["overall"]
 timeframe_analysis = result["timeframes"]
-rec = result.get("styles", {}).get(STYLES[st.session_state.get("trade_style") or "Scalp"]) or result["recommendation"]
+rec = result.get("styles", {}).get(STYLES[st.session_state.get("trade_style") or "Forecast"]) or result["recommendation"]
 
 
 # ============================================================

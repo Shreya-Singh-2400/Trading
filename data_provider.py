@@ -93,6 +93,10 @@ class BaseDataProvider:
         """Rupees available to buy options, or None if the source can't say."""
         return None
 
+    def get_training_history(self, symbol_key, minutes=5, days=180):
+        """Long history for the forecast model (synthetic data: whatever the generator holds)."""
+        return self.get_history(symbol_key, minutes)
+
     def get_option_candles(self, symbol_key, expiry, strike, side, minutes=1):
         """Today's 1-minute candles of one option contract, or None."""
         return None
@@ -577,6 +581,35 @@ class GrowwDataProvider(BaseDataProvider):
         # Intraday candles: keep the 09:15-15:30 session only. Daily candles
         # carry a date-only timestamp, so they skip this filter.
         return df if minutes >= 1440 else _session_only(df)
+
+    def get_training_history(self, symbol_key, minutes=5, days=180):
+        """
+        Long candle history for training the forecast model: fetched in chunks;
+        chunks Groww can't serve (older than it keeps) are skipped, not fatal.
+        """
+        sym = config.SYMBOLS[symbol_key]
+        max_days = config.GROWW_MAX_DAYS_PER_REQUEST.get(minutes, 30)
+        end = now_ist()
+        chunk_start = end - timedelta(days=days)
+        rows = []
+        while chunk_start < end:
+            chunk_end = min(chunk_start + timedelta(days=max_days), end)
+            try:
+                response = self._call(
+                    "get_historical_candles",
+                    exchange=self._const("EXCHANGE_NSE", "NSE"),
+                    segment=self._const("SEGMENT_CASH", "CASH"),
+                    groww_symbol=sym["groww_symbol"],
+                    start_time=chunk_start.strftime("%Y-%m-%d %H:%M:%S"),
+                    end_time=chunk_end.strftime("%Y-%m-%d %H:%M:%S"),
+                    candle_interval=self._interval(minutes),
+                )
+                rows.extend((response or {}).get("candles") or [])
+            except Exception:
+                pass
+            chunk_start = chunk_end
+            time.sleep(0.3)
+        return _clean_candles(_session_only(_groww_candles_to_df(rows)))
 
     def get_option_candles(self, symbol_key, expiry, strike, side, minutes=1):
         """
