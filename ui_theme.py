@@ -425,7 +425,7 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
 
     marks = []
     if levels:
-        marks = [("Stop", levels.get("stop"), "var(--put)", ""), ("Target", levels.get("target"), "var(--call)", "")]
+        marks = [("Stop-loss", levels.get("stop"), "var(--put)", ""), ("Target", levels.get("target"), "var(--call)", "")]
     prev_close = stats.get("prev_close") if stats else None
     if isinstance(prev_close, (int, float)):
         marks.append(("Prev close", prev_close, "rgba(147, 164, 190, 0.9)", "muted"))
@@ -591,7 +591,7 @@ def signal_card(symbol, rec, closes, stats=None, extras=None):
     if show_levels:
         level_row = html(
             '<div class="levels">',
-            f'<div><small>Stop ({symbol})</small><strong>{fmt(levels.get("stop"))}</strong></div>',
+            f'<div><small>Stop-loss ({symbol})</small><strong>{fmt(levels.get("stop"))}</strong></div>',
             f'<div><small>Target ({symbol})</small><strong>{fmt(levels.get("target"))}</strong></div>',
             f'<div><small>{escape(levels.get("risk_label", "15m ATR"))}</small><strong>{fmt(levels.get("atr_15m"))}</strong></div>',
             "</div>",
@@ -625,7 +625,7 @@ def ticket(c, tag, edge, note=""):
         '<div class="row">',
         f'<div><small>Premium</small><strong>{fmt(c.get("ltp"), prefix="₹")}</strong></div>',
         f'<div><small>Delta</small><strong>{fmt(c.get("delta"), 2)}</strong></div>',
-        f'<div><small>Premium stop</small><strong>{fmt(stop, prefix="₹")}</strong></div>',
+        f'<div><small>Premium stop-loss</small><strong>{fmt(stop, prefix="₹")}</strong></div>',
         f'<div><small>Premium target</small><strong>{fmt(target, prefix="₹")}</strong></div>',
         "</div>",
         f'<div class="sym">{escape(str(c.get("trading_symbol") or ""))}</div>',
@@ -1353,7 +1353,7 @@ def positions_cards(symbol, positions, error=None):
             s = p["stop"]
             word_dir = "below" if p["side"] == "CE" else "above"
             extra = f" (premium about ₹{p['premium_at_stop']:,.2f} there)" if p.get("premium_at_stop") else ""
-            plan.append(f"<b>Stop:</b> exit if {escape(symbol)} goes {word_dir} <b>{fmt(s['level'])}</b> ({escape(s['name'])}){extra}.")
+            plan.append(f"<b>Stop-loss:</b> exit if {escape(symbol)} goes {word_dir} <b>{fmt(s['level'])}</b> ({escape(s['name'])}){extra}.")
         if p.get("target"):
             t = p["target"]
             word_dir = "above" if p["side"] == "CE" else "below"
@@ -1374,7 +1374,7 @@ def positions_cards(symbol, positions, error=None):
             plan.append(f"<b>Trailing exit:</b> book if the premium falls to <b>₹{fmt(p['trail'])}</b> "
                         f"(keeps {p['trail_keep_pct']}% of the best profit).")
         if p.get("premium_stop") and not p.get("trail"):
-            plan.append(f"<b>Premium stop:</b> exit if the premium falls to <b>₹{fmt(p['premium_stop'])}</b> "
+            plan.append(f"<b>Premium stop-loss:</b> exit if the premium falls to <b>₹{fmt(p['premium_stop'])}</b> "
                         f"({config_pct()}% below your buy price).")
 
         notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or [])

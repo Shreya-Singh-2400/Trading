@@ -21,6 +21,22 @@ def _side(bias):
     return "bullish" if "BULL" in bias else "bearish" if "BEAR" in bias else "neutral"
 
 
+def stoploss_text(symbol, p):
+    """'Stop-loss: exit if NIFTY goes below 25,610 (premium about ₹118); premium stop-loss ₹124' or ''."""
+    parts = []
+    s = p.get("stop")
+    if s:
+        word = "below" if p.get("side") == "CE" else "above"
+        extra = f" (premium about ₹{p['premium_at_stop']:,.2f} there)" if p.get("premium_at_stop") else ""
+        parts.append(f"exit if {symbol or 'the index'} goes {word} {s['level']:,.2f}, {s['name']}{extra}")
+    trail = p.get("trail")
+    if trail:
+        parts.append(f"trailing exit at premium ₹{trail:,.2f}")
+    elif p.get("premium_stop"):
+        parts.append(f"premium stop-loss ₹{p['premium_stop']:,.2f}")
+    return ("Stop-loss: " + "; ".join(parts) + ".") if parts else ""
+
+
 def snapshot(result):
     """The few things alerts compare between refreshes."""
     styles = {}
@@ -29,7 +45,8 @@ def snapshot(result):
     positions = {
         p["trading_symbol"]: {"verdict": p.get("verdict"), "note": (p.get("notes") or [""])[0],
                               "label": f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"],
-                              "pnl": p.get("pnl"), "exit": p.get("exit_text")}
+                              "pnl": p.get("pnl"), "exit": p.get("exit_text"),
+                              "stoploss": stoploss_text(result.get("symbol"), p)}
         for p in result.get("positions") or []
     }
     return {
@@ -86,7 +103,7 @@ def changes(symbol, before, after):
         if not was or was["verdict"] == now["verdict"]:
             continue
         if now["verdict"] == "EXIT":
-            urgent.insert(0, f"EXIT your {now['label']}: {now['note']} {now.get('exit') or ''}".strip())
+            urgent.insert(0, f"EXIT your {now['label']}: {now['note']} {now.get('exit') or ''} {now.get('stoploss') or ''}".strip())
         elif now["verdict"] == "BOOK_PROFIT":
             urgent.insert(0, f"BOOK PROFIT on your {now['label']}: {now.get('exit') or now['note']}")
         elif now["verdict"] == "TIGHTEN":
@@ -120,6 +137,7 @@ def loss_alerts(before, after):
         if new_step > _loss_step(was.get("pnl")):
             out.append(
                 f"LOSS ALERT: your {now['label']} is down ₹{-now['pnl']:,.0f} "
-                f"(past ₹{new_step * config.LOSS_ALERT_RUPEES:,.0f}). Check your stop."
+                f"(past ₹{new_step * config.LOSS_ALERT_RUPEES:,.0f}). "
+                + (now.get("stoploss") or "Check your stop-loss.")
             )
     return out
