@@ -89,7 +89,22 @@ CSS = """
 .brand .pill.live { color: var(--call); border-color: rgba(61, 220, 151, 0.35); }
 .brand .pill.fake { color: var(--wait); border-color: rgba(242, 193, 78, 0.35); }
 .stApp p.asof { color: var(--muted); font-size: 0.86rem; margin: 0.2rem 0 1rem; }
-.stApp p.asof.wait { color: var(--wait); margin-top: -0.6rem; }
+.stApp p.asof.wait { color: var(--muted); margin-top: -0.6rem; font-style: italic; }
+/* Keep the index switch and refresh button on one line, also on phones */
+.st-key-index_row [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: .6rem; }
+.st-key-index_row [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; }
+.st-key-index_row [data-testid="stColumn"]:last-child { flex: 0 0 2.6rem !important; min-width: 2.6rem !important; width: 2.6rem !important; }
+/* Small round refresh button, unlike the index switch */
+.st-key-refresh_btn { display: flex; justify-content: flex-end; }
+.st-key-refresh_btn button {
+  width: 2.6rem; height: 2.6rem; min-height: 0; padding: 0; border-radius: 50%;
+  border: 1px solid rgba(61,220,151,.45); background: radial-gradient(circle at 30% 30%, rgba(61,220,151,.28), rgba(61,220,151,.06));
+  box-shadow: 0 0 14px rgba(61,220,151,.18); transition: transform .5s ease, box-shadow .2s ease;
+}
+.st-key-refresh_btn button:hover { transform: rotate(180deg); box-shadow: 0 0 20px rgba(61,220,151,.35); }
+.st-key-refresh_btn button:active { transform: rotate(360deg) scale(.92); }
+.st-key-refresh_btn button span[data-testid="stIconMaterial"] { color: var(--call); font-size: 1.35rem; }
+@media (prefers-reduced-motion: reduce) { .st-key-refresh_btn button { transition: none; } }
 
 /* ---------- day trend strip ---------- */
 .daytrend {
@@ -316,9 +331,8 @@ def asof_line(asof, last_candle, chart_last=None, chart_interval=None, market_op
     note = ""
     if market_open and last_candle and datetime.fromisoformat(str(last_candle)[:19]).date() != asof.date():
         note = (
-            '<p class="asof wait">No 5-minute candle from today has finished yet, so the signal '
-            "still reflects the previous session. Refresh after 09:20; trades are held back until "
-            "09:30 anyway.</p>"
+            '<p class="asof wait">Waiting for today\'s first 5-minute candle (09:20). Until then the '
+            "signal still shows yesterday's last read; the price line is live.</p>"
         )
 
     return f'<p class="asof">{". ".join(parts)}.</p>{note}'
