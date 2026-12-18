@@ -358,6 +358,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "prev_day": ctx.get("prev_day"),
         "premium": ctx.get("premium"),
         "premium_charts": ctx.get("premium_charts"),
+        "spot_1m": one_min.tail(120).reset_index(drop=True) if one_min is not None and len(one_min) else None,
         "triangle": ctx.get("triangle"),
         "straddle": expiry_straddle(chain, stats, long_term, symbol_key, asof),
         "day_stats": stats,
@@ -431,7 +432,7 @@ def lead_context(provider, symbol_key, chain, daily, last_5m, stats, timeframes,
             ctx["premium"] = lead_rules.premium_read(ce, pe)
             ctx["premium_charts"] = {
                 "strike": float(atm["strike"]), "expiry": chain.get("expiry"),
-                "ce": ce[["timestamp", "close"]].tail(400), "pe": pe[["timestamp", "close"]].tail(400),
+                "ce": ce.tail(400).reset_index(drop=True), "pe": pe.tail(400).reset_index(drop=True),
             }
     return ctx
 

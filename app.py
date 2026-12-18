@@ -479,8 +479,9 @@ def live_view(force):
     exit_panel(result, market_open)
     st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")), unsafe_allow_html=True)
     st.markdown(ui.next_event_line(result.get("news")), unsafe_allow_html=True)
-    if result.get("premium_charts"):
-        st.markdown(ui.premium_panel(result["premium_charts"], result.get("premium"), result.get("prev_day")),
+    if result.get("premium_charts") or result.get("spot_1m") is not None:
+        st.markdown(ui.scalper_view(symbol, result.get("premium_charts"), result.get("spot_1m"), result.get("premium"),
+                                    result.get("prev_day"), result.get("day_stats"), result.get("triangle")),
                     unsafe_allow_html=True)
     else:
         st.markdown(ui.prev_day_line(result.get("prev_day")), unsafe_allow_html=True)

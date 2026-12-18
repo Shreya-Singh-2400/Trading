@@ -250,3 +250,11 @@ f = EV / U says how much of the position the edge justifies (all of it at 0.40+)
 in whole lots. EV below zero means sell all. Floors that always apply: stop hit → all; intraday
 after 15:00 → all; trailing exit hit → 75%+ (all if the day trend isn't with you); target reached
 → 50%+. The card shows the numbers, the alert says how many lots, and the Exit box is pre-filled.
+
+## Scalper view
+
+Under the day trend: three 1-minute candle charts side by side (stacked on phones), like a
+broker's scalper screen: the at-the-money **CALL premium**, the **index (spot)**, and the **PUT
+premium**. Each has EMA 9 (blue), volume (options) and RSI 14 (gold). The spot chart also shows
+yesterday's high / low, yesterday's close and triangle lines when there is one. Below them, one
+line says whether the premiums confirm a side over the last 5 minutes.
