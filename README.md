@@ -190,7 +190,7 @@ That is the expected result and a useful check that there is no look-ahead bias.
 
 ## News & events
 
-The **News & events** section (and a "Next big event" line under the day trend) uses:
+The orange **News** button (bottom-left; the AI chat is bottom-right) and a "Next big event" line under the forecast use:
 - **Forex Factory's** weekly calendar feed: high/medium impact US, China, Europe, Japan, UK events
   in IST with forecast / previous / actual. Fetched at most once an hour.
 - **NSE (nseindia.com)**: trading holidays and the latest announcements from each index's

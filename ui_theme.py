@@ -218,6 +218,12 @@ CSS = """
 .st-key-chat_fab button { border-radius: 999px; padding: 0.55rem 1.1rem; background: var(--call); color: #04140c;
   border: none; font-weight: 700; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
 .st-key-chat_fab button p { color: #04140c; }
+/* Floating News button, bottom-left */
+.st-key-news_fab { position: fixed; left: 1.2rem; bottom: 1.2rem; z-index: 1000; width: auto !important; }
+.st-key-news_fab button { border-radius: 999px; padding: 0.55rem 1.1rem; border: 1px solid rgba(245,196,81,.55);
+  background: linear-gradient(135deg, #F5C451, #E8894B); color: #1B1205; font-weight: 700;
+  box-shadow: 0 6px 22px rgba(0,0,0,.45), 0 0 16px rgba(245,196,81,.25); }
+.st-key-news_fab button p, .st-key-news_fab button span { color: #1B1205 !important; }
 [data-testid="stPopoverBody"] { width: min(440px, 94vw) !important; max-height: 72vh; overflow-y: auto; }
 .event-line { margin: -0.4rem 0 1rem; color: var(--text); font-size: 0.92rem; display: flex; gap: .5rem; align-items: baseline; }
 .event-line .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--put); display: inline-block; flex: none; }
