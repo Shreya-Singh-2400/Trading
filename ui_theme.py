@@ -92,7 +92,7 @@ CSS = """
 .stApp p.asof.wait { color: var(--muted); margin-top: -0.6rem; font-style: italic; }
 /* Left-pane open / close arrows: same round glowing look as the refresh button */
 [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] button {
-  width: 2.4rem !important; height: 2.4rem !important; border-radius: 50% !important;
+  width: 2.4rem !important; height: 2.4rem !important; border-radius: 10px !important;
   display: inline-flex !important; align-items: center; justify-content: center;
   border: 1px solid rgba(61,220,151,.45) !important;
   background: radial-gradient(circle at 30% 30%, rgba(61,220,151,.28), rgba(61,220,151,.06)) !important;
