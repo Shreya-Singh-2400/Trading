@@ -530,12 +530,12 @@ def live_view(force):
         st.markdown(ui.straddle_card(result["straddle"], symbol), unsafe_allow_html=True)
 
     # 4. What has already happened (folded away)
-    with st.expander("Market so far: day trend, levels, timeframes", icon=":material/history:"):
-        st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")),
-                    unsafe_allow_html=True)
-        st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
-        st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
-        st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+    st.markdown('<div class="section-title">Market so far</div>', unsafe_allow_html=True)
+    st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")),
+                unsafe_allow_html=True)
+    st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
+    st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
+    st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
 
     with st.expander("Forecast model: how it was tested", icon=":material/science:"):
         st.markdown(ui.model_report(result.get("forecast"), result.get("forecast_status")), unsafe_allow_html=True)
