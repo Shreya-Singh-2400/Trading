@@ -519,8 +519,15 @@ def live_view(force):
               "opening_range": result.get("opening_range")}
     st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats"), extras),
                 unsafe_allow_html=True)
-    st.markdown(ui.tickets(rec), unsafe_allow_html=True)
-    buy_panel(result, rec, market_open)
+    # Suggested contract on the left, cost / affordable choices / Buy buttons on the right (stacked on phones)
+    if rec.get("action") in ("BUY_CALL", "BUY_PUT"):
+        left, right = st.columns(2, gap="medium")
+        with left:
+            st.markdown(ui.tickets(rec), unsafe_allow_html=True)
+        with right:
+            buy_panel(result, rec, market_open)
+    else:
+        st.markdown(ui.tickets(rec), unsafe_allow_html=True)
     st.markdown(ui.reasons(rec), unsafe_allow_html=True)
 
     # 3. The three charts
