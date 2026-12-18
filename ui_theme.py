@@ -444,14 +444,15 @@ def _minute(label):
         return None
 
 
-def projection(closes, minute_now):
+def projection(closes, minute_now, end=None):
     """
     Likely range by 15:30 from today's own volatility: the last price
     +/- one standard deviation of 1-minute moves x sqrt(minutes left)
     (about a 68% band). Centred on the last price: it shows how far the
     index usually travels in the time left, not which way.
     """
-    if minute_now is None or minute_now >= SESSION_END - 1:
+    end = end or SESSION_END
+    if minute_now is None or minute_now >= end - 1:
         return None
     per_min = [c for i, (_, c) in enumerate(closes) if i % 4 == 3]      # each minute's close
     if len(per_min) < 15:
@@ -459,10 +460,10 @@ def projection(closes, minute_now):
     moves = [b - a for a, b in zip(per_min, per_min[1:])]
     mean = sum(moves) / len(moves)
     sd = (sum((m - mean) ** 2 for m in moves) / (len(moves) - 1)) ** 0.5
-    left = SESSION_END - minute_now
+    left = end - minute_now
     band = sd * left ** 0.5
     last = closes[-1][1]
-    return {"from": minute_now, "last": last, "band": band, "low": last - band, "high": last + band, "left": left}
+    return {"from": minute_now, "to": end, "last": last, "band": band, "low": last - band, "high": last + band, "left": left}
 
 
 def sparkline(closes, levels, accent, stats=None, extras=None):
@@ -483,13 +484,25 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
     # x axis: clock time 09:15-15:30 when the points are today's, else evenly spaced
     mins = [_minute(t) for t, _ in closes]
     timed = all(m is not None for m in mins)
+    w_start, w_end = SESSION_START, SESSION_END
     if timed:
         xs, seen = [], {}
         for m in mins:
             seen[m] = seen.get(m, -1) + 1
             xs.append(m + seen[m] / 4)
+        # Zoom to the trade's time frame: e.g. a scalp shows the last 30 min and the next 10
+        past, ahead = extras.get("window") or (None, None)
+        now_m = xs[-1]
+        if past is not None:
+            w_start = max(SESSION_START, now_m - past)
+        if ahead is not None:
+            w_end = min(SESSION_END, max(now_m + ahead, now_m + 1))
+        keep = [i for i, v in enumerate(xs) if v >= w_start]
+        closes = [closes[i] for i in keep]
+        xs = [xs[i] for i in keep]
+        prices = [c for _, c in closes]
         def X(minute):
-            return (minute - SESSION_START) / (SESSION_END - SESSION_START) * 1000
+            return (minute - w_start) / (w_end - w_start) * 1000
         xpts = [X(v) for v in xs]
     else:
         step = 1000 / (len(prices) - 1)
@@ -509,14 +522,19 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
         marks += [("First 5m high", orng.get("high"), "#5AA9FF", "orh"), ("First 5m mid", orng.get("mid"), "rgba(90,169,255,.75)", "orm"),
                   ("First 5m low", orng.get("low"), "#5AA9FF", "orl")]
     marks = [m for m in marks if isinstance(m[1], (int, float))]
+    # Only lines near the visible prices (stop-loss and target always): the rest just squash the chart
+    p_lo, p_hi = min(prices), max(prices)
+    p_span = max(p_hi - p_lo, p_hi * 0.001)
+    marks = [m for m in marks if m[0] in ("Stop-loss", "Target") or p_lo - p_span <= m[1] <= p_hi + p_span]
 
-    proj = projection(closes, int(xs[-1]) if timed else None) if X and extras.get("projection", True) else None
+    proj = (projection(closes, int(xs[-1]), w_end) if X and extras.get("projection", True) and w_end > xs[-1] + 1
+            else None)
 
     core = prices + [m[1] for m in marks] + ([proj["low"], proj["high"]] if proj else [])
     lo, hi = min(core), max(core)
     span = hi - lo or 1
     # yesterday's levels join the scale only if they're near; far ones get an edge label
-    near = [(n, v) for n, v in yday if isinstance(v, (int, float)) and lo - span * 0.6 <= v <= hi + span * 0.6]
+    near = [(n, v) for n, v in yday if isinstance(v, (int, float)) and lo - span * 0.3 <= v <= hi + span * 0.3]
     far = [(n, v) for n, v in yday if isinstance(v, (int, float)) and (n, v) not in near]
     lo = min([lo] + [v for _, v in near])
     hi = max([hi] + [v for _, v in near])
@@ -568,7 +586,8 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
         t_start = pd.Timestamp(tri["t_start"])
         m_last = t_last.hour * 60 + t_last.minute + 5
         m_start = (t_start.hour * 60 + t_start.minute) if t_start.date() == t_last.date() else SESSION_START
-        m_end = min(m_last + 30, SESSION_END)
+        m_start = max(m_start, w_start)
+        m_end = min(m_last + 30, w_end)
         for key, slope in (("upper_now", "upper_slope_min"), ("lower_now", "lower_slope_min")):
             v_at = lambda m: tri[key] + tri[slope] * (m - m_last + 5)
             svg.append(
@@ -611,11 +630,13 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
         ) + "</div>"
     proj_note = ""
     if proj:
-        proj_note = (f'<div class="projnote">Shaded cone: likely range by 15:30, about {fmt(proj["low"])} to '
+        to = f'{int(proj["to"]) // 60:02d}:{int(proj["to"]) % 60:02d}'
+        proj_note = (f'<div class="projnote">Shaded cone: likely range by {to}, about {fmt(proj["low"])} to '
                      f'{fmt(proj["high"])} (68% of days at today\'s volatility). It shows how far, not which way.</div>')
 
-    left_label = closes[0][0] if not timed else "09:15"
-    right_label = closes[-1][0] if not timed else "15:30"
+    hhmm = lambda m: f"{int(m) // 60:02d}:{int(m) % 60:02d}"
+    left_label = closes[0][0] if not timed else hhmm(w_start)
+    right_label = closes[-1][0] if not timed else hhmm(w_end)
     dot_left = end_x / 10
     return html(
         '<div class="chart">',
@@ -629,6 +650,10 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
         proj_note,
         "</div>",
     )
+
+
+# (minutes of past shown, minutes ahead for the range cone); None = from 09:15 / to 15:30
+CHART_WINDOWS = {"scalp": (30, 10), "forecast": (90, 30), "swing30": (90, 30), "opening": (45, 30), "btst": (None, 0)}
 
 
 def signal_card(symbol, rec, closes, stats=None, extras=None):
@@ -688,7 +713,8 @@ def signal_card(symbol, rec, closes, stats=None, extras=None):
         f'<div class="verdict">{VERDICTS[action]}</div>',
         f'<div class="sub">{sub}</div>',
         meter,
-        sparkline(closes, levels if show_levels else None, accent, stats, extras),
+        sparkline(closes, levels if show_levels else None, accent, stats,
+                  {**(extras or {}), "window": CHART_WINDOWS.get(rec.get("mode"), (None, None))}),
         level_row,
         "</div>",
     )
