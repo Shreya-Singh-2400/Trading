@@ -334,6 +334,16 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
                  "blockers": [f"Forecast unavailable: {str(exc)[:200]}"], "levels": None, "contract": None,
                  "next_contract": None, "expiry_alert": None, "chain_summary": None, "hold": None}
 
+    # When the model has a proven edge and disagrees with a rule-based read, say so on that read
+    if fc and (fc.get("report") or {}).get("has_edge"):
+        for rec in (scalp, swing):
+            if rec.get("action") in ("BUY_CALL", "BUY_PUT"):
+                p_up = fc["up_30"]
+                against = (rec["action"] == "BUY_CALL" and p_up < 0.45) or (rec["action"] == "BUY_PUT" and p_up > 0.55)
+                if against:
+                    rec["warnings"].insert(0, f"The forecast model disagrees: {max(p_up, 1 - p_up) * 100:.0f}% chance of a "
+                                              f"{'fall' if p_up < 0.5 else 'rise'} in 30 minutes. Consider sitting this one out.")
+
     # Scheduled events and news (cached; never breaks the analysis)
     try:
         import news as news_mod

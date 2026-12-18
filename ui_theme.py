@@ -1246,7 +1246,13 @@ def forecast_card(symbol, fc, status, live=None):
     h = rep.get("trade_horizon") or "30"
     hz = rep["horizons"][h]
 
+    neutral = not hz.get("has_edge")
+
     def bar(p, label):
+        if neutral:                # no proven edge: show the number without a direction colour or arrow
+            return (f'<div class="fc-row"><span class="fc-l">{label}</span>'
+                    f'<span class="fc-p" style="color:var(--muted)">{p * 100:.0f}% up</span>'
+                    f'<span class="fc-bar"><b></b></span></div>')
         if abs(p - 0.5) < 0.005:   # exactly even: no arrow, no colour
             return (f'<div class="fc-row"><span class="fc-l">{label}</span>'
                     f'<span class="fc-p" style="color:var(--muted)">50% –</span>'
