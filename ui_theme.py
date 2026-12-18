@@ -313,6 +313,19 @@ CSS = """
 .cc-head .cc-px { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
 .cc-head .cc-px em { font-style: normal; font-size: .78rem; margin-left: .2rem; }
 .cc-svg { width: 100%; height: auto; display: block; margin-top: .25rem; }
+/* Hover (tap on a phone) to see a chart enlarged */
+@media (hover: hover) and (min-width: 761px) {
+  .sc-grid { position: relative; }
+  .cc { transition: transform .18s ease, box-shadow .18s ease; cursor: zoom-in; position: relative; z-index: 1; }
+  .cc:hover { transform: scale(1.75); z-index: 60; box-shadow: 0 18px 60px rgba(0,0,0,.65); background: #111A2C; }
+  .sc-grid .cc:nth-child(1) { transform-origin: left center; }
+  .sc-grid .cc:nth-child(2) { transform-origin: center center; }
+  .sc-grid .cc:nth-child(3) { transform-origin: right center; }
+}
+@media (max-width: 760px) {
+  .cc:active, .cc:focus-within { box-shadow: 0 0 0 1px var(--cc); }
+}
+@media (prefers-reduced-motion: reduce) { .cc { transition: none; } }
 .cc-lab { font: 600 8.5px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .cc-lab.mute { fill: rgba(147,164,190,.85); font-weight: 500; }
 .cc-lab.dark { fill: #06140D; }
@@ -1089,11 +1102,20 @@ def candle_chart(df, title, sub, colour, lines=None, show_n=45, uid="c"):
     bw = max(step * 0.62, 1.2)
 
     g = [f'<svg viewBox="0 0 {W} 262" class="cc-svg" role="img" aria-label="{escape(title)} 1-minute chart">']
-    # price lines
-    for lab, price, col in lines:
-        if lo <= price <= hi:
-            g.append(f'<line x1="0" x2="{R}" y1="{Y(price):.1f}" y2="{Y(price):.1f}" stroke="{col}" stroke-width=".8" stroke-dasharray="3 3"/>')
-            g.append(f'<text x="{R + 3}" y="{Y(price) + 3:.1f}" fill="{col}" class="cc-lab">{escape(lab)}</text>')
+    # price lines; labels spaced so they don't sit on each other or on the last-price tag
+    visible = sorted([(Y(price), lab, col) for lab, price, col in lines if lo <= price <= hi])
+    taken = [Y(c[-1]) - 5, Y(c[-1]) + 5]
+    for yy, lab, col in visible:
+        g.append(f'<line x1="0" x2="{R}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="{col}" stroke-width=".8" stroke-dasharray="3 3"/>')
+    placed = []
+    for yy, lab, col in visible:
+        ty = yy + 3
+        while any(abs(ty - p) < 9 for p in placed) or taken[0] - 4 <= ty <= taken[1] + 4:
+            ty += 9
+        if ty > PB + 4:
+            continue                      # no room: the line stays, its label is dropped
+        placed.append(ty)
+        g.append(f'<text x="{R + 3}" y="{ty:.1f}" fill="{col}" class="cc-lab">{escape(lab)}</text>')
     # candles
     for i in range(n):
         up = c[i] >= o[i]
