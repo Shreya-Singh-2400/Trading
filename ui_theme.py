@@ -214,16 +214,46 @@ CSS = """
 
 /* ---------- contract tickets ---------- */
 /* Floating assistant button, bottom-right */
-.st-key-chat_fab { position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 1000; width: auto !important; }
-.st-key-chat_fab button { border-radius: 999px; padding: 0.55rem 1.1rem; background: var(--call); color: #04140c;
-  border: none; font-weight: 700; box-shadow: 0 6px 22px rgba(0,0,0,.45); }
-.st-key-chat_fab button p { color: #04140c; }
-/* Floating News button, bottom-left */
-.st-key-news_fab { position: fixed; left: 1.2rem; bottom: 1.2rem; z-index: 1000; width: auto !important; }
-.st-key-news_fab button { border-radius: 999px; padding: 0.55rem 1.1rem; border: 1px solid rgba(245,196,81,.55);
-  background: linear-gradient(135deg, #F5C451, #E8894B); color: #1B1205; font-weight: 700;
-  box-shadow: 0 6px 22px rgba(0,0,0,.45), 0 0 16px rgba(245,196,81,.25); }
-.st-key-news_fab button p, .st-key-news_fab button span { color: #1B1205 !important; }
+/* ---- Ask AI: a chatbot bubble (robot face, "online" dot, speech-bubble tail) ---- */
+.st-key-chat_fab { position: fixed; right: 1.2rem; bottom: 1.3rem; z-index: 1000; width: auto !important; }
+.st-key-chat_fab button {
+  position: relative; border-radius: 22px 22px 6px 22px; padding: .6rem 1.15rem .6rem .95rem;
+  border: 1px solid rgba(255,255,255,.18);
+  background: linear-gradient(135deg, #7C5CFF 0%, #3DDC97 100%); color: #fff; font-weight: 700;
+  box-shadow: 0 8px 26px rgba(124,92,255,.35), 0 0 0 4px rgba(124,92,255,.10);
+  animation: botGlow 3.2s ease-in-out infinite;
+}
+.st-key-chat_fab button p, .st-key-chat_fab button span { color: #fff !important; }
+.st-key-chat_fab button::before {            /* "online" dot */
+  content: ""; position: absolute; top: 6px; right: 8px; width: 9px; height: 9px; border-radius: 50%;
+  background: #3DFF9A; box-shadow: 0 0 0 2px #1a1440, 0 0 8px #3DFF9A;
+}
+@keyframes botGlow {
+  0%, 100% { box-shadow: 0 8px 26px rgba(124,92,255,.35), 0 0 0 4px rgba(124,92,255,.10); }
+  50% { box-shadow: 0 8px 30px rgba(61,220,151,.40), 0 0 0 7px rgba(61,220,151,.10); }
+}
+
+/* ---- News: a folded newspaper (paper, serif masthead, ruled lines, dog-ear) ---- */
+.st-key-news_fab { position: fixed; left: 1.2rem; bottom: 1.3rem; z-index: 1000; width: auto !important; }
+.st-key-news_fab button {
+  position: relative; border-radius: 4px; padding: .5rem 1.25rem .5rem .9rem;
+  border: 1px solid #CFC6B3; color: #1E1A14;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 7px, rgba(30,26,20,.07) 7px 8px),
+    linear-gradient(180deg, #FBF8F1, #EFE8D8);
+  box-shadow: 0 8px 22px rgba(0,0,0,.45), 2px 2px 0 #D8CFBC, 4px 4px 0 #C9BFA9;
+  font-family: Georgia, "Times New Roman", serif;
+}
+.st-key-news_fab button p {
+  color: #1E1A14 !important; font-family: Georgia, "Times New Roman", serif !important;
+  font-weight: 700; letter-spacing: .04em; font-size: 1rem;
+}
+.st-key-news_fab button span { color: #6B2E1F !important; }
+.st-key-news_fab button::after {             /* folded corner */
+  content: ""; position: absolute; top: 0; right: 0; width: 12px; height: 12px;
+  background: linear-gradient(225deg, #0e1424 50%, #D8CFBC 50%);
+}
+@media (prefers-reduced-motion: reduce) { .st-key-chat_fab button { animation: none; } }
 [data-testid="stPopoverBody"] { width: min(440px, 94vw) !important; max-height: 72vh; overflow-y: auto; }
 .event-line { margin: -0.4rem 0 1rem; color: var(--text); font-size: 0.92rem; display: flex; gap: .5rem; align-items: baseline; }
 .event-line .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--put); display: inline-block; flex: none; }
