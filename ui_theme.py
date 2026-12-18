@@ -275,6 +275,7 @@ CSS = """
 .fc-k { font-size: .9rem; color: var(--text); font-weight: 600; margin-bottom: .55rem; }
 .fc-row { display: grid; grid-template-columns: 6.5rem 4.6rem 1fr; align-items: center; gap: .6rem; margin: .3rem 0; }
 .fc-l { color: var(--muted); font-size: .88rem; }
+.fc-head { font-size: 1rem; margin: -.15rem 0 .55rem; }
 .fc-p { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fc-bar { position: relative; height: 8px; border-radius: 99px; background: rgba(255,255,255,.06); }
 .fc-bar i { position: absolute; top: 0; bottom: 0; border-radius: 99px; }
@@ -1200,6 +1201,10 @@ def forecast_card(symbol, fc, status, live=None):
     hz = rep["horizons"][h]
 
     def bar(p, label):
+        if abs(p - 0.5) < 0.005:   # exactly even: no arrow, no colour
+            return (f'<div class="fc-row"><span class="fc-l">{label}</span>'
+                    f'<span class="fc-p" style="color:var(--muted)">50% –</span>'
+                    f'<span class="fc-bar"><b></b></span></div>')
         up = p >= 0.5
         pct = p * 100 if up else (1 - p) * 100
         col = "var(--call)" if up else "var(--put)"
@@ -1227,9 +1232,24 @@ def forecast_card(symbol, fc, status, live=None):
     if rep.get("pullback_edge"):
         pull = (f'<div class="fc-pull">Next 10 min: {fc["drop_10"] * 100:.0f}% chance of a dip, '
                 f'{fc["rise_10"] * 100:.0f}% chance of a pop (of half a 5-min range or more).</div>')
+    # One plain sentence first
+    p30 = fc["up_30"]
+    lean = max(p30, 1 - p30)
+    way = "rise" if p30 >= 0.5 else "fall"
+    if not hz.get("has_edge"):
+        headline = ("The model can't call the direction reliably yet, so treat this as no signal. "
+                    f"It only expects {escape(symbol)} to move about {fc['q20']:+.0f} to {fc['q80']:+.0f} points in 30 minutes.")
+    elif lean < 0.55:
+        headline = f"No clear direction right now: about a coin flip. Expect {fc['q20']:+.0f} to {fc['q80']:+.0f} points in 30 minutes."
+    elif lean < (hz.get("threshold") or 0.6):
+        headline = f"Slight lean to {way} ({lean * 100:.0f}%), not strong enough to trade."
+    else:
+        headline = f"{escape(symbol)} is likely to {way} over the next 30 minutes ({lean * 100:.0f}% chance): strong enough to trade."
+
     return html(
         '<div class="fc">',
         f'<div class="fc-k">Forecast for {escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
+        f'<div class="fc-head">{headline}</div>',
         bar(fc["up_15"], "Next 15 min"),
         bar(fc["up_30"], "Next 30 min"),
         f'<div class="fc-range">Likely 30-minute move: <b>{fc["q20"]:+.0f}</b> to <b>{fc["q80"]:+.0f}</b> points '
