@@ -412,6 +412,10 @@ def train_symbol(provider, symbol):
         bundle, report = train(symbol, df5, daily)
         save(symbol, bundle)
         STATUS[symbol] = {"state": "ready", "message": f"Trained on {report['days']} days.", "since": time.time()}
+    except ModuleNotFoundError as exc:
+        STATUS[symbol] = {"state": "error", "since": time.time(),
+                          "message": f"{exc.name} isn't installed. In the terminal run: pip install -r requirements.txt, "
+                                     "then restart the dashboard."}
     except Exception as exc:
         STATUS[symbol] = {"state": "error", "message": str(exc)[:300], "since": time.time()}
 
