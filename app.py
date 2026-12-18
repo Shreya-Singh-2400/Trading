@@ -467,17 +467,22 @@ def live_view(force):
         unsafe_allow_html=True,
     )
 
-    log = st.session_state.get("alert_log")
-    if log:
-        with st.expander(f"Alerts today ({len(log)})", icon=":material/notifications:"):
-            for stamp, m in log:
-                st.write(f"**{stamp}** {m}")
-
-    placed = st.session_state.get("orders_today")
-    if placed:
-        with st.expander(f"Orders sent from here ({len(placed)})", icon=":material/receipt_long:"):
-            for stamp, m in placed:
-                st.write(f"**{stamp}** {m}")
+    # Bell in the top-right corner: today's alerts and orders sent from here
+    log = st.session_state.get("alert_log") or []
+    placed = st.session_state.get("orders_today") or []
+    with st.container(key="alerts_bell"):
+        with st.popover(f"{len(log)}" if log else "", icon=":material/notifications:",
+                        help="Today's alerts and orders"):
+            st.markdown(f"**Alerts today ({len(log)})**")
+            if log:
+                st.markdown('<div class="bell-list">' + "".join(
+                    f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in log) + "</div>", unsafe_allow_html=True)
+            else:
+                st.caption("None yet. Turn on auto-refresh to get alerts for signal changes, stop-loss, target and losses.")
+            if placed:
+                st.markdown(f"**Orders sent from here ({len(placed)})**")
+                st.markdown('<div class="bell-list">' + "".join(
+                    f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in placed) + "</div>", unsafe_allow_html=True)
 
     off_at = laptop_power.status(now_ist())
     if not off_at:   # the daily shutdown, once it's within 30 minutes

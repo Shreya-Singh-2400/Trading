@@ -214,6 +214,18 @@ CSS = """
 
 /* ---------- contract tickets ---------- */
 /* Floating assistant button, bottom-right */
+/* ---- Alerts bell, top-right corner ---- */
+.st-key-alerts_bell { position: fixed; top: .65rem; right: 1.2rem; z-index: 1000005; width: auto !important; }
+.st-key-alerts_bell button {
+  min-height: 0; height: 2.4rem; padding: 0 .75rem; border-radius: 10px;
+  border: 1px solid rgba(242,193,78,.45);
+  background: radial-gradient(circle at 30% 30%, rgba(242,193,78,.25), rgba(242,193,78,.05));
+  box-shadow: 0 0 14px rgba(242,193,78,.15);
+}
+.st-key-alerts_bell button p, .st-key-alerts_bell button span { color: #F2C14E !important; font-weight: 700; }
+.bell-list p { margin: .25rem 0; font-size: .86rem; line-height: 1.35; }
+.bell-list b { color: var(--muted); font-weight: 600; margin-right: .3rem; }
+
 /* ---- Ask AI: a chatbot bubble (robot face, "online" dot, speech-bubble tail) ---- */
 .st-key-chat_fab { position: fixed; right: 1.2rem; bottom: 1.3rem; z-index: 1000; width: auto !important; }
 .st-key-chat_fab button {
@@ -301,6 +313,19 @@ CSS = """
 .cc-head .cc-px { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
 .cc-head .cc-px em { font-style: normal; font-size: .78rem; margin-left: .2rem; }
 .cc-svg { width: 100%; height: auto; display: block; margin-top: .25rem; }
+/* Hover (tap on a phone) to see a chart enlarged */
+@media (hover: hover) and (min-width: 761px) {
+  .sc-grid { position: relative; }
+  .cc { transition: transform .18s ease, box-shadow .18s ease; cursor: zoom-in; position: relative; z-index: 1; }
+  .cc:hover { transform: scale(1.75); z-index: 60; box-shadow: 0 18px 60px rgba(0,0,0,.65); background: #111A2C; }
+  .sc-grid .cc:nth-child(1) { transform-origin: left center; }
+  .sc-grid .cc:nth-child(2) { transform-origin: center center; }
+  .sc-grid .cc:nth-child(3) { transform-origin: right center; }
+}
+@media (max-width: 760px) {
+  .cc:active, .cc:focus-within { box-shadow: 0 0 0 1px var(--cc); }
+}
+@media (prefers-reduced-motion: reduce) { .cc { transition: none; } }
 .cc-lab { font: 600 8.5px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .cc-lab.mute { fill: rgba(147,164,190,.85); font-weight: 500; }
 .cc-lab.dark { fill: #06140D; }
@@ -1077,11 +1102,20 @@ def candle_chart(df, title, sub, colour, lines=None, show_n=45, uid="c"):
     bw = max(step * 0.62, 1.2)
 
     g = [f'<svg viewBox="0 0 {W} 262" class="cc-svg" role="img" aria-label="{escape(title)} 1-minute chart">']
-    # price lines
-    for lab, price, col in lines:
-        if lo <= price <= hi:
-            g.append(f'<line x1="0" x2="{R}" y1="{Y(price):.1f}" y2="{Y(price):.1f}" stroke="{col}" stroke-width=".8" stroke-dasharray="3 3"/>')
-            g.append(f'<text x="{R + 3}" y="{Y(price) + 3:.1f}" fill="{col}" class="cc-lab">{escape(lab)}</text>')
+    # price lines; labels spaced so they don't sit on each other or on the last-price tag
+    visible = sorted([(Y(price), lab, col) for lab, price, col in lines if lo <= price <= hi])
+    taken = [Y(c[-1]) - 5, Y(c[-1]) + 5]
+    for yy, lab, col in visible:
+        g.append(f'<line x1="0" x2="{R}" y1="{yy:.1f}" y2="{yy:.1f}" stroke="{col}" stroke-width=".8" stroke-dasharray="3 3"/>')
+    placed = []
+    for yy, lab, col in visible:
+        ty = yy + 3
+        while any(abs(ty - p) < 9 for p in placed) or taken[0] - 4 <= ty <= taken[1] + 4:
+            ty += 9
+        if ty > PB + 4:
+            continue                      # no room: the line stays, its label is dropped
+        placed.append(ty)
+        g.append(f'<text x="{R + 3}" y="{ty:.1f}" fill="{col}" class="cc-lab">{escape(lab)}</text>')
     # candles
     for i in range(n):
         up = c[i] >= o[i]
