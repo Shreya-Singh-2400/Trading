@@ -1230,7 +1230,7 @@ def full_analysis(overall, timeframes):
         for tf in ("1h", "15m", "5m")
     )
     import re
-    tidy = lambda t: re.sub(r"\b[A-Z][A-Z_]{2,}\b", lambda m: m.group(0).replace("_", " ").lower(), str(t))
+    tidy = lambda t: re.sub(r"\b[A-Z]+_[A-Z_]+\b|\b[A-Z]{5,}\b", lambda m: m.group(0).replace("_", " ").lower(), str(t))
     ev = "".join(f"<li>{esc(tidy(e))}</li>" for e in overall.get("evidence", []))
     return (
         f'<div class="fa"><div class="fa-grid">{grid}</div>'
