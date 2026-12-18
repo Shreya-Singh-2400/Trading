@@ -1389,21 +1389,22 @@ INDEX_THEMES = {
 
 
 def index_theme(symbol):
-    """Page background and index-switch colour for the selected index."""
+    """Watermark with the index name for both; BANKNIFTY also gets its own background and switch colour."""
     t = INDEX_THEMES.get(symbol)
-    if not t:
-        return ""
-    return (
-        "<style>"
-        f".stApp {{ background: {t['bg']} !important; background-attachment: fixed !important; }}"
-        f".st-key-index_row [data-testid='stButtonGroup'] button[aria-checked='true'],"
-        f".st-key-index_row button[kind='segmented_controlActive'] {{ border-color: {t['accent']} !important;"
-        f" color: {t['accent']} !important; background: rgba(192,132,252,.14) !important; }}"
-        ".stApp::before { content: 'BANKNIFTY'; position: fixed; left: 50%; top: 4.2rem; transform: translateX(-50%);"
-        " font: 800 7.5rem/1 Inter, sans-serif; color: rgba(192,132,252,.045); letter-spacing: .04em; pointer-events: none;"
+    tint = "rgba(192,132,252,.045)" if t else "rgba(61,220,151,.04)"
+    css = (
+        f".stApp::before {{ content: '{escape(symbol)}'; position: fixed; left: 50%; top: 4.2rem; transform: translateX(-50%);"
+        f" font: 800 7.5rem/1 Inter, sans-serif; color: {tint}; letter-spacing: .04em; pointer-events: none;"
         " z-index: 0; white-space: nowrap; }"
-        "</style>"
     )
+    if t:
+        css += (
+            f".stApp {{ background: {t['bg']} !important; background-attachment: fixed !important; }}"
+            f".st-key-index_row [data-testid='stButtonGroup'] button[aria-checked='true'],"
+            f".st-key-index_row button[kind='segmented_controlActive'] {{ border-color: {t['accent']} !important;"
+            f" color: {t['accent']} !important; background: rgba(192,132,252,.14) !important; }}"
+        )
+    return f"<style>{css}</style>"
 
 
 def reasons(rec):
