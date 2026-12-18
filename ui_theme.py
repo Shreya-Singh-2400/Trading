@@ -714,8 +714,7 @@ def signal_card(symbol, rec, closes, stats=None, extras=None):
         f'<div class="verdict">{VERDICTS[action]}</div>',
         f'<div class="sub">{sub}</div>',
         meter,
-        sparkline(closes, levels if show_levels else None, accent, stats,
-                  {**(extras or {}), "window": CHART_WINDOWS.get(rec.get("mode"), (None, None))}),
+        price_facts(closes, stats),
         level_row,
         "</div>",
     )
@@ -1142,11 +1141,24 @@ def candle_chart(df, title, sub, colour, lines=None, show_n=45, uid="c"):
     )
 
 
-def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=None, orng=None):
+def price_facts(closes, stats):
+    """High / low / last / previous close in one line (the charts are in the scalper view below)."""
+    if not stats:
+        return ""
+    last = closes[-1][1] if closes else stats.get("last")
+    items = [("High", stats.get("high")), ("Low", stats.get("low")), ("Last", last), ("Prev close", stats.get("prev_close"))]
+    return '<div class="chart"><div class="prices">' + "".join(
+        f"<span>{name} <b>{fmt(value)}</b></span>" for name, value in items if isinstance(value, (int, float))
+    ) + "</div></div>"
+
+
+def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=None, orng=None, levels=None):
     """CALL premium | spot | PUT premium side by side (stacked on phones)."""
     if spot_df is None and not charts:
         return ""
     spot_lines = []
+    if levels:
+        spot_lines += [("Stop-loss", levels.get("stop"), "#FF6B7F"), ("Target", levels.get("target"), "#3DDC97")]
     if prev_day:
         spot_lines += [("Y high", prev_day.get("high"), "rgba(196,167,255,.9)"),
                        ("Y low", prev_day.get("low"), "rgba(196,167,255,.9)")]
