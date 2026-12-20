@@ -1,283 +1,383 @@
-# NIFTY / BANKNIFTY Options Signal Assistant
+# Trading Agent: NIFTY / BANKNIFTY options dashboard
 
-Analyses NIFTY and BANKNIFTY trend across 1h, 15m and 5m candles and suggests
-**BUY CALL**, **BUY PUT** or **NO TRADE**, with a suggested strike, approximate
-premium levels and stop/target on the underlying.
+A personal dashboard for **NIFTY and BANKNIFTY options (F&O)** that runs on your own laptop,
+reads live data from your **Groww Trading API** account, and works on your phone (also away
+from home).
 
-Every decision is rule-based and traceable. An LLM is used only to explain the
-result in plain English; it never decides the signal.
+It does four jobs:
 
-> **Not financial advice.** This is a decision-support tool. The rules are starting
-> points, not a proven strategy. Option buyers can lose the entire premium. Backtest
-> on real data and paper-trade before risking money.
+1. **Predicts** what's likely next: a machine-learning forecast (chance of the index being higher
+   in 15 / 30 minutes, the likely move, the chance of a pullback), tested on days it never saw.
+2. **Suggests trades**: Buy call / Buy put / Sit out, with the contract, stop-loss, target, cost
+   per lot against your balance, and cheaper choices that fit your budget.
+3. **Manages open trades**: trailing stop-loss, trailing exit, pullback warnings, how many lots
+   to book, and loss / profit alerts with sound and notifications.
+4. **Explains**: an AI chat assistant, an AI news summary, and the full reasoning behind every call.
 
-## How a suggestion is made
+> **Not financial advice.** This is a decision-support tool built for one person's own use.
+> Forecasts are probabilities, not certainties; the model says plainly when it has no proven
+> edge. Option buyers can lose the whole premium. Use small size until the signal log and the
+> model's live record show an edge.
 
-1. **Per timeframe** (`trend_analyzer.py`): EMA 9/21/50 alignment, swing structure,
-   MACD, RSI, price vs session VWAP, ADX/DI, Bollinger position → a bias.
-2. **Across timeframes** (`multi_timeframe_analyzer.py`): 1h = direction (45%),
-   15m = confirmation (35%), 5m = timing (20%) → overall bias, agreement, market state.
-3. **Options advisor** (`options_advisor.py`):
-   - Direction comes only from the overall bias (bullish → CALL, bearish → PUT).
-   - **Blocks** the trade if lower timeframes don't confirm the 1h, timeframes or
-     structures conflict, the trend is weak (low ADX, premium decay risk), the 5m RSI
-     is stretched (no chasing), or it's before 09:30 / after 14:45 IST.
-   - **Confidence points** from market state, full confirmation, momentum, structure,
-     trend strength, and the option chain (PCR, heavy OI just ahead of price).
-     Fewer than 3 points → NO TRADE. The option chain can lower confidence but never
-     flips direction.
-   - **Contract**: nearest expiry, the traded strike whose |delta| is closest to 0.55.
-   - **Levels**: underlying stop = 1× 15m ATR, target = 2× 15m ATR; premium levels are
-     delta-based estimates.
+---
 
-All thresholds live in `config.py`.
+## Contents
+
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Architecture](#architecture)
+- [Pipelines](#pipelines)
+- [Project structure](#project-structure)
+- [Setup](#setup)
+- [Running it](#running-it)
+- [Phone and remote access](#phone-and-remote-access)
+- [Using the dashboard](#using-the-dashboard)
+- [Settings (.env)](#settings-env)
+- [Files the app writes](#files-the-app-writes)
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## Features
+
+| Area | What you get |
+| --- | --- |
+| **Forecast** | ML model per index: P(up in 15 min), P(up in 30 min), 30-min move range (20 / 50 / 80th percentile), P(dip / pop within 10 min). Walk-forward tested; trades only above a tested confidence threshold; retrains daily; live track record. |
+| **Trade reads** | Four tabs: **Forecast** (model-driven, default), **Scalp** (1–10 min, 1-min chart), **Up to 30 min** (5 / 15-min trends), **BTST** (overnight, gap history). Opening mode 09:15–09:30. |
+| **Rules used** | EMA 9 / 21 / 50, RSI, MACD, ADX / DI, Bollinger, VWAP, yesterday's high / low / open / close, first 5-minute candle high / low / middle, CALL vs PUT premium confirmation, 5-min triangles, gap-fade / reversal days, option chain (PCR, OI walls), news / economic-event no-trade window. |
+| **Contracts and money** | Strike near delta 0.55, nearest vs next expiry (expiry-day warning), F&O balance, cost per lot, "within ₹5,000 / ₹10,000" picks per expiry, a pick that fits your balance, expiry-day straddle (jodi) break-evens. |
+| **Orders (opt-in)** | Buy and Exit buttons with a confirm step, LIMIT orders, lot caps, stale-price and bad-quote checks. Off unless `ALLOW_ORDERS=1`. Nothing is ever bought or sold automatically. |
+| **Open positions** | Reads your Groww F&O positions: stop-loss that only trails in your favour, trailing exit on the premium, pullback signs, expected-value + Kelly sizing for partial exits ("sell 2 of 4 lots"), loss alerts every ₹1,000. |
+| **Charts** | Scalper view: ATM CALL premium, index spot and ATM PUT premium as 1-min candles with EMA 9, volume and RSI 14; key levels drawn on the spot chart; enlarge on hover. |
+| **News** | Forex Factory economic calendar (key events only), NSE holidays and heavyweight announcements, market headlines (Economic Times, Moneycontrol, Google News), AI news summary. |
+| **Assistant** | Floating **Ask AI** chat (Claude, or OpenAI as fallback) that sees the live analysis, your positions and the news. |
+| **Phone** | Home-screen app icon, password lock, Tailscale for access outside home, sound / vibration / notification alerts, laptop shutdown scheduling from the phone. |
+| **Track record** | Signal log (every Buy signal scored TARGET / STOP / TIMEOUT) and forecast log (every forecast scored 15 / 30 min later). |
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Language | Python 3.11 |
+| Dashboard / UI | [Streamlit](https://streamlit.io) 1.5x (fragments for auto-refresh, popovers, segmented controls), custom CSS, hand-drawn SVG charts, Inter font (bundled) |
+| Market data and orders | [Groww Trade API](https://groww.in/trade-api/docs/python-sdk) via `growwapi`; TOTP login with `pyotp` |
+| Data and indicators | pandas, numpy (indicators written in-house: EMA, RSI, MACD, ATR, ADX / DI, Bollinger, session VWAP) |
+| Machine learning | scikit-learn (regularised logistic regression, histogram gradient boosting, quantile regression), joblib for saving models |
+| AI explanations | Anthropic Claude API (`anthropic`, default model `claude-haiku-5-5`, streamed), OpenAI (`openai`) as fallback |
+| News | `requests` + RSS / JSON feeds (Forex Factory calendar, NSE, Economic Times, Moneycontrol, Google News) |
+| Remote access | [Tailscale](https://tailscale.com) Serve (private HTTPS on your own devices only) |
+| Windows integration | `shutdown` and Task Scheduler (`schtasks`) for laptop shutdown; `start_dashboard.bat` for auto-start |
+| Optional | CrewAI + LiteLLM for the terminal flow (`main_flow.py`) |
+
+---
+
+## Architecture
+
+Everything runs on **your laptop**. The phone is only a screen that reaches the laptop over
+your home Wi-Fi or Tailscale.
+
+```mermaid
+flowchart LR
+    subgraph Outside["Outside services"]
+        G["Groww Trade API<br/>candles, option chain,<br/>quotes, positions, balance, orders"]
+        N["News feeds<br/>Forex Factory, NSE,<br/>ET, Moneycontrol, Google News"]
+        L["Claude / OpenAI API"]
+    end
+
+    subgraph Laptop["Your laptop (Python)"]
+        DP["data_provider.py<br/>Groww login + fetching"]
+        EN["engine.py<br/>one analysis per refresh"]
+        subgraph Brains["Analysis"]
+            IND["indicators.py<br/>trend_analyzer.py<br/>multi_timeframe_analyzer.py"]
+            RULES["short_term.py, opening_advisor.py<br/>btst.py, lead_rules.py, longterm.py"]
+            FC["forecast.py (ML)<br/>forecast_signal.py"]
+            OPT["options_advisor.py<br/>budget.py"]
+            POS["positions.py<br/>profit_guard.py"]
+            NW["news.py"]
+        end
+        LOGS[("signal_log.csv<br/>forecast_log.csv<br/>models/")]
+        UI["app.py + ui_theme.py<br/>Streamlit dashboard"]
+        AL["alerts.py, llm.py<br/>laptop_power.py"]
+    end
+
+    P["Phone / browser"]
+
+    G --> DP --> EN
+    N --> NW
+    EN --> IND & RULES & FC & OPT & POS & NW
+    FC <--> LOGS
+    EN --> LOGS
+    EN --> UI
+    UI --> AL
+    AL --> L
+    UI -- "Buy / Exit (after Confirm)" --> DP --> G
+    UI <-- "Wi-Fi or Tailscale" --> P
+```
+
+### Layers
+
+| Layer | Files | Responsibility |
+| --- | --- | --- |
+| **Data** | `data_provider.py`, `config.py` | Groww login (TOTP / key / token, auto re-login), chunked candle history, session filtering, option chain with greeks, expiries, quotes, previous close, positions, balance, option candles, LIMIT orders. A synthetic `DummyDataProvider` exists only for testing the code. |
+| **Indicators and trends** | `indicators.py`, `trend_analyzer.py`, `multi_timeframe_analyzer.py` | Indicators, per-timeframe bias, and a 1h (45%) / 15m (35%) / 5m (20%) weighted day trend. |
+| **Trade reads** | `forecast_signal.py`, `short_term.py`, `opening_advisor.py`, `btst.py`, `options_advisor.py`, `lead_rules.py`, `longterm.py` | Each read returns the same shape: action, direction, confidence points, reasons, blockers, warnings, levels, contract(s). |
+| **Prediction** | `forecast.py` | Features, labels, walk-forward training and testing, live prediction, logging, background daily retraining. |
+| **Money and positions** | `budget.py`, `positions.py`, `profit_guard.py` | Cost vs balance, cheaper picks, order prices; position verdicts, trailing stops / exits, EV + Kelly exit sizing. |
+| **Context** | `news.py` | Events, holidays, announcements, headlines; the event no-trade rule. |
+| **Orchestration** | `engine.py` | Runs everything for one index and returns one result dictionary the UI, chat and logs share. |
+| **Presentation** | `app.py`, `ui_theme.py`, `static/` | Streamlit page, auto-refresh fragment, cards, charts, floating buttons, per-index theme. |
+| **Side services** | `alerts.py`, `llm.py`, `signal_log.py`, `laptop_power.py` | Alert diffing, AI chat / brief, signal scoring, Windows shutdown control. |
+
+---
+
+## Pipelines
+
+### 1. Live analysis (every refresh, default every 60 s)
+
+```
+Groww ──► candles 1m / 5m / 15m / 1h / daily, option chains (nearest + next expiry),
+          quote (official prev close), positions, balance, ATM CALL / PUT 1-min candles
+   │
+   ▼
+engine.run_live_analysis(symbol)
+   1. Clean data: drop the post-close candle, keep only completed candles (no look-ahead)
+   2. Indicators per timeframe ─► trend per timeframe ─► weighted day trend
+   3. Context: today's stats, yesterday's OHLC, first 5-min candle, levels to watch,
+      1-year view, triangles, premium confirmation, news / events
+   4. Reads: Forecast (ML) · Scalp · Up to 30 min (or Opening mode) · BTST
+   5. Event rule: sit out 15 min before to 10 min after a high-impact release
+   6. Contracts: strike near delta 0.55, nearest / next expiry, premium stop / target
+   7. Positions: stop-loss (trails only in your favour), trailing exit, pullback signs,
+      EV / Kelly exit size
+   8. Logs: record new Buy signals and forecasts; score earlier ones
+   │
+   ▼
+one result dict ──► dashboard cards and charts
+               ──► alerts (diff with the previous refresh: signal flips, stop / target,
+                   loss steps, book-profit) ──► sound, vibration, notification
+               ──► AI chat / explanation context
+```
+
+### 2. Forecast model (machine learning)
+
+```
+Training (automatic: first run, then daily after 15:35; or `python forecast.py`)
+   Groww: ~180 days of 5-min candles + daily candles, per index
+     ─► 32 features per candle (EMA gaps / slope, RSI, MACD, ADX, DI, Bollinger, VWAP,
+        returns 5 min–3 h, volatility, yesterday's levels, first 5-min candle levels,
+        gap, range used, time of day, weekday)
+     ─► labels: up in 15 / 30 min, 30-min move, dip / pop ≥ ½ ATR within 10 min
+     ─► walk-forward test: newest ~10 weeks in 4 blocks, each predicted by models
+        trained only on earlier days; pick logistic / trees / blend per question
+     ─► day-level bootstrap of AUC; "edge" only if AUC ≥ 0.52, the unlucky-case AUC
+        is > 0.50, and a confidence level exists that was right ≥ 56% on ≥ 10% of candles
+     ─► final models refit on all days ─► models/<INDEX>.joblib + report.json
+
+Live
+   latest completed 5-min candle ─► same features ─► probabilities and range
+     ─► Forecast card + Forecast tab (trades only with a proven edge, above the threshold)
+     ─► profit_guard (odds for exits) ─► forecast_log.csv (scored after 15 / 30 min)
+```
+
+### 3. Orders (only with `ALLOW_ORDERS=1` and `APP_PASSWORD` set)
+
+```
+Buy / Exit button ─► fresh quote ─► LIMIT price (ask / bid, or last ± 1%)
+   ─► checks: market open, price within 30% of the shown premium, cost ≤ balance,
+      lots ≤ ORDER_MAX_LOTS, exit uses the position's own product (MIS / NRML)
+   ─► confirm box (valid 60 s) ─► one Groww order ─► "Orders sent" in the bell panel
+```
+
+---
 
 ## Project structure
 
 ```
-├── env.example                 # copy to .env and fill in
+├── app.py                     # Streamlit dashboard (layout, auto-refresh, buttons, chat, news)
+├── ui_theme.py                # CSS, cards, SVG candle charts, forecast card, themes
+├── engine.py                  # one full analysis per index per refresh
+├── config.py                  # symbols, lot sizes, thresholds, timings, env settings
+├── data_provider.py           # Groww provider (real) + dummy provider (tests only)
+├── indicators.py              # EMA, RSI, MACD, ATR, ADX/DI, Bollinger, VWAP
+├── trend_analyzer.py          # trend on one timeframe
+├── multi_timeframe_analyzer.py# weighted day trend
+├── forecast.py                # ML forecast: features, training, testing, prediction, logs
+├── forecast_signal.py         # Forecast tab: turns the forecast into a trade read
+├── short_term.py              # Scalp and Up-to-30-min reads
+├── opening_advisor.py         # 09:15–09:30 opening-range read
+├── btst.py                    # overnight (BTST) read
+├── lead_rules.py              # yesterday's levels, premium confirmation, triangles, stops, straddle
+├── longterm.py                # 1-year view (1M/3M/6M/1Y, 20/50/200-day averages)
+├── options_advisor.py         # strike picking, expiry choice, premium levels (+ terminal CLI)
+├── budget.py                  # cost vs balance, cheaper / budget picks, order prices
+├── positions.py               # open positions: verdicts, stops, targets
+├── profit_guard.py            # trailing stop / exit, pullback signs, EV + Kelly exit sizing
+├── news.py                    # events, holidays, announcements, headlines, event rule
+├── alerts.py                  # what changed since the last refresh → alert messages
+├── llm.py                     # AI chat, explanation and news brief (Claude / OpenAI)
+├── signal_log.py              # records and scores Buy signals
+├── laptop_power.py            # shut the laptop down at a time / every weekday
+├── backtester.py              # older rule backtest (CLI; not shown on the dashboard)
+├── main_flow.py               # optional CrewAI terminal flow
+├── strategy.py                # legacy rules (unused)
+├── start_dashboard.bat        # double-click / auto-start on Windows
+├── env.example                # template for .env
 ├── requirements.txt
-├── config.py                   # symbols, thresholds, data and backtest settings
-├── data_provider.py            # GrowwDataProvider (real) + DummyDataProvider (synthetic)
-├── indicators.py               # EMA, RSI, MACD, ATR, ADX, Bollinger, session VWAP
-├── trend_analyzer.py           # single-timeframe analysis
-├── multi_timeframe_analyzer.py # 1h / 15m / 5m combination
-├── options_advisor.py          # CALL / PUT / NO-TRADE + strike + levels (also a CLI)
-├── engine.py                   # shared pipeline used by app, CLI and backtester
-├── backtester.py               # walk-forward directional backtest
-├── app.py                      # Streamlit dashboard
-├── main_flow.py                # CrewAI terminal flow with LLM explanation (optional)
-└── strategy.py                 # legacy single-timeframe rules (no longer used)
+├── .streamlit/config.toml     # dark theme, static files, minimal toolbar
+└── static/                    # app icon, bundled Inter font
 ```
+
+---
 
 ## Setup
 
-```bash
-python -m venv venv
-source venv/bin/activate          # Windows: venv\Scripts\activate
+**Requirements:** Windows (macOS / Linux work too, except laptop shutdown), Python 3.11, a
+Groww account with an active **Trading API** subscription, and optionally an Anthropic or
+OpenAI API key for the chat.
+
+```powershell
+git clone https://github.com/Shreya-Singh-2400/Trading.git
+cd Trading
+python -m venv .venv
+.venv\Scripts\activate             # macOS / Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp env.example .env               # then edit .env
+copy env.example .env              # macOS / Linux: cp env.example .env
 ```
 
-Note: the template is `env.example` (not `.env.example`) because `.gitignore` ignores
-`.env.*`.
+Then open `.env` and fill in at least the Groww login (see [Settings](#settings-env)).
 
-Start with `DATA_MODE=dummy` to check everything runs without a broker.
+### Groww login
 
-### Connecting Groww (real data)
+On Groww's Trade API page create **one** TOTP key. In `.env`:
 
-You need an active **Groww Trading API subscription** for market data.
-In `.env`, set `DATA_MODE=groww` and **one** of these:
+```
+DATA_MODE=groww
+GROWW_TOTP_KEY=<the long token that starts with eyJ...>
+GROWW_TOTP_SECRET=<the base32 code shown under the QR code>
+```
 
-| Method | Variables | Notes |
+A fresh access token is made on every start, so no daily approval is needed. Keys stay only in
+`.env`, which is git-ignored. Never commit it, paste it into a chat, or show it in a screenshot.
+
+---
+
+## Running it
+
+| What | Command |
+| --- | --- |
+| Dashboard | `streamlit run app.py`, then open http://localhost:8501 |
+| Dashboard, double-click | `start_dashboard.bat` |
+| Start with Windows | `Win + R` → `shell:startup` → put a shortcut to `start_dashboard.bat` there |
+| Train the forecast model now | `python forecast.py` (otherwise it trains itself in the background) |
+| Quick terminal suggestion | `python options_advisor.py` |
+| After pulling new code | `Ctrl + C`, `git pull`, `pip install -r requirements.txt`, `streamlit run app.py` |
+
+Run only **one** copy. If the address shows `localhost:8502`, an older copy is still holding
+8501: close all Streamlit windows and start one.
+
+The first start trains the forecast model (a few minutes per index). The Forecast card says
+"Training…" until then; everything else works meanwhile.
+
+---
+
+## Phone and remote access
+
+**Same Wi-Fi:** open the Network URL Streamlit prints (e.g. `http://192.168.x.x:8501`). Allow
+Python on *Private networks* if Windows Firewall asks.
+
+**Anywhere (laptop stays at home):**
+
+1. Put `APP_PASSWORD=<something strong>` in `.env`.
+2. Install [Tailscale](https://tailscale.com) on the laptop and phone, same account on both.
+3. On the laptop, once: `tailscale serve --bg 8501` (on Windows use the full path
+   `& "C:\Program Files\Tailscale\tailscale.exe" serve --bg 8501`). It prints an address like
+   `https://<laptop>.<tailnet>.ts.net`, private to your devices, and it survives restarts.
+4. Open it on the phone with Tailscale on, log in, and **Add to Home screen**.
+
+Keep the laptop plugged in and set to never sleep when plugged in. Some broker apps refuse orders
+while a VPN is on; exclude them in Tailscale's app split tunnelling or switch Tailscale off while
+placing a trade there.
+
+---
+
+## Using the dashboard
+
+Top to bottom:
+
+| Part | What it shows |
+| --- | --- |
+| **Top bar** | » left pane (Groww shortcuts, laptop shutdown), 🔔 alerts and orders (top-right) |
+| **Index switch + ⟳** | NIFTY (teal) / BANKNIFTY (violet, watermark) and refresh |
+| **Auto-refresh, sound alerts** | Turn on sound once per browser so alerts can beep / vibrate / notify |
+| **Your open positions** | Verdict (Hold / Tighten / Watch / Book profit / Exit), stop-loss, trailing exit, best so far, suggested exit size, odds of holding, Exit button |
+| **Forecast card** | One-line meaning, 15 / 30-min odds, likely move, dip / pop odds, tested accuracy, live record |
+| **Next big event** | Next high-impact release and how far away |
+| **Trade tabs** | Forecast · Scalp · Up to 30 min · BTST |
+| **Signal card** | Buy call / Buy put / Sit out, why, confidence, today's high / low / last / prev close |
+| **Contract + cost** | Suggested contract (premium, delta, premium stop-loss / target) beside balance, cost per lot, budget / affordable picks, Buy buttons |
+| **Reasons** | Why · Watch out · Holding back |
+| **Scalper charts** | CALL premium · spot · PUT premium (1-min candles), premium confirmation line |
+| **Market so far** | Day trend, 1-year view, levels to watch, trend by timeframe |
+| **Expanders** | Signal log, Forecast model test report, Option chain, Full analysis, AI explanation |
+| **Floating buttons** | 📰 News (bottom-left), 🤖 Ask AI (bottom-right) |
+
+---
+
+## Settings (.env)
+
+| Variable | Default | Meaning |
 | --- | --- | --- |
-| TOTP (recommended) | `GROWW_TOTP_KEY`, `GROWW_TOTP_SECRET` | No daily approval; a fresh token is generated on every start |
-| API key + secret | `GROWW_API_KEY`, `GROWW_API_SECRET` | Requires daily approval in Groww |
-| Access token | `GROWW_ACCESS_TOKEN` | Expires daily around 6 AM IST |
+| `DATA_MODE` | `groww` | `groww` for real data; `dummy` is synthetic and only for testing code |
+| `GROWW_TOTP_KEY`, `GROWW_TOTP_SECRET` | | Groww TOTP login (recommended) |
+| `GROWW_API_KEY`, `GROWW_API_SECRET` / `GROWW_ACCESS_TOKEN` | | Alternative logins |
+| `ANTHROPIC_API_KEY` | | Claude for chat / explanations / news brief (console.anthropic.com, billed separately from Claude.ai) |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Use `claude-sonnet-5-5` for deeper, slower answers |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | | Fallback if no Anthropic key |
+| `APP_PASSWORD` | | Password for the page (needed for phone access and for orders) |
+| `AUTO_REFRESH_SECONDS` | `60` | Auto-refresh interval |
+| `LOSS_ALERT_RUPEES` | `1000` | Loss alert step per position |
+| `ALLOW_ORDERS` | `0` | `1` shows Buy / Exit buttons (with confirm) |
+| `ORDER_MAX_LOTS` | `2` | Most lots per order from the dashboard |
+| `NIFTY_BUDGET`, `BANKNIFTY_BUDGET` | `5000`, `10000` | Per-lot budget for the "within budget" pick |
 
-Keep keys only in your local `.env`. It is git-ignored; never commit it or share it.
+Everything else (thresholds, timings, lot sizes) is in `config.py`. Lot sizes: NIFTY 65,
+BANKNIFTY 30 (NSE revision for contracts from January 2026).
 
-The provider fetches 1h / 15m / 5m index candles (chunked to respect Groww's per-request
-limits), the nearest expiry, and the option chain with greeks. If the token expires
-mid-session it logs in again automatically. Index candles have no volume, so VWAP falls
-back to a session time-weighted average; the dashboard labels this.
+---
 
-Groww's API docs: https://groww.in/trade-api/docs/python-sdk
+## Files the app writes
 
-## Run
+All git-ignored, all on your laptop:
 
-```bash
-python options_advisor.py     # quick terminal suggestion for both indices
-streamlit run app.py          # dashboard
-python backtester.py          # backtest, writes CSVs the dashboard reads
-python main_flow.py           # CrewAI flow with LLM explanation (needs OPENAI_API_KEY)
-```
+| File | What |
+| --- | --- |
+| `.env` | Your keys and settings |
+| `models/` | Trained forecast models and their test reports |
+| `forecast_log.csv` | Every live forecast and what happened 15 / 30 min later |
+| `signal_log.csv` | Every Buy signal and its outcome (TARGET / STOP / TIMEOUT) |
+| `.position_peaks.json` | Best premium and best stop-loss per open position (trailing) |
+| `.cache/` | News feeds (refreshed hourly / every 15–30 min) |
+| `.shutdown_schedule.json`, `.shutdown_daily.json` | Laptop shutdown settings |
 
-### Open the dashboard on your phone
+---
 
-1. Keep the laptop on, connected to the same Wi-Fi as the phone, and run `streamlit run app.py`.
-2. The terminal prints a **Network URL** such as `http://192.168.1.5:8501`. Open that on the phone.
-3. If Windows Firewall asks, allow Python on **Private networks** only.
+## Troubleshooting
 
-This only works on the same Wi-Fi, and only while the laptop is running it.
+| Message | Fix |
+| --- | --- |
+| `Non-base32 digit found` | `GROWW_TOTP_KEY` and `GROWW_TOTP_SECRET` are swapped |
+| `400 Bad Request` at login | The TOTP key was deleted or replaced: create a fresh one and update `.env` |
+| `Access forbidden` | The Groww Trading API plan has lapsed: renew it (keep enough balance for auto-renewal) |
+| `No module named 'joblib'` / `'sklearn'` | `pip install -r requirements.txt`, then restart |
+| Chat says "Add ANTHROPIC_API_KEY…" | Add the key on its own line in `.env`, save, restart |
+| Page on `localhost:8502` | Two copies are running: close them all and start one |
+| "No 5-minute candle from today yet" | Normal before 09:20; the price line is live, the signal waits for the first 5-min candle |
+| Forecast says "no proven edge" | The model didn't beat a coin flip on recent unseen days; it won't suggest trades until it does |
+| News shows "couldn't connect" | The site blocked or timed out; it retries after 10 minutes, everything else keeps working |
+| Phone can't open the page | Same Wi-Fi + firewall (home), or Tailscale on and `tailscale serve --bg 8501` (away) |
 
-### Use it away from home (laptop stays at home)
+---
 
-Use [Tailscale](https://tailscale.com), a free private network between your own devices. The
-dashboard is reachable only from devices signed in to your Tailscale account, never from the
-public internet.
-
-1. Set a password: add `APP_PASSWORD=<something strong>` to `.env`.
-2. Install Tailscale on the laptop and the phone and sign in with the **same** account on both.
-3. On the laptop, start the dashboard (`start_dashboard.bat`, or `streamlit run app.py`), then in a
-   terminal run once:
-   ```
-   tailscale serve --bg 8501
-   ```
-   It prints an address like `https://your-laptop.your-tailnet.ts.net`. If Tailscale asks to
-   enable HTTPS certificates, follow the link it shows.
-4. On the phone, with Tailscale switched on, open that address (mobile data is fine), enter the
-   password and add it to the home screen. Over https, the phone can also show notifications.
-
-Keep the laptop plugged in and awake: Windows Settings → System → Power → "When plugged in, put my
-device to sleep after" → **Never** (the screen can still turn off), and set closing the lid to
-**Do nothing** if you close it. To start the dashboard automatically when you log in, press
-`Win + R`, type `shell:startup` and put a shortcut to `start_dashboard.bat` in that folder.
-
-### Expiry-day contracts
-
-When the nearest expiry is today or tomorrow (`NEAR_EXPIRY_DAYS` in `config.py`), the
-suggestion shows two contracts: the nearest expiry, labelled high risk, and the same trade on
-the next expiry, which loses value to time decay much more slowly.
-
-### Trade assistant (chat)
-
-The dashboard has an "Ask the assistant" chat. It sees the rules' latest analysis (signal,
-reasons, contracts, levels, option chain) and answers questions like "nearest or next expiry?".
-It explains and compares; it doesn't make the call. It needs one of these in `.env`:
-
-- `ANTHROPIC_API_KEY` for Claude (from console.anthropic.com; usage-billed, separate from a
-  Claude.ai subscription), or
-- `OPENAI_API_KEY` for OpenAI (from platform.openai.com).
-
-### Groww shortcuts
-
-The dashboard sidebar has buttons for the Groww **API keys** page and the **plan /
-subscription** page. With TOTP login a new access token is created on every start, so you only
-need them if the plan lapses or you replace your key.
-
-## Loss alerts, balance and buying
-
-- **Loss alert:** with auto-refresh on, the dashboard beeps and notifies when an open
-  position is down ₹1,000, then again at ₹2,000, ₹3,000 and so on. Change the step with
-  `LOSS_ALERT_RUPEES` in `.env`.
-- **What it costs:** under a Buy call / Buy put signal you see your F&O balance (Groww's
-  "option buy" balance), the suggested contract's cost for one lot, how many lots you can
-  afford, or how much to add. If it doesn't fit, the nearest cheaper strike that does is
-  shown too (never below delta 0.20).
-- **Buying:** off by default. Add `ALLOW_ORDERS=1` (and `APP_PASSWORD`) to `.env` to show Buy
-  buttons. Buy → shows a confirm box with a fresh LIMIT price, lots, cost and balance after →
-  **Confirm buy** places one order. Intraday (MIS) for scalp / 30-min, NRML for BTST. Max
-  `ORDER_MAX_LOTS` lots per order.
-- **Exiting:** with orders on, each bought position gets an **Exit** button → confirm box
-  (quantity, fresh limit price at the bid, P&L) → **Confirm exit** sends one SELL LIMIT with the
-  same product (MIS/NRML) as the position.
-- **Budget picks:** for each expiry it also shows the strongest contract costing up to
-  `NIFTY_BUDGET` (₹5,000) / `BANKNIFTY_BUDGET` (₹10,000) per lot.
-- **Assistant:** the green **Ask AI** button, bottom-right, opens the chat.
-
-## Backtesting
-
-`backtester.py` walks forward through 5m candles. At each candle close it runs the full
-analysis using only candles that had closed by then, enters at the next candle's open,
-and exits on stop, target, an opposite signal, or 15:15 square-off (real data).
-
-It trades the **index itself** (CALL = long, PUT = short), so it tests whether the
-direction calls are right. It does not simulate option premiums, which also lose value to
-theta and IV changes, so a profitable directional backtest is necessary but not
-sufficient. Set `BACKTEST_DAYS` in `config.py` (Groww allows 30 days per 5m request; the
-provider chunks longer ranges).
-
-On synthetic data (a random walk) the backtest should lose roughly the trading costs.
-That is the expected result and a useful check that there is no look-ahead bias.
-
-## Next steps
-
-- Backtest on several months of real Groww data and tune `config.py` thresholds.
-- Simulate actual option P&L using Groww's historical FNO candles (`get_contracts` +
-  `get_historical_candles` with `SEGMENT_FNO`).
-- Paper-trade the suggestions for a few weeks before considering real orders.
-
-## News & events
-
-The orange **News** button (bottom-left; the AI chat is bottom-right) and a "Next big event" line under the forecast use:
-- **Forex Factory's** weekly calendar feed: high/medium impact US, China, Europe, Japan, UK events
-  in IST with forecast / previous / actual. Fetched at most once an hour.
-- **NSE (nseindia.com)**: trading holidays and the latest announcements from each index's
-  heavyweight stocks. Fetched at most every 30 minutes. NSE sometimes blocks scripted
-  requests; the rest of the dashboard keeps working when it does.
-
-- **Headlines** from Economic Times, Moneycontrol and a Google News search (US Fed, RBI, tariffs,
-  Trump, crude oil...), fetched at most every 15 minutes; the ones most likely to move Indian indices
-  are listed first. **Summarise the news (AI)** turns them and the key events into a short "what
-  matters and why" list (shared by phone and laptop for the hour).
-- The calendar shows only **key events** (high impact, US / China / central-bank decisions) unless
-  you switch on **Show all calendar events**.
-
-Effect on signals (fixed rules): scalp and 30-min reads **sit out from 15 min before to 10 min
-after a high-impact event**; BTST warns about high-impact events overnight and holidays before the
-next session. Headlines don't change the call; the **AI news brief** button and the chat explain them.
-
-
-## Price-action rules (yesterday's levels, premiums, triangles, straddle)
-
-Added on top of the indicator reads for scalp and up-to-30-min trades:
-- **Yesterday's high / low / open / close**: a 5-min close beyond yesterday's high (calls) or low
-  (puts) earns a point; yesterday's level just ahead is flagged as a likely ceiling / floor; trading
-  against a broken level is blocked.
-- **ATM CALL and PUT premium charts (1-min)**: a call needs the CALL premium rising and the PUT
-  falling over the last 5 minutes (and the reverse for puts). Both rising = volatility, not
-  direction: blocks scalps, warns on 30-min trades. Shown as two small charts under the day trend.
-- **Stops** at the previous 5-min candle's low/high or the nearest support/resistance (with a
-  minimum and maximum distance), falling back to the ATR stop.
-- **Triangles** on the 5-min chart: a breakout close in the trade's direction earns a point, a
-  breakout against it blocks, and being inside a triangle is a "wait for the breakout" warning.
-- **Expiry day**: a straddle (jodi) card with the cost of the ATM CALL + PUT, break-even levels, a
-  cheaper strangle, and how much range a typical day has left.
-- **Signal log** (`signal_log.csv`, not in git): every Buy call / Buy put on live data is scored as
-  TARGET, STOP or TIMEOUT, with win rate and average points per read.
-
-## Booking profit on open positions
-
-The **index stop only ever trails in your favour**: as the index moves your way, the stop moves
-up to the nearest level behind it (down, for puts), and it never moves back even if price returns.
-
-For each bought option the dashboard remembers the best premium since you bought it
-(`.position_peaks.json`). Once you've been up 15%+, a **trailing exit** keeps part of the best
-profit (50% of it for a 15–40% best gain, 65% for 40–80%, 75% above that); if the premium falls
-there the card turns **Book profit** and you get the sound / notification. While you're 10%+ up it
-also watches for **pullback signs**: a 5-min close back through the previous candle, premiums
-flipping, the index at its target level, a stretched 5-min RSI, the index back through VWAP, and
-after 15:00 for intraday. One sign = **Tighten**; two or more = **Book profit**. These are signs,
-not certainties.
-
-**How much to sell** is worked out from the odds over the next 30 minutes, per lot: the premium
-you'd gain if the index reaches the next level in your favour (U), what you'd give back if it falls
-to your trailing stop / trailing exit (D), and 30 minutes of time decay (T). The chance p starts at
-the hit rate of your last 30+ signals in the signal log (50% until then) and moves with the reads,
-premiums and pullback signs. Expected value of holding = p·U − (1−p)·D − T; the Kelly share
-f = EV / U says how much of the position the edge justifies (all of it at 0.40+). The rest is sold,
-in whole lots. EV below zero means sell all. Floors that always apply: stop hit → all; intraday
-after 15:00 → all; trailing exit hit → 75%+ (all if the day trend isn't with you); target reached
-→ 50%+. The card shows the numbers, the alert says how many lots, and the Exit box is pre-filled.
-
-## Scalper view
-
-Under the day trend: three 1-minute candle charts side by side (stacked on phones), like a
-broker's scalper screen: the at-the-money **CALL premium**, the **index (spot)**, and the **PUT
-premium**. Each has EMA 9 (blue), volume (options) and RSI 14 (gold). The spot chart also shows
-yesterday's high / low, yesterday's close and triangle lines when there is one. Below them, one
-line says whether the premiums confirm a side over the last 5 minutes.
-
-## Forecast model (what's likely next)
-
-`forecast.py` trains on about 6 months of Groww 5-minute candles (plus daily candles) for each
-index and predicts, for the latest candle: the chance the index is higher in 15 and 30 minutes, the
-likely 30-minute move (20th / 50th / 80th percentile), and the chance of a pullback in the next 10
-minutes. Inputs combine everything the app looks at: EMAs, RSI, MACD, ADX, Bollinger, VWAP, momentum,
-volatility, yesterday's high / low / open / close, the first 5-minute candle's high / low / middle,
-the gap, range used, time of day and weekday.
-
-- **Tested honestly:** walk-forward on the newest ~10 weeks (each block predicted by models trained
-  only on earlier days), with a day-level bootstrap. The "Forecast model: how it was tested" section
-  shows accuracy and AUC. If it doesn't beat a coin flip reliably, it says "no proven edge" and the
-  Forecast tab won't suggest trades.
-- **Trades:** the Forecast tab (default) buys a call / put only when the chance is above the
-  threshold that was right 56%+ of the time on unseen days.
-- **Exits:** with an edge, the model's 30-minute odds and pullback chance drive the profit-booking
-  maths and pullback warnings.
-- **Live track record:** every forecast is logged (`forecast_log.csv`) and scored 15 / 30 minutes
-  later; the card shows the live hit rate.
-- **Training:** starts automatically in the background when the dashboard runs and the model is
-  missing or older than the last close (takes a few minutes the first time). Or run
-  `python forecast.py`. Needs `pip install -r requirements.txt` (scikit-learn).
+Built with Python, Streamlit, Groww Trade API, scikit-learn and Claude.
