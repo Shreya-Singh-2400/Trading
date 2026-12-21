@@ -1437,7 +1437,7 @@ INDEX_THEMES = {
     # Green and red are kept for profit / loss only, so neither index uses them for its look
     "NIFTY": {
         "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(59, 130, 246, 0.26), transparent 62%),"
-               "radial-gradient(900px 520px at 108% 6%, rgba(99, 102, 241, 0.22), transparent 60%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(245, 158, 11, 0.18), transparent 60%),"   # warm glow by the bell
                "radial-gradient(800px 600px at 50% 115%, rgba(14, 165, 233, 0.10), transparent 60%),"
                "linear-gradient(180deg, #0D1628 0%, #091120 100%)"),
         "accent": "#60A5FA", "rgb": "96,165,250",
