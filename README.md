@@ -312,7 +312,7 @@ Top to bottom:
 | --- | --- |
 | **Top bar** | » left pane (Groww shortcuts, laptop shutdown), 🔔 alerts and orders (top-right) |
 | **Index switch + ⟳** | NIFTY (teal) / BANKNIFTY (violet, watermark) and refresh |
-| **Auto-refresh, sound alerts** | Turn on sound once per browser so alerts can beep / vibrate / notify |
+| **Live updates** (left pane), **sound alerts** | Live updates: positions every few seconds and analysis every minute; keep on while trading. Turn on sound once per browser so alerts can beep / vibrate / notify |
 | **Your open positions** | Verdict (Hold / Tighten / Watch / Book profit / Exit), stop-loss, trailing exit, best so far, suggested exit size, odds of holding, Exit button, stop-loss at Groww (place / keep trailing / cancel), live price tag |
 | **Forecast card** | One-line meaning, 15 / 30-min odds, likely move, dip / pop odds, tested accuracy, live record |
 | **Next big event** | Next high-impact release and how far away |
