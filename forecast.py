@@ -547,7 +547,8 @@ def _read_log():
     if not LOG.exists():
         return pd.DataFrame(columns=LOG_FIELDS)
     try:
-        return pd.read_csv(LOG)
+        # out_15 / out_30 hold 1, 0, "skip" or blank: read them as text so writing "skip" is fine
+        return pd.read_csv(LOG, dtype={"out_15": object, "out_30": object})
     except Exception:
         return pd.DataFrame(columns=LOG_FIELDS)
 
