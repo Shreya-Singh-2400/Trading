@@ -240,8 +240,8 @@ CSS = """
 }
 .st-key-chat_fab button p, .st-key-chat_fab button span { color: #fff !important; }
 .st-key-chat_fab button::before {            /* "online" dot */
-  content: ""; position: absolute; top: 6px; right: 8px; width: 9px; height: 9px; border-radius: 50%;
-  background: #3DFF9A; box-shadow: 0 0 0 2px #1a1440, 0 0 8px #3DFF9A;
+  content: ""; position: absolute; top: 7px; right: 9px; width: 6px; height: 6px; border-radius: 50%;
+  background: #3DFF9A; box-shadow: 0 0 0 1.5px rgba(26,20,64,.7), 0 0 3px rgba(61,255,154,.6);
 }
 @keyframes botGlow {
   0%, 100% { box-shadow: 0 8px 26px rgba(124,92,255,.35), 0 0 0 4px rgba(124,92,255,.10); }
