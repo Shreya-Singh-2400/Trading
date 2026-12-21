@@ -202,16 +202,22 @@ def exit_price(quote, expected=None):
 
 def charges(buy_value, sell_value):
     """
-    Approximate Groww charges for one option round trip (buy + sell), in rupees:
-    brokerage Rs 20 per order, STT 0.1% of the sell premium, exchange fees
-    0.03503% of turnover, SEBI fee, GST 18% on brokerage + fees, stamp duty
-    0.003% of the buy. An estimate; the contract note has the exact figure.
+    Groww charges for one NSE option round trip (buy + sell), in rupees, from groww.in/pricing/futures-and-options:
+      brokerage   Rs 20 per executed order (BROKERAGE_PER_ORDER)
+      STT         0.15% of the sell premium
+      exchange    0.03503% of premium turnover (NSE), buy and sell
+      SEBI fee    0.0001% of turnover, buy and sell
+      IPFT        0.0005% of turnover, buy and sell
+      GST         18% on brokerage + exchange + SEBI + IPFT
+      stamp duty  0.003% of the buy
+    An estimate; the contract note has the exact figure.
     """
     turnover = buy_value + sell_value
     brokerage = config.BROKERAGE_PER_ORDER * 2
     exchange = 0.0003503 * turnover
-    sebi = turnover * 10 / 1e7
-    gst = 0.18 * (brokerage + exchange + sebi)
-    stt = 0.001 * sell_value
+    sebi = 0.000001 * turnover
+    ipft = 0.000005 * turnover
+    gst = 0.18 * (brokerage + exchange + sebi + ipft)
+    stt = 0.0015 * sell_value
     stamp = 0.00003 * buy_value
-    return round(brokerage + exchange + sebi + gst + stt + stamp, 2)
+    return round(brokerage + exchange + sebi + ipft + gst + stt + stamp, 2)
