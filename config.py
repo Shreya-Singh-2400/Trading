@@ -141,12 +141,14 @@ SWING_TARGET_ATR = 2.0          # target = this x 5-minute ATR
 SWING_MAX_HOLD_MIN = 30
 
 # BTST (btst.py): overnight option buy, exit after the next open
-BTST_START = "14:45"          # best decided in the last part of the session
+BTST_START = "15:15"          # a firm BTST call only from here; before it the card says "building"
 BTST_STOP = "15:25"
 BTST_LOC_THRESHOLD = 0.7      # closing in the top / bottom 30% of today's range
 BTST_MIN_AGREEMENT = 3        # net signals (of 5) pointing the same way
 BTST_MIN_HIT_RATE = 50        # % of similar past days that gapped the right way
 BTST_MIN_POINTS = 4
+BTST_MIN_REWARD_RISK = 1.0    # expected gap must be at least the distance to the stop
+BTST_SWING_MIN = 45           # stop beyond the swing high / low of the last 45 minutes
 
 # Your open positions (positions.py)
 POSITION_PREMIUM_STOP_PCT = 30   # suggested exit if the premium falls this % below your buy price
