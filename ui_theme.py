@@ -1749,8 +1749,22 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
         if p.get("stop"):
             s = p["stop"]
             word_dir = "below" if p["side"] == "CE" else "above"
-            extra = f" (premium about ₹{p['premium_at_stop']:,.2f} there)" if p.get("premium_at_stop") else ""
-            plan.append(f"<b>Stop-loss:</b> exit if {escape(symbol)} goes {word_dir} <b>{fmt(s['level'])}</b> ({escape(s['name'])}){extra}.")
+            loss = p.get("loss_at_stop")
+            loss_txt = (f" Most you'd lose: about <b>{'+' if loss >= 0 else '−'}₹{abs(loss):,.0f}</b> after charges"
+                        + (f" (the 30% limit at ₹{fmt(p['premium_stop'])} comes first)" if p.get("loss_capped") else "")
+                        + "." if isinstance(loss, (int, float)) else "")
+            if p.get("stop_hit"):
+                fs = p.get("fresh_stop")
+                again = (f" If you still want to hold, the new stop is {word_dir} <b>{fmt(fs['level'])}</b> "
+                         f"({escape(fs['name'])}"
+                         + (f", premium about ₹{p['fresh_premium']:,.2f}" if p.get("fresh_premium") else "") + ")."
+                         if fs and fs["level"] != s["level"] else "")
+                plan.append(f'<b style="color:var(--put)">Stop hit:</b> {escape(symbol)} went {word_dir} '
+                            f"<b>{fmt(s['level'])}</b> ({escape(s['name'])}). Exit.{again}{loss_txt if again else ''}")
+            else:
+                extra = f" (premium about ₹{p['premium_at_stop']:,.2f} there)" if p.get("premium_at_stop") else ""
+                plan.append(f"<b>Stop-loss:</b> exit if {escape(symbol)} goes {word_dir} <b>{fmt(s['level'])}</b> "
+                            f"({escape(s['name'])}){extra}.{loss_txt}")
         if p.get("target"):
             t = p["target"]
             word_dir = "above" if p["side"] == "CE" else "below"
@@ -1782,10 +1796,13 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
                            f'{" · trailing" if prot.get("trailing") else ""}. It fires even if this page is closed.</span>')
         elif sug and p["trading_symbol"] in exit_room:
             plan.insert(0, f'<span class="guard off"><b>No stop-loss at Groww yet.</b> Suggested ₹{fmt(sug["stop"])} '
-                           f'({escape(sug["why"])}). This page checks every few seconds only while it is open; '
-                           'an order at Groww protects you even when it isn\'t.</span>')
+                           f'({escape(sug["why"])}).'
+                           + (f' {escape(sug["note"])}' if sug.get("note") else
+                              ' This page checks every few seconds only while it is open; '
+                              'an order at Groww protects you even when it isn\'t.') + '</span>')
 
-        notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or [])
+        notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or []
+                        if not (p.get("stop_hit") and str(n).startswith("Stop hit")))
         room = " has-exit" if p["trading_symbol"] in exit_room else ""
         cards.append(html(
             f'<div class="pos{room}" style="--tone:{tone}">',

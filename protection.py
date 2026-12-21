@@ -80,26 +80,36 @@ def _up(x):
 
 def suggest(p):
     """
-    Premium stop and target for one bought position, from what the dashboard already works out:
-      stop   = the highest of: premium stop-loss, premium at the index stop (via delta), trailing exit
-      target = premium at the index target (via delta), else none
-    The stop is kept below the live price so the order doesn't fill at once.
-    Returns {"stop", "target", "why"} or None.
+    Premium stop and target for one bought position:
+      structure stop -> premium (via delta): beyond the last swing, at least one 5-min candle away
+      30% max-loss stop: the outer limit
+      trailing exit: once in profit
+    The highest of these fires first, so it's the one used. If the structure stop is already
+    passed, the fresh one (from the latest candles) is offered for anyone who keeps holding.
+    Returns {"stop", "target", "why", "note"} or None.
     """
     ltp, avg = p.get("ltp"), p.get("avg_price")
     if not isinstance(ltp, (int, float)) or ltp <= 0 or (p.get("quantity") or 0) <= 0:
         return None
-    options = []
+    options, note = [], None
     if p.get("premium_stop"):
-        options.append((p["premium_stop"], "premium stop-loss"))
-    if p.get("premium_at_stop"):
+        options.append((p["premium_stop"], "30% max-loss limit"))
+    struct = p.get("premium_at_stop")
+    if p.get("stop_hit") or (struct and struct >= ltp):
+        struct = p.get("fresh_premium")
+        note = "The chart stop is already hit; this is a fresh stop only if you choose to keep holding."
+        name = (p.get("fresh_stop") or {}).get("name", "latest candles")
+    else:
         name = (p.get("stop") or {}).get("name", "index stop")
-        options.append((p["premium_at_stop"], f"index stop ({name})"))
+    if struct and struct < ltp:
+        options.append((struct, f"chart stop: index {name}"))
     if p.get("trail"):
         options.append((p["trail"], f"trailing exit (keeps {p.get('trail_keep_pct', '')}% of the best gain)"))
     if not options:
         return None
     stop, why = max(options)
+    if why.startswith("30%") and stop >= ltp * 0.97:
+        note = (note + " " if note else "") + "The 30% max-loss limit is almost reached."
     ceiling = ltp * (1 - GAP_PCT / 100)
     if stop >= ceiling:
         stop, why = ceiling, why + "; held 1% under the live price so it doesn't fill at once"
@@ -112,7 +122,7 @@ def suggest(p):
         target = _up(ltp + abs(delta) * abs(tgt["level"] - spot))
         if target <= ltp * 1.02:
             target = None
-    return {"stop": stop, "target": target, "why": why}
+    return {"stop": stop, "target": target, "why": why, "note": note}
 
 
 def needs_move(prot, new_stop):

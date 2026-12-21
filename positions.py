@@ -95,12 +95,19 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         bullish = side == "CE"
         against = watch.get("below" if bullish else "above") or []
         favour = watch.get("above" if bullish else "below") or []
-        if against:
-            item["stop"] = profit_guard.ratchet_stop(
-                sym, avg, {"level": against[0][1], "name": against[0][0]}, bullish
-            )
-        if favour:
-            item["target"] = {"level": favour[0][1], "name": favour[0][0]}
+        atr5 = result.get("atr5")
+        fresh = profit_guard.structure_stop(bullish, result.get("last_5m_candles"), spot, atr5)
+        if fresh is None and against and isinstance(spot, (int, float)):
+            fresh = {"level": against[0][1], "name": against[0][0]}   # no candle data: nearest level
+        if fresh:
+            item["stop"] = profit_guard.ratchet_stop(sym, avg, fresh, bullish)
+            item["fresh_stop"] = fresh
+        # Target: the first level in your favour that is at least half a 5-min candle away
+        room = 0.5 * (result.get("atr5") or 0)
+        for name_, lvl_ in favour:
+            if isinstance(spot, (int, float)) and ((lvl_ - spot) if bullish else (spot - lvl_)) >= room:
+                item["target"] = {"level": lvl_, "name": name_}
+                break
         if avg:
             item["premium_stop"] = round(avg * (1 - config.POSITION_PREMIUM_STOP_PCT / 100), 2)
 
@@ -110,7 +117,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         if isinstance(spot, (int, float)) and item["stop"]:
             lvl = item["stop"]["level"]
             if (bullish and spot <= lvl) or (not bullish and spot >= lvl):
-                reasons_exit.append(f"{symbol} is {'below' if bullish else 'above'} the stop level {lvl:,.2f}.")
+                item["stop_hit"] = True
+                reasons_exit.append(f"Stop hit: {symbol} {spot:,.2f} is {'below' if bullish else 'above'} the stop {lvl:,.2f}.")
         if ltp is not None and item["premium_stop"] and ltp <= item["premium_stop"]:
             reasons_exit.append(
                 f"Premium {ltp:,.2f} is down more than {config.POSITION_PREMIUM_STOP_PCT}% from your {avg:,.2f}."
@@ -135,8 +143,17 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             reasons_watch.append(f"The day trend is {day_bias.replace('_', ' ').lower()}, against this position.")
 
         if isinstance(delta, (int, float)) and item["stop"] and ltp is not None and isinstance(spot, (int, float)):
-            move = abs(spot - item["stop"]["level"])
-            item["premium_at_stop"] = round(max(ltp - abs(delta) * move, 0.05), 2)
+            item["premium_at_stop"] = profit_guard.premium_at(ltp, delta, spot, item["stop"]["level"], bullish)
+            if item.get("stop_hit") and item.get("fresh_stop"):
+                # Stop already passed: this is where a new stop would go if you choose to keep holding
+                item["fresh_premium"] = profit_guard.premium_at(ltp, delta, spot, item["fresh_stop"]["level"], bullish)
+            at = item.get("fresh_premium") if item.get("stop_hit") else item["premium_at_stop"]
+            if at and avg:
+                # The 30% max-loss stop is higher (closer) when the chart stop is far: it fires first and caps the loss
+                cap = item.get("premium_stop")
+                if cap and cap > at:
+                    at, item["loss_capped"] = cap, True
+                item["loss_at_stop"] = round((at - avg) * qty - budget.charges(avg * qty, at * qty), 0)
 
         if reasons_exit:
             item["verdict"], item["notes"] = "EXIT", reasons_exit + reasons_watch
@@ -191,12 +208,13 @@ def refresh_live(item, ltp, spot, symbol, now_label=""):
 
     stop = p.get("stop")
     if stop and isinstance(p.get("delta"), (int, float)) and isinstance(spot, (int, float)):
-        p["premium_at_stop"] = round(max(ltp - abs(p["delta"]) * abs(spot - stop["level"]), 0.05), 2)
+        p["premium_at_stop"] = profit_guard.premium_at(ltp, p["delta"], spot, stop["level"], bullish)
 
     name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
     hit = None
     if stop and isinstance(spot, (int, float)) and ((bullish and spot <= stop["level"]) or (not bullish and spot >= stop["level"])):
         hit = f"STOP: {symbol} {spot:,.2f} crossed the stop {stop['level']:,.2f}. Exit {name} (₹{ltp:,.2f})."
+        p["stop_hit"] = True
     elif p.get("premium_stop") and ltp <= p["premium_stop"]:
         hit = f"STOP: {name} premium ₹{ltp:,.2f} is at/below the premium stop ₹{p['premium_stop']:,.2f}."
     elif trail and ltp <= trail:

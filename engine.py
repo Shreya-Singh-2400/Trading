@@ -400,9 +400,15 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
 
     # Last few completed 5-min candles (for pullback checks on open positions)
     result["last_5m_candles"] = (
-        last_5m[["open", "high", "low", "close"]].tail(3).astype(float).to_dict("records")
+        last_5m[["open", "high", "low", "close"]].tail(12).astype(float).to_dict("records")
         if last_5m is not None and len(last_5m) else []
     )
+    # Typical 5-min candle size (average true range of the last 14): sets how far a stop must be from the price
+    result["atr5"] = None
+    if last_5m is not None and len(last_5m) >= 15:
+        h, l, c = (last_5m[k].astype(float) for k in ("high", "low", "close"))
+        tr = pd.concat([h - l, (h - c.shift(1)).abs(), (l - c.shift(1)).abs()], axis=1).max(axis=1)
+        result["atr5"] = round(float(tr.tail(14).mean()), 2)
 
     # Your open positions on this index (Groww only; skipped if unavailable)
     result["positions"] = []
