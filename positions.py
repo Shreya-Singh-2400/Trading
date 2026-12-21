@@ -151,7 +151,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             if at and avg:
                 # The 30% max-loss stop is higher (closer) when the chart stop is far: it fires first and caps the loss
                 cap = item.get("premium_stop")
-                if cap and cap > at:
+                if cap and cap > at and cap < ltp:   # a 30% stop already passed can't cap anything any more
                     at, item["loss_capped"] = cap, True
                 item["loss_at_stop"] = round((at - avg) * qty - budget.charges(avg * qty, at * qty), 0)
 

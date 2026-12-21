@@ -1745,6 +1745,12 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
     cards = ['<div class="section-title">Your open positions</div>']
     pairs = []
     for p in positions:
+        def total(price, label, p=p):
+            """Price x quantity, e.g. 'invested ₹3,611' under the buy price."""
+            if not isinstance(price, (int, float)) or not p.get("quantity"):
+                return ""
+            return f'<br><small class="net">{label} ₹{abs(price * p["quantity"]):,.0f}</small>'
+
         word, tone = VERDICT_STYLE.get(p["verdict"], ("Hold", "var(--muted)"))
         name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
         exp = f"expires {short_date(p['expiry'])}, " if p.get("expiry") else ""
@@ -1797,8 +1803,9 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
             plan.append(f"<b>Trailing exit:</b> book if the premium falls to <b>₹{fmt(p['trail'])}</b> "
                         f"(keeps {p['trail_keep_pct']}% of the best profit).")
         if p.get("premium_stop") and not p.get("trail"):
+            passed = isinstance(p.get("ltp"), (int, float)) and p["ltp"] <= p["premium_stop"]
             plan.append(f"<b>Premium stop-loss:</b> exit if the premium falls to <b>₹{fmt(p['premium_stop'])}</b> "
-                        f"({config_pct()}% below your buy price).")
+                        f"({config_pct()}% below your buy price)" + (" — <b>already passed</b>." if passed else "."))
 
         prot, sug = p.get("protection"), p.get("prot_suggest")
         if prot:
@@ -1806,6 +1813,8 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
             plan.insert(0, f'<span class="guard on">🛡 <b>Stop-loss at Groww:</b> {bits} '
                            f'({"OCO" if prot["kind"] == "OCO" else "SL-M"}, {prot.get("quantity")} qty)'
                            f'{" · trailing" if prot.get("trailing") else ""}. It fires even if this page is closed.</span>')
+        elif sug and not sug.get("stop") and p["trading_symbol"] in exit_room:
+            plan.insert(0, f'<span class="guard off"><b>No stop-loss to place.</b> {escape(sug["note"].strip())}</span>')
         elif sug and p["trading_symbol"] in exit_room:
             plan.insert(0, f'<span class="guard off"><b>No stop-loss at Groww yet.</b> Suggested ₹{fmt(sug["stop"])} '
                            f'({escape(sug["why"])}).'
@@ -1822,8 +1831,8 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
             f'<div class="meta">{exp}{escape(str(p.get("product") or ""))} {escape(p["trading_symbol"])}</div>',
             '<div class="row">',
             f'<div><small>Quantity</small><strong>{p["quantity"]:,.0f}</strong></div>',
-            f'<div><small>Your price</small><strong>₹{fmt(p.get("avg_price"))}</strong></div>',
-            f'<div><small>Now</small><strong>₹{fmt(p.get("ltp"))}</strong></div>',
+            f'<div><small>Your price</small><strong>₹{fmt(p.get("avg_price"))}</strong>{total(p.get("avg_price"), "invested")}</div>',
+            f'<div><small>Now</small><strong>₹{fmt(p.get("ltp"))}</strong>{total(p.get("ltp"), "worth now")}</div>',
             f'<div><small>P&amp;L</small><strong>{pnl_html}</strong></div>',
             "</div>",
             "".join(f'<div class="plan">{x}</div>' for x in plan),
