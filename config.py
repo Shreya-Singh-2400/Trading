@@ -72,6 +72,11 @@ GROWW_LOOKBACK_DAYS = {
 }
 
 # Groww's maximum span per historical-candles request (from their docs).
+# Extra series the forecast model reads (not traded, not shown as an index tab)
+AUX_SYMBOLS = {
+    "INDIAVIX": {"exchange": "NSE", "segment": "CASH", "trading_symbol": "INDIAVIX", "groww_symbol": "NSE-INDIAVIX"},
+}
+
 GROWW_MAX_DAYS_PER_REQUEST = {
     1: 30, 2: 30, 3: 30, 5: 30,
     10: 90, 15: 90, 30: 90,

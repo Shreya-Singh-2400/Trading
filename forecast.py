@@ -45,7 +45,7 @@ BAR_MIN = 5
 HORIZONS = {"15": 3, "30": 6}          # bars ahead
 PULLBACK_BARS = 2                      # 10 minutes
 MIN_EDGE_AUC = 0.52
-TRAIN_DAYS = 180
+TRAIN_DAYS = 365                       # older chunks Groww doesn't keep are skipped
 
 
 # ============================================================
@@ -60,6 +60,62 @@ FEATURES = [
     "or_high_atr", "or_low_atr", "or_mid_atr", "or_break",
     "gap_pct", "day_range_used", "day_ret", "mins", "dow",
 ]
+# Extra inputs, each used only if its data is there for most of the history
+OTHER_FEATURES = ["oth_r1", "oth_r3", "oth_r6", "oth_r12", "oth_day_ret", "oth_ema21_atr", "rel_r6", "rel_day"]
+VIX_FEATURES = ["vix", "vix_chg6", "vix_vs20d", "vix_day_chg"]
+GROUPS = {"base": FEATURES, "other_index": OTHER_FEATURES, "vix": VIX_FEATURES}
+OTHER = {"NIFTY": "BANKNIFTY", "BANKNIFTY": "NIFTY"}
+
+
+def _align(df, other, cols):
+    """Attach `other`'s columns as of each candle (same 5-minute stamp, or the last one before it)."""
+    o = other[["timestamp"] + cols].copy()
+    o["timestamp"] = pd.to_datetime(o["timestamp"])
+    o = o.sort_values("timestamp")
+    out = pd.merge_asof(df.sort_values("timestamp"), o, on="timestamp", direction="backward",
+                        tolerance=pd.Timedelta(minutes=5))
+    return out
+
+
+def _extra_features(df, extra):
+    """NIFTY<->BANKNIFTY and India VIX features; NaN where that data is missing."""
+    extra = extra or {}
+    oth = extra.get("other")
+    if oth is not None and len(oth):
+        o = oth.copy()
+        o["timestamp"] = pd.to_datetime(o["timestamp"])
+        o = o.sort_values("timestamp").reset_index(drop=True)
+        oc = o["close"]
+        for n in (1, 3, 6, 12):
+            o[f"oth_r{n}"] = np.log(oc / oc.shift(n)) * 1e4
+        o["date"] = o["timestamp"].dt.date
+        prev_close = o.groupby("date")["close"].last().shift(1)
+        o["oth_day_ret"] = (oc / o["date"].map(prev_close) - 1) * 100
+        tr = (o["high"] - o["low"]).rolling(14).mean().replace(0, np.nan)
+        o["oth_ema21_atr"] = (oc - oc.ewm(span=21, adjust=False).mean()) / tr
+        df = _align(df, o, ["oth_r1", "oth_r3", "oth_r6", "oth_r12", "oth_day_ret", "oth_ema21_atr"])
+        df["rel_r6"] = df["r6"] - df["oth_r6"]          # leading or lagging the other index
+        df["rel_day"] = df["day_ret"] - df["oth_day_ret"]
+    else:
+        for k in OTHER_FEATURES:
+            df[k] = np.nan
+    vix = extra.get("vix")
+    if vix is not None and len(vix):
+        v = vix.copy()
+        v["timestamp"] = pd.to_datetime(v["timestamp"])
+        v = v.sort_values("timestamp").reset_index(drop=True)
+        v["vix"] = v["close"]
+        v["vix_chg6"] = v["close"] - v["close"].shift(6)
+        v["date"] = v["timestamp"].dt.date
+        day_close = v.groupby("date")["close"].last()
+        avg20 = day_close.rolling(20, min_periods=5).mean().shift(1)
+        v["vix_vs20d"] = v["close"] / v["date"].map(avg20) - 1
+        v["vix_day_chg"] = v["close"] - v["date"].map(day_close.shift(1))
+        df = _align(df, v, VIX_FEATURES)
+    else:
+        for k in VIX_FEATURES:
+            df[k] = np.nan
+    return df.reset_index(drop=True)
 
 
 def _daily_from_intraday(df):
@@ -69,7 +125,7 @@ def _daily_from_intraday(df):
     return g
 
 
-def build_features(df5, daily=None):
+def build_features(df5, daily=None, extra=None):
     """One row of features per 5-minute candle; only uses information up to that candle's close."""
     df = df5.copy().reset_index(drop=True)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
@@ -121,7 +177,7 @@ def build_features(df5, daily=None):
     df["mins"] = (df["timestamp"].dt.hour * 60 + df["timestamp"].dt.minute + BAR_MIN) - (9 * 60 + 15)
     df["dow"] = df["timestamp"].dt.weekday
     df["atr_pts"] = atr
-    return df
+    return _extra_features(df, extra)
 
 
 def add_labels(df):
@@ -247,19 +303,22 @@ def _scores(y, p):
     return out
 
 
-def train(symbol, df5, daily=None):
+def train(symbol, df5, daily=None, extra=None):
     """Train all models for one index; returns (bundle, report)."""
     import joblib  # noqa: F401  (checked early so a missing install fails clearly)
 
-    data = add_labels(build_features(df5, daily))
+    data = add_labels(build_features(df5, daily, extra))
     data = data.dropna(subset=FEATURES + ["fwd_30", "up_30", "up_15", "drop_10", "rise_10"])
+    # Use an extra input group only if it's there for 80%+ of the candles
+    used = ["base"] + [g for g in ("other_index", "vix") if data[GROUPS[g]].notna().all(axis=1).mean() >= 0.8]
+    feats = [f for g in used for f in GROUPS[g]]
     days = sorted(data["date"].unique())
     if len(days) < 25:
         raise RuntimeError(f"Only {len(days)} days of 5-minute history; need at least 25 to train.")
 
-    X = data[FEATURES].to_numpy(float)
+    X = data[feats].to_numpy(float)
     dates = data["date"].to_numpy()
-    report = {"symbol": symbol, "trained_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    report = {"symbol": symbol, "inputs": used, "trained_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
               "days": len(days), "first_day": str(days[0]), "last_day": str(days[-1]), "rows": int(len(data))}
 
     # 1) Walk-forward test: every number below comes from days the model had not seen
@@ -315,7 +374,7 @@ def train(symbol, df5, daily=None):
 
     # 2) Final models on all days (used live)
     X_all = X
-    bundle = {"features": FEATURES, "report": report}
+    bundle = {"features": feats, "report": report}
     for target in ("up_15", "up_30", "drop_10", "rise_10"):
         bundle[target] = _make(chosen[target], X_all, data[target].to_numpy())
     for a in (0.2, 0.5, 0.8):
@@ -355,15 +414,19 @@ def load(symbol):
 # Live prediction
 # ============================================================
 
-def predict(symbol, last_5m, daily=None):
+def predict(symbol, last_5m, daily=None, extra=None):
     """Forecast for the latest completed 5-minute candle, or None if no model yet."""
     bundle = load(symbol)
     if bundle is None or last_5m is None or len(last_5m) < 60:
         return None
-    feats = build_features(last_5m.tail(400), daily)
+    feats = build_features(last_5m.tail(400), daily, extra)
+    for k in bundle["features"]:
+        if k not in feats:
+            feats[k] = np.nan
     row = feats.iloc[[-1]][bundle["features"]]
-    if row.isna().any(axis=None):
-        row = row.fillna(0.0)
+    # Missing extras (e.g. VIX didn't load this minute) stay NaN: the imputer / trees handle them
+    base = [k for k in bundle["features"] if k in FEATURES]
+    row[base] = row[base].fillna(0.0)
     X = row.to_numpy(float)
     out = {k: float(bundle[k].predict_proba(X)[0, 1]) for k in ("up_15", "up_30", "drop_10", "rise_10")}
     out.update({k: float(bundle[k].predict(X)[0]) for k in ("q20", "q50", "q80")})
@@ -390,6 +453,11 @@ def needs_training(symbol, now=None):
     path = MODEL_DIR / f"{symbol}.joblib"
     if not path.exists():
         return True
+    try:   # trained before the other-index / VIX inputs existed -> retrain now
+        if "inputs" not in json.loads((MODEL_DIR / f"{symbol}_report.json").read_text()):
+            return True
+    except (OSError, ValueError):
+        return True
     now = now or datetime.now()
     trained = datetime.fromtimestamp(path.stat().st_mtime)
     last_close = now.replace(hour=15, minute=35, second=0, microsecond=0)
@@ -409,7 +477,7 @@ def train_symbol(provider, symbol):
             daily = provider.get_training_history(symbol, 1440, TRAIN_DAYS + 40)
         except Exception:
             daily = None
-        bundle, report = train(symbol, df5, daily)
+        bundle, report = train(symbol, df5, daily, fetch_extra(provider, symbol, TRAIN_DAYS))
         save(symbol, bundle)
         STATUS[symbol] = {"state": "ready", "message": f"Trained on {report['days']} days.", "since": time.time()}
     except ModuleNotFoundError as exc:
@@ -418,6 +486,21 @@ def train_symbol(provider, symbol):
                                      "then restart the dashboard."}
     except Exception as exc:
         STATUS[symbol] = {"state": "error", "message": str(exc)[:300], "since": time.time()}
+
+
+def fetch_extra(provider, symbol, days=None):
+    """The other index and India VIX, 5-minute candles. Missing ones are simply left out."""
+    out = {}
+    for name, key in (("other", OTHER.get(symbol)), ("vix", "INDIAVIX")):
+        if not key:
+            continue
+        try:
+            df = (provider.get_training_history(key, 5, days) if days else provider.get_recent_5m(key))
+            if df is not None and len(df):
+                out[name] = df
+        except Exception:
+            pass
+    return out
 
 
 def ensure_trained(provider, symbols, real=True):

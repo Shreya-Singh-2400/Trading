@@ -1312,8 +1312,8 @@ def forecast_card(symbol, fc, status, live=None):
         f"Tested on the last {rep.get('test_days')} days it hadn't seen: when it was {hz['threshold'] * 100:.0f}%+ "
         f"sure, it was right {hz['hit_when_confident'] * 100:.0f}% of the time ({hz['share_confident'] * 100:.0f}% of candles)."
         if hz.get("has_edge") else
-        f"No proven edge on the last {rep.get('test_days')} unseen days (AUC {rep['up_' + h].get('auc')}): "
-        "shown for information, not used for trades."
+        f"No proven direction edge on the last {rep.get('test_days')} unseen days (AUC {rep['up_' + h].get('auc')}; "
+        "0.50 is a coin flip), so it makes no trade calls."
     )
     live_txt = ""
     if live and live["n"] < 20:
@@ -1331,9 +1331,20 @@ def forecast_card(symbol, fc, status, live=None):
     p30 = fc["up_30"]
     lean = max(p30, 1 - p30)
     way = "rise" if p30 >= 0.5 else "fall"
+    if neutral:
+        return html(
+            '<div class="fc">',
+            f'<div class="fc-k">Forecast for {escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
+            f'<div class="fc-head">Likely 30-minute move: <b>{fc["q20"]:+.0f}</b> to <b>{fc["q80"]:+.0f}</b> points, '
+            f'about {fc["spot"] + fc["q20"]:,.0f} to {fc["spot"] + fc["q80"]:,.0f}.</div>',
+            f'<div class="fc-range muted">Direction: no call. Up/down odds are hidden until the model proves on '
+            f'unseen days that it can call it.</div>',
+            pull,
+            f'<div class="fc-note">{edge_txt} {live_txt}</div>',
+            "</div>",
+        )
     if not hz.get("has_edge"):
-        headline = ("The model can't call the direction reliably yet, so treat this as no signal. "
-                    f"It only expects {escape(symbol)} to move about {fc['q20']:+.0f} to {fc['q80']:+.0f} points in 30 minutes.")
+        headline = ""
     elif lean < 0.55:
         headline = f"No clear direction right now: about a coin flip. Expect {fc['q20']:+.0f} to {fc['q80']:+.0f} points in 30 minutes."
     elif lean < (hz.get("threshold") or 0.6):
@@ -1382,7 +1393,13 @@ def model_report(fc, status):
                 for h, v in hz.items()),
         '<p class="muted">Retrains itself every day after the close. Inputs: EMAs, RSI, MACD, ADX, Bollinger, '
         "VWAP, momentum, volatility, yesterday's high / low / open / close, the first 5-minute candle's "
-        "high / low / middle, the gap, range used, time of day and weekday.</p>",
+        "high / low / middle, the gap, range used, time of day and weekday"
+        + ("; the other index (NIFTY↔BANKNIFTY: its moves and which one is leading)"
+           if "other_index" in (rep.get("inputs") or []) else "")
+        + ("; India VIX (level, change, vs its 20-day average)" if "vix" in (rep.get("inputs") or []) else "")
+        + ".</p>"
+        + ("" if "vix" in (rep.get("inputs") or ["vix"]) else
+           '<p class="muted">India VIX history couldn\'t be loaded from Groww, so it was left out.</p>'),
     )
 
 

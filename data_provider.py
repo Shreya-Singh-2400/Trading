@@ -101,6 +101,9 @@ class BaseDataProvider:
         """Today's 1-minute candles of one option contract, or None."""
         return None
 
+    def get_recent_5m(self, symbol_key, days=10):
+        return self.get_history(symbol_key, 5) if symbol_key in config.SYMBOLS else None
+
     def get_option_quote(self, trading_symbol: str):
         """{"ltp": .., "ask": ..} for one option contract."""
         ltp = self.get_option_ltp(trading_symbol)
@@ -602,8 +605,9 @@ class GrowwDataProvider(BaseDataProvider):
         """
         Long candle history for training the forecast model: fetched in chunks;
         chunks Groww can't serve (older than it keeps) are skipped, not fatal.
+        Works for the indices and for the extra series in config.AUX_SYMBOLS (India VIX).
         """
-        sym = config.SYMBOLS[symbol_key]
+        sym = config.SYMBOLS.get(symbol_key) or config.AUX_SYMBOLS[symbol_key]
         max_days = config.GROWW_MAX_DAYS_PER_REQUEST.get(minutes, 30)
         end = now_ist()
         chunk_start = end - timedelta(days=days)
@@ -626,6 +630,16 @@ class GrowwDataProvider(BaseDataProvider):
             chunk_start = chunk_end
             time.sleep(0.3)
         return _clean_candles(_session_only(_groww_candles_to_df(rows)))
+
+    def get_recent_5m(self, symbol_key, days=10):
+        """Last ~10 days of 5-minute candles of an index or extra series, cached 55 s (forecast inputs)."""
+        cache = self.__dict__.setdefault("_recent5", {})
+        hit = cache.get(symbol_key)
+        if hit and time.time() - hit[0] < 55:
+            return hit[1]
+        df = self.get_training_history(symbol_key, 5, days)
+        cache[symbol_key] = (time.time(), df)
+        return df
 
     def get_option_candles(self, symbol_key, expiry, strike, side, minutes=1):
         """
