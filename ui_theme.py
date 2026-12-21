@@ -354,6 +354,8 @@ CSS = """
   font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .pos.has-exit { padding-bottom: 6.4rem !important; }
   [class*="st-key-posbtns_"] { margin-top: -6.9rem; } }
+.signal ul.why-not { margin: .35rem 0 0 1.1rem; padding: 0; }
+.signal ul.why-not li { margin: .15rem 0; }
 .pos small.net { color: var(--muted); font-size: .74rem; font-weight: 500; }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
@@ -714,10 +716,14 @@ def signal_card(symbol, rec, closes, stats=None, extras=None):
     levels = rec.get("levels") or {}
 
     if action == "NO_TRADE":
-        reason = rec["blockers"][0] if rec["blockers"] else "The rules see no clear edge right now."
+        blockers = rec.get("blockers") or ["The rules see no clear edge right now."]
         lean = {"BULLISH": ("Leaning call", "var(--call)"), "BEARISH": ("Leaning put", "var(--put)")}.get(rec.get("direction"))
-        lean_html = f'<b style="color:{lean[1]}">{lean[0]}</b>, but held back: ' if lean else "<b>No lean either way.</b> "
-        sub = lean_html + escape(plain(reason))
+        lean_html = (f'<b class="lean" style="color:{lean[1]}">{lean[0]}</b>, but not worth trading because: '
+                     if lean else "<b>No lean either way.</b> ")
+        if len(blockers) == 1:
+            sub = lean_html + escape(plain(blockers[0]))
+        else:   # every reason, so it's clear what would have to change
+            sub = lean_html + "<ul class=\"why-not\">" + "".join(f"<li>{escape(plain(b))}</li>" for b in blockers[:4]) + "</ul>"
         meter = ""
     else:
         mode = rec.get("mode")
