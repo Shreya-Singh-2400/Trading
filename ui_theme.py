@@ -332,6 +332,12 @@ CSS = """
 .cc-lab { font: 600 8.5px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .cc-lab.mute { fill: rgba(147,164,190,.85); font-weight: 500; }
 .cc-lab.dark { fill: #06140D; }
+/* Buy button sits inside the bottom-right of its contract card */
+.ticket.has-buy { padding-bottom: 4.2rem; margin-bottom: 0; }
+[class*="st-key-buyin_"] { margin: -4.6rem 18px 1.1rem auto; width: max-content; max-width: calc(100% - 36px);
+  position: relative; z-index: 3; }
+[class*="st-key-buyin_"] button { border-color: var(--call); background: rgba(46,204,143,.12); }
+[class*="st-key-buyin_"] button:hover { background: rgba(46,204,143,.24); }
 /* Exit button sits inside the bottom-right of its position card */
 .pos.has-exit { padding-bottom: 3.6rem !important; }
 [class*="st-key-posbtns_"] { margin: -4.1rem 1.1rem 1.2rem 1.1rem; width: auto; position: relative; z-index: 3;
@@ -785,10 +791,11 @@ def ticket(c, tag, edge, note=""):
     )
 
 
-def tickets(rec):
+def tickets(rec, as_list=False):
+    """The suggested contract card(s). as_list: [html, ...] so the page can put a Buy button inside the first."""
     contract = rec.get("contract")
     if not contract:
-        return ""
+        return [] if as_list else ""
 
     alert = rec.get("expiry_alert")
     nxt = rec.get("next_contract")
@@ -801,13 +808,21 @@ def tickets(rec):
     else:
         cards = [ticket(contract, "Suggested contract", edge)]
 
+    if as_list:
+        return cards
     return '<div class="tickets">' + "".join(cards) + "</div>"
 
 
-def budget_cards(plan):
-    """Balance plus what the suggested contract costs (and a cheaper one that fits)."""
+def with_buy_room(card_html):
+    """Leave space at the bottom of a contract card for its Buy button."""
+    return card_html.replace('<div class="ticket"', '<div class="ticket has-buy"', 1)
+
+
+def budget_cards(plan, as_parts=False):
+    """Balance plus what the suggested contract costs (and a cheaper one that fits).
+    as_parts: {"head", "cards": [(option, html)], "foot"} so each card can hold its own Buy button."""
     if not plan:
-        return ""
+        return {"head": "", "cards": [], "foot": ""} if as_parts else ""
 
     balance = plan.get("balance")
     lines = [
@@ -854,18 +869,20 @@ def budget_cards(plan):
         f'<div class="sugcost">Suggested {c["strike"]:.0f} {escape(c["side"])}: 1 lot ({sug["lot_size"]}) costs '
         f'<b>{fmt(sug["lot_cost"], prefix="₹")}</b>{", " + verdict if verdict else ""}.</div>'
     )
-    cards = []
+    cards, pairs = [], []
     aff = plan.get("affordable")
     if aff:
         d = aff["contract"].get("delta")
         dtxt = fmt(abs(d), 2) if d is not None else "n/a"
         if aff.get("long_shot"):
+            pairs.append(aff)
             cards.append(card(
                 aff, "Fits your balance: long shot", "var(--wait)",
                 f"Far from the price (delta {dtxt}): it gains only if {plan.get('symbol', 'the index')} makes a big, quick move "
                 "past this strike. Most options this cheap expire worthless; risk only what you can lose fully.",
             ))
         else:
+            pairs.append(aff)
             cards.append(card(
                 aff, "Fits your balance", "var(--call)",
                 f"Further out of the money (delta {dtxt}): cheaper, "
@@ -874,13 +891,15 @@ def budget_cards(plan):
     budget = plan.get("budget")
     for w in plan.get("within_budget") or []:
         d = w["contract"].get("delta")
+        pairs.append(w)
         cards.append(card(
             w, f"Within {fmt(budget, 0, prefix='₹')} a lot", "var(--accent, var(--call))",
             f"Strongest strike for about {fmt(budget, 0, prefix='₹')} on this expiry "
             f"(delta {fmt(abs(d), 2) if d is not None else 'n/a'}).",
         ))
 
-    if cards:
+    head_len = len(lines)
+    if cards and not as_parts:
         lines.append('<div class="tickets">' + "".join(cards) + "</div>")
     if balance is not None and not fits and not aff:
         lines.append('<div class="fine">No nearby strike on this side fits your current balance.</div>')
@@ -889,6 +908,10 @@ def budget_cards(plan):
                      "without going too far out of the money (delta under 0.20).</div>")
     lines.append('<div class="fine">Costs are premium × lot size; brokerage and taxes (about ₹20–60 an order) are extra.</div>')
     lines.append("</div>")
+    if as_parts:
+        return {"head": "".join(lines[:head_len]) + "</div>",
+                "cards": list(zip(pairs, cards)),
+                "foot": '<div class="budget">' + "".join(lines[head_len:])}
     return "".join(lines)
 
 

@@ -566,63 +566,82 @@ def exit_controls(p, blocked, row):
         st.toast(msg, icon=":material/check_circle:", duration="long")
 
 
-def buy_panel(result, rec, market_open):
+def buy_panel(result, rec, market_open, suggested_cards=None):
+    """
+    Cost of the suggested contract, cheaper choices that fit the balance, and a Buy button
+    inside every contract card (the suggested card is drawn by the caller and passed in as html).
+    """
     plan = budget.buy_plan(rec, [result.get("chain"), result.get("next_chain")], result.get("balance"), symbol,
                            today=f"{result['asof']:%Y-%m-%d}")
-    if not plan:
-        return
-
-    st.markdown(ui.budget_cards(plan), unsafe_allow_html=True)
-    if result.get("balance_error"):
-        st.caption(f"Couldn't read your balance: {result['balance_error']}")
-
     blocked = orders_blocked_reason(market_open)
     draft_key = f"order_draft_{symbol}"
-    options = [("Suggested", plan["suggested"])]
-    if plan.get("affordable"):
-        options.append(("Fits your balance", plan["affordable"]))
-    for i, w in enumerate(plan.get("within_budget") or []):
-        options.append((f"Budget {i}", w))
-
     draft = st.session_state.get(draft_key)
+    sug_slot = suggested_cards[0] if suggested_cards else None
 
-    if not draft:
-        cols = st.columns(len(options))
-        for col, (tag, opt) in zip(cols, options):
-            c = opt["contract"]
-            can = opt["lots_affordable"] > 0 and not blocked
-            label = f"Buy {c['strike']:.0f} {c['side']} ({ui.short_date(c.get('expiry'))})"
-            with col:
-                if col.button(label, key=f"review_{symbol}_{tag}", width="stretch", disabled=not can,
-                              icon=":material/shopping_cart:"):
-                    try:
-                        quote = provider.get_option_quote(c["trading_symbol"])
-                    except Exception as exc:
-                        st.error(f"Couldn't get a fresh price: {exc}")
-                        return
-                    price = budget.limit_price(quote, expected=opt["price"])
-                    if not price:
-                        st.error("No sensible live price for this contract right now (missing, or far from the "
-                                 "premium shown). Press Refresh and try again.")
-                        return
-                    fits = int((plan["balance"] or 0) // (price * opt["lot_size"]))
-                    if fits < 1:
-                        st.error(f"At the live price (₹{price:,.2f}) one lot costs ₹{price * opt['lot_size']:,.0f}, "
-                                 "more than your balance.")
-                        return
-                    st.session_state[draft_key] = {
-                        "trading_symbol": c["trading_symbol"], "label": f"{c['strike']:.0f} {c['side']}",
-                        "expiry": c.get("expiry"), "lot_size": opt["lot_size"], "price": price,
-                        "max_lots": min(fits, config.ORDER_MAX_LOTS),
-                        "product": plan["product"], "created": time.time(),
-                    }
-                    st.rerun(scope="fragment")
-        if blocked:
-            st.caption(blocked)
-        elif not any(o["lots_affordable"] for _, o in options):
-            st.caption("Add money in the Groww app to buy the suggested contract.")
+    if not plan:
+        if sug_slot:
+            sug_slot[0].markdown(sug_slot[1], unsafe_allow_html=True)
         return
 
+    # The suggested contract: its Buy button goes inside its own card (left column)
+    if sug_slot:
+        col, html_ = sug_slot
+        with col:
+            st.markdown(ui.with_buy_room(html_), unsafe_allow_html=True)
+            buy_button("Suggested", plan["suggested"], plan, blocked, draft, draft_key)
+
+    parts = ui.budget_cards(plan, as_parts=True)
+    st.markdown(parts["head"], unsafe_allow_html=True)
+    if result.get("balance_error"):
+        st.caption(f"Couldn't read your balance: {result['balance_error']}")
+    for i, (opt, card) in enumerate(parts["cards"]):
+        st.markdown('<div class="tickets solo">' + ui.with_buy_room(card) + "</div>", unsafe_allow_html=True)
+        buy_button(f"Alt{i}", opt, plan, blocked, draft, draft_key)
+    st.markdown(parts["foot"], unsafe_allow_html=True)
+
+    if not draft:
+        if blocked:
+            st.caption(blocked)
+        elif not any(o["lots_affordable"] for o in [plan["suggested"]] + [o for o, _ in parts["cards"]]):
+            st.caption("Add money in the Groww app to buy the suggested contract.")
+        return
+    _confirm_buy(plan, draft, draft_key, blocked)
+
+
+def buy_button(tag, opt, plan, blocked, draft, draft_key):
+    """'Buy 62800 PE' inside its card -> fresh quote -> the confirm box below."""
+    c = opt["contract"]
+    can = opt["lots_affordable"] > 0 and not blocked and not draft
+    label = f"Buy {c['strike']:.0f} {c['side']}"
+    with st.container(key=f"buyin_{symbol}_{tag}"):
+        if not st.button(label, key=f"review_{symbol}_{tag}", disabled=not can, icon=":material/shopping_cart:",
+                         help=None if opt["lots_affordable"] > 0 else "Not enough balance for 1 lot"):
+            return
+    try:
+        quote = provider.get_option_quote(c["trading_symbol"])
+    except Exception as exc:
+        st.error(f"Couldn't get a fresh price: {exc}")
+        return
+    price = budget.limit_price(quote, expected=opt["price"])
+    if not price:
+        st.error("No sensible live price for this contract right now (missing, or far from the "
+                 "premium shown). Press Refresh and try again.")
+        return
+    fits = int((plan["balance"] or 0) // (price * opt["lot_size"]))
+    if fits < 1:
+        st.error(f"At the live price (₹{price:,.2f}) one lot costs ₹{price * opt['lot_size']:,.0f}, "
+                 "more than your balance.")
+        return
+    st.session_state[draft_key] = {
+        "trading_symbol": c["trading_symbol"], "label": f"{c['strike']:.0f} {c['side']}",
+        "expiry": c.get("expiry"), "lot_size": opt["lot_size"], "price": price,
+        "max_lots": min(fits, config.ORDER_MAX_LOTS),
+        "product": plan["product"], "created": time.time(),
+    }
+    st.rerun(scope="fragment")
+
+
+def _confirm_buy(plan, draft, draft_key, blocked):
     # Step 2: confirm
     age = time.time() - draft["created"]
     with st.container(border=True):
@@ -766,10 +785,12 @@ def live_view(force):
     # Suggested contract on the left, cost / affordable choices / Buy buttons on the right (stacked on phones)
     if rec.get("action") in ("BUY_CALL", "BUY_PUT"):
         left, right = st.columns(2, gap="medium")
-        with left:
-            st.markdown(ui.tickets(rec), unsafe_allow_html=True)
+        cards = ui.tickets(rec, as_list=True)
         with right:
-            buy_panel(result, rec, market_open)
+            buy_panel(result, rec, market_open, [(left, cards[0])] if cards else None)
+        with left:
+            for extra in cards[1:]:
+                st.markdown('<div class="tickets solo">' + extra + "</div>", unsafe_allow_html=True)
     else:
         st.markdown(ui.tickets(rec), unsafe_allow_html=True)
     st.markdown(ui.reasons(rec), unsafe_allow_html=True)
