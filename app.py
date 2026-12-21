@@ -150,6 +150,18 @@ except Exception:
 # SIDEBAR (rarely needed: Groww shortcuts)
 # ============================================================
 
+with st.sidebar:
+    st.markdown("**Live updates**")
+    auto = st.toggle(
+        f"Positions every {config.FAST_REFRESH_SECONDS}s, analysis every {config.AUTO_REFRESH_SECONDS}s",
+        value=True,
+        key="auto_refresh",
+        help="Keep this on while trading: open positions get a fresh price, stop and exit check every few "
+             "seconds (market hours), and the signals, forecast and charts re-read the market every minute. "
+             "Turn it off only to pause, e.g. to read calmly or after the close.",
+    )
+    st.divider()
+
 groww_shortcuts(st.sidebar)
 st.sidebar.caption(
     "With TOTP login a fresh access token is made on every start, so you only need "
@@ -181,16 +193,11 @@ with st.container(key="index_row"):
 # A different background per index, so it's obvious which one you're looking at
 st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
 
-auto_col, sound_col = st.columns([1, 2], vertical_alignment="center")
-with auto_col:
-    auto = st.toggle(
-        f"Auto-refresh every {config.AUTO_REFRESH_SECONDS}s",
-        value=True,
-        key="auto_refresh",
-        help="Re-reads the market automatically and alerts you when a signal or the day trend changes.",
-    )
-with sound_col:
-    st.html(ui.ENABLE_ALERTS, unsafe_allow_javascript=True)
+st.html(ui.ENABLE_ALERTS, unsafe_allow_javascript=True)
+pause_box = st.container()   # always there, so the live sections below keep their place
+if not auto:
+    pause_box.warning("Live updates are paused: positions, stops and alerts aren't being checked. "
+               "Turn them on under *Live updates* in the left pane.", icon=":material/pause_circle:")
 
 STYLES = {"Forecast": "forecast", "Scalp": "scalp", "Up to 30 min": "swing30", "BTST": "btst"}
 cache_key = f"analysis_{symbol}"
@@ -746,7 +753,7 @@ def live_view(force):
                 st.markdown('<div class="bell-list">' + "".join(
                     f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in log) + "</div>", unsafe_allow_html=True)
             else:
-                st.caption("None yet. Turn on auto-refresh to get alerts for signal changes, stop-loss, target and losses.")
+                st.caption("None yet. Keep Live updates on (left pane) to get alerts for signal changes, stop-loss, target and losses.")
             if placed:
                 st.markdown(f"**Orders sent from here ({len(placed)})**")
                 st.markdown('<div class="bell-list">' + "".join(
