@@ -332,11 +332,28 @@ CSS = """
 .cc-lab { font: 600 8.5px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .cc-lab.mute { fill: rgba(147,164,190,.85); font-weight: 500; }
 .cc-lab.dark { fill: #06140D; }
+/* Buy button sits inside the bottom-right of its contract card */
+.ticket.has-buy { padding-bottom: 4.2rem; margin-bottom: 0; }
+[class*="st-key-buyin_"] { margin: -4.6rem 18px 1.1rem auto; width: max-content; max-width: calc(100% - 36px);
+  position: relative; z-index: 3; }
+[class*="st-key-buyin_"] button { border-color: var(--call); background: rgba(46,204,143,.12); }
+[class*="st-key-buyin_"] button:hover { background: rgba(46,204,143,.24); }
 /* Exit button sits inside the bottom-right of its position card */
 .pos.has-exit { padding-bottom: 3.6rem !important; }
-[class*="st-key-posexit_"] { margin: -4.1rem 1.1rem 1.2rem auto; width: max-content; position: relative; z-index: 3; }
-[class*="st-key-posexit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
-[class*="st-key-posexit_"] button:hover { background: rgba(255,107,127,.22); }
+[class*="st-key-posbtns_"] { margin: -4.1rem 1.1rem 1.2rem 1.1rem; width: auto; position: relative; z-index: 3;
+  align-items: center; }
+[class*="st-key-exit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
+[class*="st-key-exit_"] button:hover { background: rgba(255,107,127,.22); }
+[class*="st-key-sl_"] button { border-color: var(--call); color: var(--text); background: rgba(46,204,143,.10); }
+[class*="st-key-sl_"] button:hover { background: rgba(46,204,143,.22); }
+[class*="st-key-sl_trail_"] { width: max-content; }
+.pos .guard { display: block; border-radius: 10px; padding: 6px 10px; font-size: .88rem; }
+.pos .guard.on { background: rgba(46,204,143,.10); border: 1px solid rgba(46,204,143,.35); }
+.pos .guard.off { background: rgba(255,190,90,.08); border: 1px dashed rgba(255,190,90,.45); }
+.section-title .live-tag { font: 500 .74rem Inter, system-ui, sans-serif; color: var(--call); margin-left: .5rem;
+  font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .pos.has-exit { padding-bottom: 6.4rem !important; }
+  [class*="st-key-posbtns_"] { margin-top: -6.9rem; } }
 .pos small.net { color: var(--muted); font-size: .74rem; font-weight: 500; }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
@@ -774,10 +791,11 @@ def ticket(c, tag, edge, note=""):
     )
 
 
-def tickets(rec):
+def tickets(rec, as_list=False):
+    """The suggested contract card(s). as_list: [html, ...] so the page can put a Buy button inside the first."""
     contract = rec.get("contract")
     if not contract:
-        return ""
+        return [] if as_list else ""
 
     alert = rec.get("expiry_alert")
     nxt = rec.get("next_contract")
@@ -790,13 +808,21 @@ def tickets(rec):
     else:
         cards = [ticket(contract, "Suggested contract", edge)]
 
+    if as_list:
+        return cards
     return '<div class="tickets">' + "".join(cards) + "</div>"
 
 
-def budget_cards(plan):
-    """Balance plus what the suggested contract costs (and a cheaper one that fits)."""
+def with_buy_room(card_html):
+    """Leave space at the bottom of a contract card for its Buy button."""
+    return card_html.replace('<div class="ticket"', '<div class="ticket has-buy"', 1)
+
+
+def budget_cards(plan, as_parts=False):
+    """Balance plus what the suggested contract costs (and a cheaper one that fits).
+    as_parts: {"head", "cards": [(option, html)], "foot"} so each card can hold its own Buy button."""
     if not plan:
-        return ""
+        return {"head": "", "cards": [], "foot": ""} if as_parts else ""
 
     balance = plan.get("balance")
     lines = [
@@ -843,18 +869,20 @@ def budget_cards(plan):
         f'<div class="sugcost">Suggested {c["strike"]:.0f} {escape(c["side"])}: 1 lot ({sug["lot_size"]}) costs '
         f'<b>{fmt(sug["lot_cost"], prefix="₹")}</b>{", " + verdict if verdict else ""}.</div>'
     )
-    cards = []
+    cards, pairs = [], []
     aff = plan.get("affordable")
     if aff:
         d = aff["contract"].get("delta")
         dtxt = fmt(abs(d), 2) if d is not None else "n/a"
         if aff.get("long_shot"):
+            pairs.append(aff)
             cards.append(card(
                 aff, "Fits your balance: long shot", "var(--wait)",
                 f"Far from the price (delta {dtxt}): it gains only if {plan.get('symbol', 'the index')} makes a big, quick move "
                 "past this strike. Most options this cheap expire worthless; risk only what you can lose fully.",
             ))
         else:
+            pairs.append(aff)
             cards.append(card(
                 aff, "Fits your balance", "var(--call)",
                 f"Further out of the money (delta {dtxt}): cheaper, "
@@ -863,13 +891,15 @@ def budget_cards(plan):
     budget = plan.get("budget")
     for w in plan.get("within_budget") or []:
         d = w["contract"].get("delta")
+        pairs.append(w)
         cards.append(card(
             w, f"Within {fmt(budget, 0, prefix='₹')} a lot", "var(--accent, var(--call))",
             f"Strongest strike for about {fmt(budget, 0, prefix='₹')} on this expiry "
             f"(delta {fmt(abs(d), 2) if d is not None else 'n/a'}).",
         ))
 
-    if cards:
+    head_len = len(lines)
+    if cards and not as_parts:
         lines.append('<div class="tickets">' + "".join(cards) + "</div>")
     if balance is not None and not fits and not aff:
         lines.append('<div class="fine">No nearby strike on this side fits your current balance.</div>')
@@ -878,6 +908,10 @@ def budget_cards(plan):
                      "without going too far out of the money (delta under 0.20).</div>")
     lines.append('<div class="fine">Costs are premium × lot size; brokerage and taxes (about ₹20–60 an order) are extra.</div>')
     lines.append("</div>")
+    if as_parts:
+        return {"head": "".join(lines[:head_len]) + "</div>",
+                "cards": list(zip(pairs, cards)),
+                "foot": '<div class="budget">' + "".join(lines[head_len:])}
     return "".join(lines)
 
 
@@ -1722,6 +1756,17 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
         if p.get("premium_stop") and not p.get("trail"):
             plan.append(f"<b>Premium stop-loss:</b> exit if the premium falls to <b>₹{fmt(p['premium_stop'])}</b> "
                         f"({config_pct()}% below your buy price).")
+
+        prot, sug = p.get("protection"), p.get("prot_suggest")
+        if prot:
+            bits = f"stop ₹{fmt(prot['stop'])}" + (f", target ₹{fmt(prot['target'])}" if prot.get("target") else "")
+            plan.insert(0, f'<span class="guard on">🛡 <b>Stop-loss at Groww:</b> {bits} '
+                           f'({"OCO" if prot["kind"] == "OCO" else "SL-M"}, {prot.get("quantity")} qty)'
+                           f'{" · trailing" if prot.get("trailing") else ""}. It fires even if this page is closed.</span>')
+        elif sug and p["trading_symbol"] in exit_room:
+            plan.insert(0, f'<span class="guard off"><b>No stop-loss at Groww yet.</b> Suggested ₹{fmt(sug["stop"])} '
+                           f'({escape(sug["why"])}). This page checks every few seconds only while it is open; '
+                           'an order at Groww protects you even when it isn\'t.</span>')
 
         notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or [])
         room = " has-exit" if p["trading_symbol"] in exit_room else ""

@@ -80,7 +80,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             "quantity": qty, "avg_price": avg, "ltp": ltp, "pnl": pnl, "pnl_pct": pnl_pct,
             "net_pnl": (round(pnl - budget.charges(avg * abs(qty), ltp * abs(qty)), 0)
                         if pnl is not None and qty > 0 else None),
-            "realised_pnl": pos.get("realised_pnl"), "product": pos.get("product"),
+            "realised_pnl": pos.get("realised_pnl"), "product": pos.get("product"), "spot": spot,
             "verdict": "HOLD", "notes": [], "stop": None, "target": None, "premium_stop": None,
             "delta": delta if isinstance(delta, (int, float)) and delta == delta else None,
             "theta": theta if isinstance(theta, (int, float)) and theta == theta else None,
@@ -156,3 +156,56 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         out.append(item)
 
     return out
+
+
+def refresh_live(item, ltp, spot, symbol, now_label=""):
+    """
+    Fast-loop update of one analysed position with a fresh premium (and index) price:
+    P&L, best price, trailing exit, premium at the index stop, and exit checks.
+    It can raise the verdict to EXIT but never softens what the full analysis said.
+    Returns a short alert text when a stop or the trailing exit is hit, else None.
+    """
+    p = dict(item)
+    if not isinstance(ltp, (int, float)) or ltp <= 0:
+        return p, None
+    qty, avg = p.get("quantity") or 0, p.get("avg_price")
+    p["ltp"] = ltp
+    if isinstance(spot, (int, float)):
+        p["spot"] = spot
+    p["live"] = True
+    if avg:
+        p["pnl"] = (ltp - avg) * qty
+        p["pnl_pct"] = (ltp / avg - 1) * 100 * (1 if qty > 0 else -1)
+        if qty > 0:
+            p["net_pnl"] = round(p["pnl"] - budget.charges(avg * qty, ltp * qty), 0)
+    if qty <= 0 or not avg:
+        return p, None
+
+    bullish = p.get("side") == "CE"
+    peak = profit_guard.update_peak(p["trading_symbol"], avg, ltp, now_label)
+    p["peak"], p["peak_at"] = peak["peak"], peak.get("at") or p.get("peak_at")
+    p["peak_pct"] = round((peak["peak"] / avg - 1) * 100, 1)
+    trail, keep, _ = profit_guard.trail_price(avg, peak["peak"])
+    if trail:
+        p["trail"], p["trail_keep_pct"] = trail, int(keep * 100)
+
+    stop = p.get("stop")
+    if stop and isinstance(p.get("delta"), (int, float)) and isinstance(spot, (int, float)):
+        p["premium_at_stop"] = round(max(ltp - abs(p["delta"]) * abs(spot - stop["level"]), 0.05), 2)
+
+    name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
+    hit = None
+    if stop and isinstance(spot, (int, float)) and ((bullish and spot <= stop["level"]) or (not bullish and spot >= stop["level"])):
+        hit = f"STOP: {symbol} {spot:,.2f} crossed the stop {stop['level']:,.2f}. Exit {name} (₹{ltp:,.2f})."
+    elif p.get("premium_stop") and ltp <= p["premium_stop"]:
+        hit = f"STOP: {name} premium ₹{ltp:,.2f} is at/below the premium stop ₹{p['premium_stop']:,.2f}."
+    elif trail and ltp <= trail:
+        hit = (f"EXIT: {name} fell from its best ₹{peak['peak']:,.2f} to ₹{ltp:,.2f}, "
+               f"below the trailing exit ₹{trail:,.2f}" + (" — the profit is gone." if ltp <= avg else ": book it."))
+    if hit:
+        if p.get("verdict") != "EXIT":
+            p["verdict"] = "EXIT"
+            p["notes"] = [hit.split(": ", 1)[1]] + list(p.get("notes") or [])
+            lot = config.SYMBOLS.get(symbol, {}).get("lot_size", 1)
+            profit_guard.exit_plan(p, lot, 100, "live check: stop or trailing exit hit")
+    return p, hit

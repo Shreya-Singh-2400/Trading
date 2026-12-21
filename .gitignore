@@ -34,3 +34,4 @@ signal_log.csv
 .position_peaks.json
 models/
 forecast_log.csv
+.protections.json

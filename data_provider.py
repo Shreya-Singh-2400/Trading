@@ -112,6 +112,22 @@ class BaseDataProvider:
     def place_option_sell(self, trading_symbol, quantity, price, product, reference):
         raise RuntimeError("Orders can only be placed with live Groww data (DATA_MODE=groww).")
 
+    def get_live_prices(self, option_symbols, index_keys):
+        """{"options": {symbol: ltp}, "index": {symbol_key: value}} in one or two quick calls."""
+        return {"options": {s: self.get_option_ltp(s) for s in option_symbols}, "index": {}}
+
+    def protect_position(self, trading_symbol, quantity, product, stop_trigger, target_price, reference):
+        raise RuntimeError("Stop-loss orders need live Groww data (DATA_MODE=groww).")
+
+    def cancel_protection(self, prot):
+        raise RuntimeError("Stop-loss orders need live Groww data (DATA_MODE=groww).")
+
+    def protection_status(self, prot):
+        return None
+
+    def move_protection(self, sym, prot, new_stop, reference):
+        raise RuntimeError("Stop-loss orders need live Groww data (DATA_MODE=groww).")
+
     # ---- shared ----
 
     def get_history(self, symbol_key, minutes, refresh=False) -> pd.DataFrame:
@@ -830,6 +846,135 @@ class GrowwDataProvider(BaseDataProvider):
             price=float(price),
             order_reference_id=reference,
         ) or {}
+
+    # ---- live prices (fast loop) ----
+
+    def get_live_prices(self, option_symbols, index_keys):
+        """Last prices of option contracts and indices, up to 50 per call (Groww live-data limit 10/s)."""
+        out = {"options": {}, "index": {}}
+        if option_symbols:
+            try:
+                r = self._call("get_ltp", segment=self._const("SEGMENT_FNO", "FNO"),
+                               exchange_trading_symbols=tuple(f"NSE_{s}" for s in option_symbols)) or {}
+                for s in option_symbols:
+                    v = r.get(f"NSE_{s}")
+                    if isinstance(v, (int, float)) and v > 0:
+                        out["options"][s] = float(v)
+            except Exception:
+                pass
+            for s in option_symbols:            # fallback: one quote each
+                if s not in out["options"]:
+                    try:
+                        q = self.get_option_quote(s)
+                        if q.get("ltp"):
+                            out["options"][s] = q["ltp"]
+                    except Exception:
+                        pass
+        if index_keys:
+            names = {k: config.SYMBOLS[k]["trading_symbol"] for k in index_keys}
+            try:
+                r = self._call("get_ltp", segment=self._const("SEGMENT_CASH", "CASH"),
+                               exchange_trading_symbols=tuple(f"NSE_{n}" for n in names.values())) or {}
+                for k, n in names.items():
+                    v = r.get(f"NSE_{n}")
+                    if isinstance(v, (int, float)) and v > 0:
+                        out["index"][k] = float(v)
+            except Exception:
+                pass
+        return out
+
+    # ---- stop-loss protection held at Groww ----
+
+    def protect_position(self, trading_symbol, quantity, product, stop_trigger, target_price, reference):
+        """
+        Protect a bought option at the broker, so it works even if this dashboard stops:
+          NRML -> OCO smart order: stop-loss (SL-M at stop_trigger) + target (LIMIT at target_price);
+                  whichever fills first cancels the other.
+          MIS  -> a plain SELL SL-M order at stop_trigger (Groww's F&O OCO needs NRML).
+        Returns {"kind": "OCO"|"SL", "id": ..., "stop": .., "target": ..}.
+        """
+        product = str(product).upper()
+        stop_s, tgt_s = f"{stop_trigger:.2f}", (f"{target_price:.2f}" if target_price else None)
+        if product == "NRML" and tgt_s:
+            r = self._call(
+                "create_smart_order",
+                smart_order_type=self._const("SMART_ORDER_TYPE_OCO", "OCO"),
+                reference_id=reference,
+                segment=self._const("SEGMENT_FNO", "FNO"),
+                trading_symbol=trading_symbol,
+                quantity=int(quantity),
+                net_position_quantity=int(quantity),
+                transaction_type=self._const("TRANSACTION_TYPE_SELL", "SELL"),
+                product_type=self._const("PRODUCT_NRML", "NRML"),
+                exchange=self._const("EXCHANGE_NSE", "NSE"),
+                duration=self._const("VALIDITY_DAY", "DAY"),
+                target={"trigger_price": tgt_s, "order_type": self._const("ORDER_TYPE_LIMIT", "LIMIT"), "price": tgt_s},
+                stop_loss={"trigger_price": stop_s,
+                           "order_type": self._const("ORDER_TYPE_STOP_LOSS_MARKET", "SL_M"), "price": None},
+            ) or {}
+            return {"kind": "OCO", "id": r.get("smart_order_id"), "status": r.get("status"),
+                    "stop": float(stop_s), "target": float(tgt_s), "quantity": int(quantity), "product": product}
+        if product not in ("MIS", "NRML"):
+            raise RuntimeError(f"Unknown product type {product!r}; set the stop-loss in the Groww app.")
+        r = self._call(
+            "place_order",
+            trading_symbol=trading_symbol,
+            quantity=int(quantity),
+            validity=self._const("VALIDITY_DAY", "DAY"),
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_FNO", "FNO"),
+            product=self._const(f"PRODUCT_{product}", product),
+            order_type=self._const("ORDER_TYPE_STOP_LOSS_MARKET", "SL_M"),
+            transaction_type=self._const("TRANSACTION_TYPE_SELL", "SELL"),
+            price=0,
+            trigger_price=float(stop_s),
+            order_reference_id=reference,
+        ) or {}
+        return {"kind": "SL", "id": r.get("groww_order_id"), "status": r.get("order_status"),
+                "stop": float(stop_s), "target": None, "quantity": int(quantity), "product": product}
+
+    def cancel_protection(self, prot):
+        if prot["kind"] == "OCO":
+            return self._call("cancel_smart_order", segment=self._const("SEGMENT_FNO", "FNO"),
+                              smart_order_type=self._const("SMART_ORDER_TYPE_OCO", "OCO"),
+                              smart_order_id=prot["id"]) or {}
+        return self._call("cancel_order", segment=self._const("SEGMENT_FNO", "FNO"),
+                          groww_order_id=prot["id"]) or {}
+
+    def move_protection(self, sym, prot, new_stop, reference):
+        """
+        Raise the stop of an existing protection.
+          SL  -> modify_order (same order, new trigger): never leaves the position unprotected.
+          OCO -> cancel, then create again with the new stop (Groww's advice for OCO changes).
+                 If the new one fails, the old values are tried again so the position isn't left bare.
+        """
+        if prot["kind"] == "SL":
+            self._call("modify_order", groww_order_id=prot["id"], segment=self._const("SEGMENT_FNO", "FNO"),
+                       quantity=int(prot["quantity"]),
+                       order_type=self._const("ORDER_TYPE_STOP_LOSS_MARKET", "SL_M"),
+                       price=0, trigger_price=float(f"{new_stop:.2f}"))
+            return dict(prot, stop=float(f"{new_stop:.2f}"))
+        self.cancel_protection(prot)
+        try:
+            return self.protect_position(sym, prot["quantity"], prot["product"], new_stop, prot.get("target"), reference)
+        except Exception:
+            self.protect_position(sym, prot["quantity"], prot["product"], prot["stop"], prot.get("target"),
+                                  reference[:-1] + "R")
+            raise
+
+    def protection_status(self, prot):
+        """Groww's status for a protection order ('ACTIVE', 'OPEN', 'TRIGGERED', 'COMPLETED', ...) or None."""
+        try:
+            if prot["kind"] == "OCO":
+                r = self._call("get_smart_order", segment=self._const("SEGMENT_FNO", "FNO"),
+                               smart_order_type=self._const("SMART_ORDER_TYPE_OCO", "OCO"),
+                               smart_order_id=prot["id"]) or {}
+                return r.get("status")
+            r = self._call("get_order_status", groww_order_id=prot["id"],
+                           segment=self._const("SEGMENT_FNO", "FNO")) or {}
+            return r.get("order_status")
+        except Exception:
+            return None
 
     def get_order_status(self, groww_order_id):
         return self._call(
