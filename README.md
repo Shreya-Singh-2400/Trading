@@ -341,6 +341,7 @@ Top to bottom:
 | `ALLOW_ORDERS` | `0` | `1` shows Buy / Exit buttons (with confirm) |
 | `ORDER_MAX_LOTS` | `2` | Most lots per order from the dashboard |
 | `NIFTY_BUDGET`, `BANKNIFTY_BUDGET` | `5000`, `10000` | Per-lot budget for the "within budget" pick |
+| `BROKERAGE_PER_ORDER` | `20` | Used to show P&L after charges (brokerage, STT, exchange fees, GST, stamp duty, estimated) |
 
 Everything else (thresholds, timings, lot sizes) is in `config.py`. Lot sizes: NIFTY 65,
 BANKNIFTY 30 (NSE revision for contracts from January 2026).

@@ -198,3 +198,20 @@ def exit_price(quote, expected=None):
     if expected and abs(raw / expected - 1) > 0.30:
         return None
     return max(round(math.floor(raw / 0.05) * 0.05, 2), 0.05)
+
+
+def charges(buy_value, sell_value):
+    """
+    Approximate Groww charges for one option round trip (buy + sell), in rupees:
+    brokerage Rs 20 per order, STT 0.1% of the sell premium, exchange fees
+    0.03503% of turnover, SEBI fee, GST 18% on brokerage + fees, stamp duty
+    0.003% of the buy. An estimate; the contract note has the exact figure.
+    """
+    turnover = buy_value + sell_value
+    brokerage = config.BROKERAGE_PER_ORDER * 2
+    exchange = 0.0003503 * turnover
+    sebi = turnover * 10 / 1e7
+    gst = 0.18 * (brokerage + exchange + sebi)
+    stt = 0.001 * sell_value
+    stamp = 0.00003 * buy_value
+    return round(brokerage + exchange + sebi + gst + stt + stamp, 2)
