@@ -1434,33 +1434,45 @@ def full_analysis(overall, timeframes):
 
 
 INDEX_THEMES = {
-    # NIFTY keeps the original teal look; BANKNIFTY gets a warm violet / amber one
+    # Green and red are kept for profit / loss only, so neither index uses them for its look
+    "NIFTY": {
+        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(59, 130, 246, 0.26), transparent 62%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(99, 102, 241, 0.22), transparent 60%),"
+               "radial-gradient(800px 600px at 50% 115%, rgba(14, 165, 233, 0.10), transparent 60%),"
+               "linear-gradient(180deg, #0D1628 0%, #091120 100%)"),
+        "accent": "#60A5FA", "rgb": "96,165,250",
+    },
     "BANKNIFTY": {
         "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(168, 85, 247, 0.26), transparent 62%),"
                "radial-gradient(900px 520px at 108% 6%, rgba(245, 158, 11, 0.20), transparent 60%),"
                "radial-gradient(800px 600px at 50% 115%, rgba(236, 72, 153, 0.10), transparent 60%),"
                "linear-gradient(180deg, #17122A 0%, #0F0B1E 100%)"),
-        "accent": "#C084FC",
+        "accent": "#C084FC", "rgb": "192,132,252",
     },
 }
 
 
 def index_theme(symbol):
-    """Watermark with the index name for both; BANKNIFTY also gets its own background and switch colour."""
-    t = INDEX_THEMES.get(symbol)
-    tint = "rgba(192,132,252,.045)" if t else "rgba(61,220,151,.04)"
+    """Each index has its own background, watermark and accent (switch, style tabs, round buttons)."""
+    t = INDEX_THEMES.get(symbol) or INDEX_THEMES["NIFTY"]
+    a, rgb = t["accent"], t["rgb"]
     css = (
         f".stApp::before {{ content: '{escape(symbol)}'; position: fixed; left: 50%; top: 4.2rem; transform: translateX(-50%);"
-        f" font: 800 7.5rem/1 Inter, sans-serif; color: {tint}; letter-spacing: .04em; pointer-events: none;"
+        f" font: 800 7.5rem/1 Inter, sans-serif; color: rgba({rgb},.045); letter-spacing: .04em; pointer-events: none;"
         " z-index: 0; white-space: nowrap; }"
+        f".stApp {{ background: {t['bg']} !important; background-attachment: fixed !important; }}"
+        # selected index and selected trade style
+        f"[data-testid='stButtonGroup'] button[aria-checked='true'],"
+        f"button[kind='segmented_controlActive'] {{ border-color: {a} !important;"
+        f" color: {a} !important; background: rgba({rgb},.14) !important; }}"
+        # round refresh button and left-pane arrows
+        f".st-key-refresh_btn button, [data-testid='stExpandSidebarButton'], [data-testid='stSidebarCollapseButton'] button"
+        f" {{ border-color: rgba({rgb},.45) !important;"
+        f" background: radial-gradient(circle at 30% 30%, rgba({rgb},.28), rgba({rgb},.06)) !important;"
+        f" box-shadow: 0 0 14px rgba({rgb},.18) !important; }}"
+        f".st-key-refresh_btn button span, [data-testid='stExpandSidebarButton'] span,"
+        f" [data-testid='stSidebarCollapseButton'] button span {{ color: {a} !important; }}"
     )
-    if t:
-        css += (
-            f".stApp {{ background: {t['bg']} !important; background-attachment: fixed !important; }}"
-            f".st-key-index_row [data-testid='stButtonGroup'] button[aria-checked='true'],"
-            f".st-key-index_row button[kind='segmented_controlActive'] {{ border-color: {t['accent']} !important;"
-            f" color: {t['accent']} !important; background: rgba(192,132,252,.14) !important; }}"
-        )
     return f"<style>{css}</style>"
 
 

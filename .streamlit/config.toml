@@ -8,7 +8,7 @@ gatherUsageStats = false
 
 [theme]
 base = "dark"
-primaryColor = "#3DDC97"
+primaryColor = "#60A5FA"   # blue: green and red are kept for profit / loss
 backgroundColor = "#0E1726"
 secondaryBackgroundColor = "#16233A"
 textColor = "#EAF0F8"
