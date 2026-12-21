@@ -163,6 +163,7 @@ TRADE_BUDGET = {
     "NIFTY": float(os.getenv("NIFTY_BUDGET", "5000") or 5000),
     "BANKNIFTY": float(os.getenv("BANKNIFTY_BUDGET", "10000") or 10000),
 }
+BROKERAGE_PER_ORDER = float(os.getenv("BROKERAGE_PER_ORDER", "20") or 20)   # Groww F&O: Rs 20 per order
 LIMIT_BUFFER_PCT = 1.0        # limit price this % above the last price when no ask is quoted
 CHEAPEST_DELTA = 0.20         # cheaper strikes below this |delta| are shown only as a marked "long shot"
 LONG_SHOT_DELTA = 0.05        # ...and never below this

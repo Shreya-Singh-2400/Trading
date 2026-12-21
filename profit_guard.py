@@ -342,6 +342,28 @@ def apply(item, result, spot, now_label, lot=1):
                 if pct < 50:
                     pct, why = 50, "target reached: lock half, trail the rest"
 
+    # Losing positions: if holding is expected to lose more (often time decay near expiry), say so.
+    # Exit charges are paid whenever you sell, now or later, so they don't change hold-vs-sell.
+    if gain <= 0:
+        hv = hold_value(item, result, spot, [], lot)
+        if hv:
+            item["hold_value"] = hv
+            if hv["ev"] < 0:
+                days_left = None
+                if item.get("expiry") and result.get("asof") is not None:
+                    import pandas as pd
+                    days_left = (pd.Timestamp(item["expiry"]).date() - pd.Timestamp(result["asof"]).date()).days
+                lots_held = max(item["quantity"] // max(int(lot), 1), 1)
+                item["notes"] = [f"Holding is expected to lose about ₹{-hv['ev']:,.0f} more a lot in 30 minutes"
+                                 + (" (mostly time decay: it expires " + ("tomorrow" if days_left == 1 else "today") + ")"
+                                    if days_left is not None and days_left <= 1 else "")
+                                 + ". Exiting now limits the loss."] + [
+                    n for n in item["notes"] if not n.startswith("Nothing against")]
+                if item["verdict"] in ("HOLD", "TIGHTEN"):
+                    item["verdict"] = "EXIT" if days_left is not None and days_left <= 1 else "WATCH"
+                exit_plan(item, lot, 100, "holding is expected to lose more than exiting now")
+        return
+
     # Expected value of holding decides how much to keep, whenever you're in profit
     if gain > 0:
         signs_now = pullback_signs(bullish, result, spot, item.get("product")) if gain >= SIGNS_FROM_PCT else []
@@ -371,7 +393,14 @@ def apply(item, result, spot, now_label, lot=1):
 
     rest = [n for n in item["notes"] if not n.startswith("Nothing against")]
     if book:
-        item["verdict"] = "BOOK_PROFIT"
+        net = item.get("net_pnl")
+        if net is not None and net <= 0:
+            # The gross gain is smaller than the charges: this is cutting a small loss, not booking profit
+            item["verdict"] = "EXIT"
+            book.insert(0, f"Up ₹{item['pnl']:,.0f} before charges but about −₹{-net:,.0f} after them. Holding is "
+                           "still expected to do worse, so exiting now loses the least.")
+        else:
+            item["verdict"] = "BOOK_PROFIT"
         item["notes"] = book + rest
     elif notes:
         item["notes"] = notes + rest

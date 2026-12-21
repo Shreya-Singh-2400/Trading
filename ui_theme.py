@@ -337,6 +337,7 @@ CSS = """
 [class*="st-key-posexit_"] { margin: -4.1rem 1.1rem 1.2rem auto; width: max-content; position: relative; z-index: 3; }
 [class*="st-key-posexit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
 [class*="st-key-posexit_"] button:hover { background: rgba(255,107,127,.22); }
+.pos small.net { color: var(--muted); font-size: .74rem; font-weight: 500; }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
 .premiums .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
@@ -1689,6 +1690,9 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
         if isinstance(pnl, (int, float)):
             colour = "var(--call)" if pnl >= 0 else "var(--put)"
             pnl_html = f'<span style="color:{colour}">{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)</span>'
+            net = p.get("net_pnl")
+            if isinstance(net, (int, float)):
+                pnl_html += (f'<br><small class="net">after charges ≈ {"+" if net >= 0 else "−"}₹{abs(net):,.0f}</small>')
 
         plan = []
         if p.get("stop"):

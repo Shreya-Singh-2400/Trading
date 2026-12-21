@@ -16,6 +16,7 @@ note, because their risk works the other way round.
 
 import re
 
+import budget
 import config
 import profit_guard
 
@@ -77,6 +78,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         item = {
             "trading_symbol": sym, "strike": strike, "side": side, "expiry": expiry,
             "quantity": qty, "avg_price": avg, "ltp": ltp, "pnl": pnl, "pnl_pct": pnl_pct,
+            "net_pnl": (round(pnl - budget.charges(avg * abs(qty), ltp * abs(qty)), 0)
+                        if pnl is not None and qty > 0 else None),
             "realised_pnl": pos.get("realised_pnl"), "product": pos.get("product"),
             "verdict": "HOLD", "notes": [], "stop": None, "target": None, "premium_stop": None,
             "delta": delta if isinstance(delta, (int, float)) and delta == delta else None,
