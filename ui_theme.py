@@ -332,6 +332,11 @@ CSS = """
 .cc-lab { font: 600 8.5px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .cc-lab.mute { fill: rgba(147,164,190,.85); font-weight: 500; }
 .cc-lab.dark { fill: #06140D; }
+/* Exit button sits inside the bottom-right of its position card */
+.pos.has-exit { padding-bottom: 3.6rem !important; }
+[class*="st-key-posexit_"] { margin: -4.1rem 1.1rem 1.2rem auto; width: max-content; position: relative; z-index: 3; }
+[class*="st-key-posexit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
+[class*="st-key-posexit_"] button:hover { background: rgba(255,107,127,.22); }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
 .premiums .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
@@ -1663,8 +1668,10 @@ VERDICT_STYLE = {
 }
 
 
-def positions_cards(symbol, positions, error=None):
-    """One card per open position on this index, with its exit plan."""
+def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
+    """One card per open position on this index, with its exit plan.
+    as_list: return [(position, html)] so the page can put each card's Exit button inside it.
+    exit_room: trading symbols whose card leaves space at the bottom for that button."""
 
     if error:
         return f'<p class="asof">Couldn\'t read your positions: {escape(str(error))}</p>'
@@ -1672,6 +1679,7 @@ def positions_cards(symbol, positions, error=None):
         return ""
 
     cards = ['<div class="section-title">Your open positions</div>']
+    pairs = []
     for p in positions:
         word, tone = VERDICT_STYLE.get(p["verdict"], ("Hold", "var(--muted)"))
         name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
@@ -1712,8 +1720,9 @@ def positions_cards(symbol, positions, error=None):
                         f"({config_pct()}% below your buy price).")
 
         notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or [])
+        room = " has-exit" if p["trading_symbol"] in exit_room else ""
         cards.append(html(
-            f'<div class="pos" style="--tone:{tone}">',
+            f'<div class="pos{room}" style="--tone:{tone}">',
             f'<div class="head"><span class="name">{escape(name)}</span><span class="verdict">{word}</span></div>',
             f'<div class="meta">{exp}{escape(str(p.get("product") or ""))} {escape(p["trading_symbol"])}</div>',
             '<div class="row">',
@@ -1726,6 +1735,9 @@ def positions_cards(symbol, positions, error=None):
             f"<ul>{notes}</ul>" if notes else "",
             "</div>",
         ))
+        pairs.append((p, cards[-1]))
+    if as_list:
+        return pairs
     return "".join(cards)
 
 

@@ -248,40 +248,52 @@ def orders_blocked_reason(market_open):
     return None
 
 
-def exit_panel(result, market_open):
-    """Exit buttons for bought positions: Exit -> confirm box -> one SELL LIMIT for the chosen quantity."""
-    longs = [p for p in result.get("positions") or [] if (p.get("quantity") or 0) > 0]
-    if not longs:
+def positions_with_exits(result, market_open):
+    """Each position card with its own Exit button inside it; the confirm box opens right under that card."""
+    positions = result.get("positions") or []
+    error = result.get("positions_error")
+    if error or not positions:
+        st.markdown(ui.positions_cards(symbol, positions, error), unsafe_allow_html=True)
         return
-
     blocked = orders_blocked_reason(market_open)
+    longs = {p["trading_symbol"] for p in positions if (p.get("quantity") or 0) > 0}
+    st.markdown('<div class="section-title">Your open positions</div>', unsafe_allow_html=True)
+    for p, card in ui.positions_cards(symbol, positions, as_list=True, exit_room=longs):
+        st.markdown(card, unsafe_allow_html=True)
+        if p["trading_symbol"] in longs:
+            exit_controls(p, blocked)
+    if blocked:
+        st.caption(blocked.replace("buying", "exiting").replace("Buying", "Exiting"))
+
+
+def exit_controls(p, blocked):
+    """Exit button for one bought position -> confirm box -> one SELL LIMIT for the chosen quantity."""
     key = f"exit_draft_{symbol}"
     draft = st.session_state.get(key)
     lot = config.SYMBOLS[symbol].get("lot_size", 1)
+    sym = p["trading_symbol"]
+    name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else sym
 
-    if not draft:
-        cols = st.columns(min(len(longs), 3))
-        for i, p in enumerate(longs):
-            name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
-            if cols[i % len(cols)].button(f"Exit {name} ({p['quantity']:.0f} qty)", key=f"exit_{p['trading_symbol']}",
-                                          width="stretch", disabled=bool(blocked), icon=":material/logout:"):
-                try:
-                    quote = provider.get_option_quote(p["trading_symbol"])
-                except Exception as exc:
-                    st.error(f"Couldn't get a fresh price: {exc}")
-                    return
-                price = budget.exit_price(quote, expected=p.get("ltp"))
-                if not price:
-                    st.error("No sensible live price for this contract right now. Press Refresh and try again.")
-                    return
-                st.session_state[key] = {
-                    "trading_symbol": p["trading_symbol"], "label": name, "held": int(p["quantity"]),
-                    "price": price, "avg": p.get("avg_price"), "product": p.get("product"), "created": time.time(),
-                    "suggested": int(p.get("exit_qty") or p["quantity"]),
-                }
-                st.rerun(scope="fragment")
-        if blocked:
-            st.caption(blocked.replace("buying", "exiting").replace("Buying", "Exiting"))
+    with st.container(key=f"posexit_{sym}"):
+        if st.button(f"Exit {p['quantity']:.0f} qty", key=f"exit_{sym}", disabled=bool(blocked) or bool(draft),
+                     icon=":material/logout:"):
+            try:
+                quote = provider.get_option_quote(sym)
+            except Exception as exc:
+                st.error(f"Couldn't get a fresh price: {exc}")
+                return
+            price = budget.exit_price(quote, expected=p.get("ltp"))
+            if not price:
+                st.error("No sensible live price for this contract right now. Press Refresh and try again.")
+                return
+            st.session_state[key] = {
+                "trading_symbol": sym, "label": name, "held": int(p["quantity"]),
+                "price": price, "avg": p.get("avg_price"), "product": p.get("product"), "created": time.time(),
+                "suggested": int(p.get("exit_qty") or p["quantity"]),
+            }
+            st.rerun(scope="fragment")
+
+    if not draft or draft["trading_symbol"] != sym:
         return
 
     with st.container(border=True):
@@ -289,7 +301,7 @@ def exit_panel(result, market_open):
         step = lot if draft["held"] % lot == 0 else 1
         default = min(max(draft.get("suggested") or draft["held"], step), draft["held"])
         qty = st.number_input("Quantity to sell", min_value=step, max_value=draft["held"], value=default,
-                              step=step, key=f"exit_qty_{symbol}")
+                              step=step, key=f"exit_qty_{sym}")
         if default < draft["held"]:
             st.caption(f"Pre-filled with the suggested partial exit ({default} of {draft['held']}); change it if you like.")
         value = qty * draft["price"]
@@ -304,8 +316,8 @@ def exit_panel(result, market_open):
             st.warning("This price is over a minute old. Cancel and press Exit again.")
         c1, c2 = st.columns(2)
         confirm = c1.button("Confirm exit", type="primary", width="stretch", disabled=stale or bool(blocked),
-                            key=f"confirm_exit_{symbol}")
-        if c2.button("Cancel", width="stretch", key=f"cancel_exit_{symbol}"):
+                            key=f"confirm_exit_{sym}")
+        if c2.button("Cancel", width="stretch", key=f"cancel_exit_{sym}"):
             st.session_state.pop(key, None)
             st.rerun(scope="fragment")
 
@@ -500,8 +512,7 @@ def live_view(force):
             st.toast(f"Laptop shuts down at {off_at:%H:%M}, in {max(mins, 0)} min.", icon=":material/power_settings_new:", duration="long")
             st.html(ui.alert_script(f"Laptop shuts down at {off_at:%H:%M}", urgent=True, nonce=time.time()), unsafe_allow_javascript=True)
 
-    st.markdown(ui.positions_cards(symbol, result.get("positions"), result.get("positions_error")), unsafe_allow_html=True)
-    exit_panel(result, market_open)
+    positions_with_exits(result, market_open)
     # 1. What's likely next
     st.markdown(ui.forecast_card(symbol, result.get("forecast"), result.get("forecast_status"),
                                  forecast_live(symbol, result.get("forecast"))), unsafe_allow_html=True)
