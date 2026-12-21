@@ -15,6 +15,8 @@ The money figures are premium x lot size and leave out brokerage and taxes
 
 import math
 
+import pandas as pd
+
 import config
 
 
@@ -140,6 +142,12 @@ def buy_plan(rec, chains, balance, symbol_key, today=None):
         affordable = _option(cheaper, lot, balance) if cheaper else None
         if affordable:
             affordable["long_shot"] = far
+
+    # BTST: never offer a contract that expires today or tomorrow (overnight decay / expiry-day swings)
+    if rec.get("mode") == "btst" and today:
+        t0 = pd.Timestamp(str(today)[:10])
+        chains = [c for c in chains if c and c.get("expiry")
+                  and (pd.Timestamp(str(c["expiry"])[:10]) - t0).days > 1]
 
     # Picks within your per-lot budget (e.g. Rs 10,000), one per loaded expiry
     budget = config.TRADE_BUDGET.get(symbol_key)

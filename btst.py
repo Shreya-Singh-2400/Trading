@@ -47,9 +47,11 @@ def gap_history(daily, bullish, loc_threshold):
         return {"n": int(len(sample))}
 
     favourable = (sample > 0) if bullish else (sample < 0)
+    fav = sample[favourable]
     return {
         "n": int(len(sample)),
         "hit_rate": round(float(favourable.mean()) * 100),
+        "avg_fav_gap_pct": round(float(fav.abs().mean()), 2) if len(fav) else None,
         "avg_gap_pct": round(float(sample.mean()), 2),
         "avg_abs_gap_pct": round(float(sample.abs().mean()), 2),
         "worst_gap_pct": round(float(sample.min() if bullish else sample.max()), 2),
@@ -138,17 +140,42 @@ def btst_recommend(symbol, one_min, daily, stats, overall, long_term,
         warnings.append("No daily history available to check past gaps.")
 
     # ---- levels: tomorrow's open is what matters ----
-    avg_gap = (hist or {}).get("avg_abs_gap_pct") or 0.3
-    stop = lo if bullish else hi
-    target = price * (1 + avg_gap / 100) if bullish else price * (1 - avg_gap / 100)
+    # Stop: beyond the afternoon's swing (last 45 min), not the whole day's high / low,
+    # and never inside normal overnight gap noise (half the average gap)
+    gap_pts = price * ((hist or {}).get("avg_abs_gap_pct") or 0.3) / 100
+    swing = None
+    if one_min is not None and len(one_min):
+        t = one_min[pd.to_datetime(one_min["timestamp"]).dt.date == now.date()].tail(config.BTST_SWING_MIN)
+        if len(t) >= 10:
+            swing = float(t["low"].min()) if bullish else float(t["high"].max())
+    if swing is None:
+        swing = lo if bullish else hi
+    buffer = 0.1 * gap_pts
+    stop = swing - buffer if bullish else swing + buffer
+    min_d = 0.5 * gap_pts
+    if abs(price - stop) < min_d:
+        stop = price - min_d if bullish else price + min_d
+    stop = max(stop, lo) if bullish else min(stop, hi)     # never beyond today's high / low
+    stop_name = (f"the last {config.BTST_SWING_MIN} minutes' {'low' if bullish else 'high'}"
+                 if swing not in (lo, hi) else f"today's {'low' if bullish else 'high'}")
+    # Target: the typical gap on past days that went the right way
+    fav_gap = (hist or {}).get("avg_fav_gap_pct") or (hist or {}).get("avg_abs_gap_pct") or 0.3
+    target = price * (1 + fav_gap / 100) if bullish else price * (1 - fav_gap / 100)
+    risk_pts, reward_pts = abs(price - stop), abs(target - price)
     base["levels"] = {
         "spot": round(price, 2), "stop": round(stop, 2), "target": round(target, 2),
-        "atr_15m": round(abs(price - stop), 2), "risk_label": "Risk (to today's " + ("low)" if bullish else "high)"),
-        "premium_target_mult": abs(target - price) / max(abs(price - stop), 1e-6),
+        "atr_15m": round(risk_pts, 2), "risk_label": f"Risk (to {stop_name})",
+        "premium_target_mult": reward_pts / max(risk_pts, 1e-6),
+        "reward_risk": round(reward_pts / max(risk_pts, 1e-6), 2),
     }
+    if reward_pts < config.BTST_MIN_REWARD_RISK * risk_pts:
+        blockers.append(
+            f"Not worth it: the usual gap ({reward_pts:,.0f} points) is smaller than the risk to the stop "
+            f"({risk_pts:,.0f} points). You'd need to be right far more often than history shows."
+        )
     warnings.append(
         f"Plan: exit after tomorrow's open (09:15-09:30). If it opens {'below' if bullish else 'above'} "
-        f"today's {'low' if bullish else 'high'} ({stop:,.2f}), exit at once. You can't stop a gap overnight; "
+        f"{stop:,.2f} ({stop_name}), exit at once. A gap can open straight past the stop, so the loss can be bigger; "
         "size for the worst gap."
     )
 
@@ -157,6 +184,9 @@ def btst_recommend(symbol, one_min, daily, stats, overall, long_term,
 
     base["points"] = points
     _time_note(now, real_clock, warnings, blockers)
+    if real_clock and (now.hour, now.minute) < _hhmm(config.BTST_START) and not blockers:
+        blockers.append(f"Building: leaning {'call' if bullish else 'put'} so far, but BTST is decided after "
+                        f"{config.BTST_START}. A late move can still change it.")
 
     if blockers:
         return base
@@ -180,6 +210,13 @@ def btst_recommend(symbol, one_min, daily, stats, overall, long_term,
     warnings += [w for w in extra if "next expiry" not in w.lower()]
     if contract:
         contract["why"] = "Later expiry so overnight time decay hurts less."
+        lot = config.SYMBOLS.get(symbol, {}).get("lot_size", 1)
+        prem, d = contract.get("ltp"), contract.get("delta")
+        if isinstance(prem, (int, float)) and isinstance(d, (int, float)):
+            lose = min(abs(d) * risk_pts, prem) * lot
+            win = abs(d) * reward_pts * lot
+            reasons.append(f"Per lot: about +₹{win:,.0f} if the usual gap comes, about −₹{lose:,.0f} at the stop "
+                           "(more if it gaps past it), before charges.")
     return base
 
 
