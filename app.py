@@ -421,7 +421,7 @@ def stoploss_controls(p, blocked, row):
                     st.error(f"Couldn't cancel: {exc}. Cancel it in the Groww app.")
                 st.rerun(scope="fragment")
             return
-        if not sug:
+        if not sug or not sug.get("stop"):
             return
         if st.button(f"Place stop-loss at ₹{sug['stop']:,.2f}", key=f"sl_{sym}", disabled=bool(blocked) or bool(draft),
                      icon=":material/shield:", help="An order that sits at Groww and sells this position if the "
@@ -706,19 +706,23 @@ _BRIEFS = _brief_store()
 
 @st.fragment(run_every=config.AUTO_REFRESH_SECONDS if auto else None)
 def live_view(force):
-    result = fetch(force)
+    # Everything that appears only sometimes (warnings, alert sounds) goes inside containers that are
+    # always there. The positions section re-runs on its own every few seconds and finds its place by
+    # position on the page: if an element came and went above it, it would draw into the wrong spot
+    # (this is what put a position card over the bell).
+    with st.container():
+        result = fetch(force)
     overall = result["overall"]
     timeframe_analysis = result["timeframes"]
 
     pending = st.session_state.pop("pending_alerts", None)
+    alert_box = st.container()
     if pending:
-        urgent = any(w in m for m in pending for w in ("STOP", "TARGET", "Exit", "EXIT", "exiting", "turned", "LOSS", "BOOK PROFIT"))
+        alert_box.html(ui.alert_script(" | ".join(pending), urgent=any(
+            w in m for m in pending for w in ("STOP", "TARGET", "Exit", "EXIT", "exiting", "turned", "LOSS", "BOOK PROFIT")),
+            nonce=time.time()), unsafe_allow_javascript=True)
         for m in pending:
             st.toast(m, icon=":material/notifications_active:", duration="long")
-        st.html(
-            ui.alert_script(" | ".join(pending), urgent=urgent, nonce=time.time()),
-            unsafe_allow_javascript=True,
-        )
 
     asof = result["asof"]
     market_open = (
@@ -748,11 +752,13 @@ def live_view(force):
                 st.markdown('<div class="bell-list">' + "".join(
                     f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in placed) + "</div>", unsafe_allow_html=True)
 
+    shutdown_box = st.container()
     off_at = laptop_power.status(now_ist())
     if not off_at:   # the daily shutdown, once it's within 30 minutes
         daily = laptop_power.next_daily(now_ist())
         off_at = daily if daily and (daily - now_ist()).total_seconds() <= 1800 else None
     if off_at:
+      with shutdown_box:
         mins = int((off_at - now_ist()).total_seconds() // 60)
         st.warning(f"Laptop shuts down at {off_at:%H:%M} (in {max(mins, 0)} min). Cancel it under *Laptop* in the left pane.", icon=":material/power_settings_new:")
         warned = st.session_state.setdefault("shutdown_warned", set())
@@ -761,7 +767,8 @@ def live_view(force):
             st.toast(f"Laptop shuts down at {off_at:%H:%M}, in {max(mins, 0)} min.", icon=":material/power_settings_new:", duration="long")
             st.html(ui.alert_script(f"Laptop shuts down at {off_at:%H:%M}", urgent=True, nonce=time.time()), unsafe_allow_javascript=True)
 
-    positions_with_exits(result, market_open)
+    with st.container(key="positions_box"):
+        positions_with_exits(result, market_open)
     # 1. What's likely next
     st.markdown(ui.forecast_card(symbol, result.get("forecast"), result.get("forecast_status"),
                                  forecast_live(symbol, result.get("forecast"))), unsafe_allow_html=True)

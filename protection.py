@@ -105,8 +105,15 @@ def suggest(p):
         options.append((struct, f"chart stop: index {name}"))
     if p.get("trail"):
         options.append((p["trail"], f"trailing exit (keeps {p.get('trail_keep_pct', '')}% of the best gain)"))
+    # A stop the premium has already fallen through is no use as an order; say so and use what's left
+    passed = [(v, w) for v, w in options if v >= ltp * (1 - GAP_PCT / 100)]
+    options = [(v, w) for v, w in options if v < ltp * (1 - GAP_PCT / 100)]
+    if passed:
+        names = ", ".join(f"{w.split(' (')[0]} at ₹{v:,.2f}" for v, w in passed)
+        note = (note + " " if note else "") + f"Already passed: {names}."
     if not options:
-        return None
+        return {"stop": None, "target": None, "why": "every stop is already passed", "note":
+                (note or "") + " The plan says exit; there's no sensible stop-loss to place below the price."}
     stop, why = max(options)
     if why.startswith("30%") and stop >= ltp * 0.97:
         note = (note + " " if note else "") + "The 30% max-loss limit is almost reached."
