@@ -268,7 +268,8 @@ def exit_plan(item, lot, pct, why):
     if keep:
         text += f", keep {keep} with the trailing exit"
     if lots == 1 and pct < 100:
-        text = "Only 1 lot, so it can't be split: book it, or hold with the trailing exit"
+        text = ("Only 1 lot, so it can't be split: book it" if pct >= 50 else
+                "Only 1 lot, so it can't be split: hold it with the trailing exit")
     item.update(exit_qty=n * lot, exit_lots=n, lots_held=lots, exit_pct=pct, exit_text=f"{text} ({why}).")
 
 
@@ -297,9 +298,19 @@ def apply(item, result, spot, now_label, lot=1):
     pct, why = 0, ""
 
     book, notes = [], []
+    if trail and ltp <= trail and ltp <= avg:
+        # The profit is gone: this is now an exit to stop a loss, not profit booking
+        item["verdict"] = "EXIT"
+        item["notes"] = [f"The profit is gone: the premium fell from its best ₹{peak['peak']:,.2f} back to "
+                         f"₹{ltp:,.2f}, below your buy price ₹{avg:,.2f} (trailing exit was ₹{trail:,.2f}). "
+                         "Exit so it doesn't turn into a bigger loss."] + [
+            n for n in item["notes"] if not n.startswith("Nothing against")]
+        exit_plan(item, lot, 100, "the profit has turned into a loss")
+        return
     if trail and ltp <= trail:
-        pct, why = (75, "trailing exit hit; the day trend still favours you, so keep a small runner") if trend_with_me \
-            else (100, "trailing exit hit")
+        one_lot = item["quantity"] // max(int(lot), 1) <= 1
+        pct, why = (75, "trailing exit hit; the day trend still favours you, so keep a small runner") \
+            if trend_with_me and not one_lot else (100, "trailing exit hit")
         book.append(f"Premium fell from its best ₹{peak['peak']:,.2f} to ₹{ltp:,.2f}, below your trailing exit "
                     f"₹{trail:,.2f}: book what's left of the profit.")
 
@@ -347,7 +358,8 @@ def apply(item, result, spot, now_label, lot=1):
             if 0 < pct < 100 and int(lots_held * pct / 100 + 0.5) == 0 and not why.startswith(("intraday", "trailing", "target")):
                 pct = 0      # less than half a lot: not worth a sale
             if pct >= 50 and not book:
-                book.append(f"Holding is worth only about ₹{hv['ev']:,.0f} a lot now: book most of it.")
+                worth = f"₹{hv['ev']:,.0f}" if hv["ev"] >= 0 else f"−₹{-hv['ev']:,.0f}"
+                book.append(f"Holding is worth only about {worth} a lot now: book most of it.")
             elif 0 < pct < 50 and item["verdict"] == "HOLD":
                 item["verdict"] = "TIGHTEN"
                 notes.insert(0, "In profit; the odds favour taking some off.")
