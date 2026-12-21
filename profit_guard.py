@@ -76,6 +76,50 @@ def update_peak(sym, avg, ltp, now_label):
     return rec
 
 
+SWING_BARS = 3        # the stop goes beyond the extreme of the last 3 closed 5-min candles
+STOP_BUFFER_ATR = 0.25  # ...plus a quarter of a typical 5-min candle
+MIN_STOP_ATR = 1.0      # ...and never closer than one typical 5-min candle to the price
+MAX_STOP_ATR = 2.0      # ...nor further than two (caps the loss when the swing is far away)
+
+
+def structure_stop(bullish, c5, spot, atr5):
+    """
+    Index stop for a bought option from price structure (the lead's rule: previous candles / a level):
+      CALL: below the lowest low of the last 3 closed 5-min candles, minus a buffer
+      PUT : above the highest high of the last 3, plus a buffer
+    and at least one typical 5-min candle (ATR) away from the price, so normal wiggles don't hit it.
+    Returns {"level", "name"} or None.
+    """
+    if not c5 or not isinstance(spot, (int, float)) or not atr5:
+        return None
+    bars = c5[-SWING_BARS:]
+    if bullish:
+        ext = min(b["low"] for b in bars)
+        level = ext - STOP_BUFFER_ATR * atr5
+        name = f"below the last {len(bars)} five-min candles' low {ext:,.2f}"
+        if level > spot - MIN_STOP_ATR * atr5:
+            level, name = spot - MIN_STOP_ATR * atr5, "one typical 5-min candle below the price (the swing low is too close)"
+        if level < spot - MAX_STOP_ATR * atr5:
+            level, name = spot - MAX_STOP_ATR * atr5, f"capped at 2 typical 5-min candles (the swing low {ext:,.2f} is too far)"
+    else:
+        ext = max(b["high"] for b in bars)
+        level = ext + STOP_BUFFER_ATR * atr5
+        name = f"above the last {len(bars)} five-min candles' high {ext:,.2f}"
+        if level < spot + MIN_STOP_ATR * atr5:
+            level, name = spot + MIN_STOP_ATR * atr5, "one typical 5-min candle above the price (the swing high is too close)"
+        if level > spot + MAX_STOP_ATR * atr5:
+            level, name = spot + MAX_STOP_ATR * atr5, f"capped at 2 typical 5-min candles (the swing high {ext:,.2f} is too far)"
+    return {"level": round(level, 2), "name": name}
+
+
+def premium_at(ltp, delta, spot, level, bullish):
+    """Option premium when the index reaches `level` (delta estimate). Above ltp means the level is already passed."""
+    if not all(isinstance(x, (int, float)) for x in (ltp, delta, spot, level)):
+        return None
+    room = (spot - level) if bullish else (level - spot)   # points left before the stop; negative = crossed
+    return round(max(ltp - abs(delta) * room, 0.05), 2)
+
+
 def ratchet_stop(sym, avg, stop, bullish):
     """
     The index stop only ever moves in your favour: up for calls, down for puts.
@@ -86,10 +130,10 @@ def ratchet_stop(sym, avg, stop, bullish):
     data = _load()
     key = f"{sym}|{avg:.2f}"
     rec = data.setdefault(key, {"peak": 0, "at": "", "seen": time.time()})
-    best = rec.get("stop")
+    best = rec.get("sstop")      # structure stop (v2); the old nearest-level "stop" is ignored
     better = best is None or (stop["level"] > best["level"] if bullish else stop["level"] < best["level"])
     if better:
-        rec["stop"] = {"level": stop["level"], "name": stop["name"]}
+        rec["sstop"] = {"level": stop["level"], "name": stop["name"]}
         _save(data)
         return stop
     return {"level": best["level"], "name": f"{best['name']}, raised earlier" if bullish else f"{best['name']}, lowered earlier",
