@@ -322,7 +322,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         import forecast_signal
         fc_status = fmod.STATUS.get(symbol_key)
         if real and provider.name != "dummy":
-            fc = fmod.predict(symbol_key, last_5m, daily)
+            fc = fmod.predict(symbol_key, last_5m, daily, fmod.fetch_extra(provider, symbol_key))
             if fc:
                 fmod.log_forecast(symbol_key, fc)
                 fmod.score_log(symbol_key, one_min)

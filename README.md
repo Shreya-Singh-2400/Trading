@@ -338,7 +338,7 @@ Top to bottom:
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Use `claude-sonnet-5-5` for deeper, slower answers |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | | Fallback if no Anthropic key |
 | `APP_PASSWORD` | | Password for the page (needed for phone access and for orders) |
-| `AUTO_REFRESH_SECONDS` | `60` | Full analysis refresh interval |
+| `AUTO_REFRESH_SECONDS` | `60` | Full analysis refresh interval (the forecast also reads BANKNIFTY↔NIFTY and India VIX 5-min candles here) |
 | `FAST_REFRESH_SECONDS` | `3` | Quick price check for open positions (P&L, stops, trailing exit) while the market is open |
 | `LOSS_ALERT_RUPEES` | `1000` | Loss alert step per position |
 | `ALLOW_ORDERS` | `0` | `1` shows Buy / Exit buttons (with confirm) |
