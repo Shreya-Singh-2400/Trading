@@ -214,7 +214,15 @@ def fetch(force=False):
         result = run_live_analysis(provider, symbol)
     except Exception as exc:
         if cache_key in st.session_state:  # keep showing the last good read
-            st.warning(f"Couldn't refresh just now ({exc}); showing the previous read.")
+            last = st.session_state[cache_key].get("asof")
+            when = f" from {last:%H:%M}" if last is not None else ""
+            text = str(exc)
+            if any(k in text for k in ("NameResolutionError", "getaddrinfo", "Max retries exceeded",
+                                       "ConnectionError", "timed out", "Temporary failure in name resolution")):
+                st.warning(f"No connection to Groww just now (the laptop's internet dropped for a moment). "
+                           f"Showing the last read{when}; it tries again on its own.", icon=":material/wifi_off:")
+            else:
+                st.warning(f"Couldn't refresh just now; showing the last read{when}. Groww said: {text[:200]}")
             return st.session_state[cache_key]
         st.error(f"Analysis failed: {exc}")
         if "forbidden" in str(exc).lower() or "login" in str(exc).lower():
