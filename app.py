@@ -26,6 +26,8 @@ import budget
 import laptop_power
 import config
 import llm
+import positions as positions_mod
+import protection
 import ui_theme as ui
 from data_provider import get_provider, now_ist
 from engine import run_live_analysis
@@ -248,25 +250,243 @@ def orders_blocked_reason(market_open):
     return None
 
 
+def _fast_on(result, market_open):
+    """The quick position check runs only when it can help: auto-refresh on, live data, market open, positions held."""
+    return bool(auto and market_open and config.DATA_MODE == "groww"
+                and any((p.get("quantity") or 0) != 0 for p in result.get("positions") or []))
+
+
+@st.cache_data(ttl=max(config.FAST_REFRESH_SECONDS - 1, 1), show_spinner=False)
+def _live_prices(option_symbols, index_key):
+    """Shared by every open tab (laptop + phone), so two screens don't double the Groww calls."""
+    return provider.get_live_prices(list(option_symbols), [index_key])
+
+
+def _fast_alert(text, urgent=True, key=None):
+    """Toast + sound + bell entry, once per key every 5 minutes."""
+    seen = st.session_state.setdefault("fast_alerted", {})
+    key = key or text
+    if time.time() - seen.get(key, 0) < 300:
+        return
+    seen[key] = time.time()
+    log = st.session_state.setdefault("alert_log", [])
+    log.insert(0, (time.strftime("%H:%M:%S"), text))
+    del log[20:]
+    st.toast(text, icon=":material/notifications_active:", duration="long")
+    st.html(ui.alert_script(text, urgent=urgent, nonce=time.time()), unsafe_allow_javascript=True)
+
+
 def positions_with_exits(result, market_open):
-    """Each position card with its own Exit button inside it; the confirm box opens right under that card."""
+    """Positions on their own quick loop: every few seconds while the market is open."""
+    every = config.FAST_REFRESH_SECONDS if _fast_on(result, market_open) else None
+
+    @st.fragment(run_every=every)
+    def _live():
+        _positions_now(result, market_open, live=bool(every))
+    _live()
+
+
+def _positions_now(result, market_open, live):
+    """Each position card with its own Exit / stop-loss buttons inside it."""
     positions = result.get("positions") or []
     error = result.get("positions_error")
+    blocked = orders_blocked_reason(market_open)
+
+    if live and positions and not error:
+        held = tuple(sorted(p["trading_symbol"] for p in positions if (p.get("quantity") or 0) != 0))
+        try:
+            prices = _live_prices(held, symbol)
+        except Exception:
+            prices = {}
+        spot = (prices.get("index") or {}).get(symbol)
+        fresh = []
+        for p in positions:
+            q, hit = positions_mod.refresh_live(p, (prices.get("options") or {}).get(p["trading_symbol"]),
+                                                spot, symbol, time.strftime("%H:%M"))
+            fresh.append(q)
+            if hit:
+                _fast_alert(hit, key=f"{p['trading_symbol']}|{hit.split(':')[0]}")
+        positions = fresh
+        st.session_state[f"live_at_{symbol}"] = time.strftime("%H:%M:%S")
+
+    if not blocked and not error:
+        keep_protections(positions)
+
     if error or not positions:
         st.markdown(ui.positions_cards(symbol, positions, error), unsafe_allow_html=True)
         return
-    blocked = orders_blocked_reason(market_open)
     longs = {p["trading_symbol"] for p in positions if (p.get("quantity") or 0) > 0}
-    st.markdown('<div class="section-title">Your open positions</div>', unsafe_allow_html=True)
+    for p in positions:
+        if p["trading_symbol"] in longs:
+            p["protection"] = protection.get(p["trading_symbol"])
+            p["prot_suggest"] = protection.suggest(p)
+    title = "Your open positions"
+    if live:
+        title += f' <span class="live-tag">● live · {st.session_state.get(f"live_at_{symbol}", "")}</span>'
+    st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
     for p, card in ui.positions_cards(symbol, positions, as_list=True, exit_room=longs):
         st.markdown(card, unsafe_allow_html=True)
         if p["trading_symbol"] in longs:
-            exit_controls(p, blocked)
+            row = st.container(horizontal=True, horizontal_alignment="right", key=f"posbtns_{p['trading_symbol']}",
+                               gap="small")
+            exit_controls(p, blocked, row)
+            stoploss_controls(p, blocked, row)
     if blocked:
-        st.caption(blocked.replace("buying", "exiting").replace("Buying", "Exiting"))
+        st.caption(blocked.replace("buying", "exiting and stop-loss orders").replace("Buying", "Exiting"))
 
 
-def exit_controls(p, blocked):
+def keep_protections(positions):
+    """
+    Look after stop-loss orders already at Groww:
+      - filled or cancelled there -> forget it and tell you
+      - position closed -> cancel the leftover order, so it can't open a short later
+      - trailing on and the trailing stop rose -> move the order up (never down)
+    """
+    active = protection.all_active()
+    if not active:
+        return
+    held = {p["trading_symbol"]: p for p in positions}
+    checked = st.session_state.setdefault("prot_checked", {})
+    for sym, prot in active.items():
+        if sym not in held and not sym.startswith(config.SYMBOLS[symbol]["trading_symbol"]):
+            continue   # belongs to the other index; its page looks after it
+        p = held.get(sym)
+        name = f"{p['strike']:.0f} {p['side']}" if p and p.get("strike") else sym
+        # 1. Status at Groww, every 15 s
+        if time.time() - checked.get(sym, 0) >= 15:
+            checked[sym] = time.time()
+            status = str(provider.protection_status(prot) or "").upper()
+            if status in protection.DONE:
+                protection.forget(sym)
+                filled = status in ("TRIGGERED", "COMPLETED", "EXECUTED")
+                _fast_alert(f"{'EXIT' if filled else 'Note'}: Groww {'filled' if filled else status.lower()} the "
+                            f"stop-loss order on {name} (stop ₹{prot['stop']:,.2f}).", urgent=filled, key=f"done|{sym}")
+                continue
+        # 2. Position gone (seen missing twice, 20 s apart, so one empty reply can't strip the stop) -> cancel it
+        missing = st.session_state.setdefault("prot_missing", {})
+        if p is None or (p.get("quantity") or 0) <= 0:
+            first = missing.setdefault(sym, time.time())
+            if time.time() - first < 20:
+                continue
+            missing.pop(sym, None)
+            try:
+                provider.cancel_protection(prot)
+                protection.forget(sym)
+                _fast_alert(f"Cancelled the Groww stop-loss on {name}: the position is closed.", urgent=False,
+                            key=f"gone|{sym}")
+            except Exception as exc:
+                _fast_alert(f"Couldn't cancel the leftover stop-loss on {name} ({exc}). Cancel it in the Groww app.",
+                            key=f"gonefail|{sym}")
+            continue
+        missing.pop(sym, None)
+        if prot.get("quantity", 0) > p["quantity"]:
+            _fast_alert(f"Check {name}: the Groww stop-loss is for {prot['quantity']} but you now hold "
+                        f"{p['quantity']:.0f}. Cancel it and place it again for the right quantity.", key=f"qty|{sym}")
+            continue
+        # 3. Trail it up
+        sug = protection.suggest(p)
+        moved = st.session_state.setdefault("prot_moved", {})
+        if sug and protection.needs_move(prot, sug["stop"]) and time.time() - moved.get(sym, 0) >= 20:
+            moved[sym] = time.time()
+            try:
+                new = provider.move_protection(sym, prot, sug["stop"], protection.reference("TR"))
+                protection.remember(sym, new, trailing=True)
+                _fast_alert(f"Moved the Groww stop-loss on {name} up from ₹{prot['stop']:,.2f} to "
+                            f"₹{new['stop']:,.2f} ({sug['why']}).", urgent=False, key=f"move|{sym}|{new['stop']}")
+            except Exception as exc:
+                _fast_alert(f"Couldn't move the stop-loss on {name} ({exc}). It is still at ₹{prot['stop']:,.2f}; "
+                            "check it in the Groww app.", key=f"movefail|{sym}")
+
+
+def stoploss_controls(p, blocked, row):
+    """'Place stop-loss at ₹X' -> confirm (price, target, trailing) -> one order at Groww. Or cancel the one there."""
+    sym = p["trading_symbol"]
+    prot, sug = p.get("protection"), p.get("prot_suggest")
+    key = f"sl_draft_{sym}"
+    draft = st.session_state.get(key)
+
+    with row:
+        if prot:
+            trailing = st.toggle("Keep it trailing", value=bool(prot.get("trailing")), key=f"sl_trail_{sym}",
+                                 help="Moves the stop-loss at Groww up (never down) as the trailing stop rises.")
+            if trailing != bool(prot.get("trailing")):
+                protection.set_trailing(sym, trailing)
+            if st.button("Cancel stop-loss", key=f"sl_cancel_{sym}", disabled=bool(blocked),
+                         icon=":material/remove_moderator:"):
+                try:
+                    provider.cancel_protection(prot)
+                    protection.forget(sym)
+                    st.toast("Stop-loss at Groww cancelled.", icon=":material/check_circle:")
+                except Exception as exc:
+                    st.error(f"Couldn't cancel: {exc}. Cancel it in the Groww app.")
+                st.rerun(scope="fragment")
+            return
+        if not sug:
+            return
+        if st.button(f"Place stop-loss at ₹{sug['stop']:,.2f}", key=f"sl_{sym}", disabled=bool(blocked) or bool(draft),
+                     icon=":material/shield:", help="An order that sits at Groww and sells this position if the "
+                     "premium falls to the stop, even if this dashboard or laptop is off."):
+            st.session_state[key] = {"stop": sug["stop"], "target": sug.get("target"), "why": sug["why"],
+                                     "created": time.time()}
+            st.rerun(scope="fragment")
+
+    if not draft:
+        return
+    nrml = str(p.get("product") or "").upper() == "NRML"
+    with st.container(border=True):
+        st.markdown(f"**Confirm: stop-loss at Groww for {p['quantity']:.0f} qty of {sym}** ({p.get('product')})")
+        st.caption(f"Suggested from the {draft['why']}. Live price ₹{p.get('ltp') or 0:,.2f}.")
+        stop = st.number_input("Sell if the premium falls to (₹)", min_value=0.05,
+                               max_value=float(max((p.get("ltp") or 1) - 0.05, 0.05)),
+                               value=float(min(draft["stop"], max((p.get("ltp") or 1) - 0.05, 0.05))),
+                               step=0.05, format="%.2f", key=f"sl_stop_{sym}")
+        target = None
+        if nrml:
+            tdef = float(draft.get("target") or round((p.get("ltp") or 0) * 1.5, 1))
+            target = st.number_input("…or book profit at (₹), whichever comes first", min_value=float(p.get("ltp") or 0) + 0.05,
+                                     value=max(tdef, float(p.get("ltp") or 0) + 0.05), step=0.05, format="%.2f",
+                                     key=f"sl_tgt_{sym}")
+            st.caption("NRML: placed as one OCO order at Groww (stop-loss + target; one filling cancels the other).")
+        else:
+            st.caption("MIS: placed as a SELL stop-loss-market order at Groww (Groww's F&O OCO needs NRML). "
+                       "Intraday orders end with the day.")
+        trailing = st.checkbox("Keep it trailing: move it up (never down) as the trailing stop rises", value=True,
+                               key=f"sl_trailing_{sym}")
+        avg = p.get("avg_price") or 0
+        loss = (stop - avg) * p["quantity"] if avg else None
+        if loss is not None:
+            st.markdown(f"If it fills at ₹{stop:,.2f}: about **{'+' if loss >= 0 else '−'}₹{abs(loss):,.0f}** before charges "
+                        "(a stop-loss-market fill can be a little lower in a fast fall).")
+        stale = time.time() - draft["created"] > 60
+        if stale:
+            st.warning("This is over a minute old. Cancel and press the button again.")
+        c1, c2 = st.columns(2)
+        confirm = c1.button("Place stop-loss", type="primary", width="stretch", disabled=stale or bool(blocked),
+                            key=f"sl_confirm_{sym}")
+        if c2.button("Cancel", width="stretch", key=f"sl_back_{sym}"):
+            st.session_state.pop(key, None)
+            st.rerun(scope="fragment")
+
+    if confirm:
+        st.session_state.pop(key, None)   # one click = at most one order
+        try:
+            prot = provider.protect_position(sym, int(p["quantity"]), p.get("product"), stop, target,
+                                             protection.reference())
+        except Exception as exc:
+            st.error(f"Stop-loss not placed: {exc}")
+            return
+        if not prot.get("id"):
+            st.error(f"Groww didn't return an order id ({prot}). Check the Groww app before trying again.")
+            return
+        protection.remember(sym, prot, trailing)
+        msg = (f"Stop-loss placed at Groww: {sym} {prot['kind']} stop ₹{prot['stop']:,.2f}"
+               + (f", target ₹{prot['target']:,.2f}" if prot.get("target") else "") + f" (id {prot['id']}).")
+        st.session_state.setdefault("orders_today", []).insert(0, (time.strftime("%H:%M"), msg))
+        st.toast(msg, icon=":material/shield:", duration="long")
+        st.rerun(scope="fragment")
+
+
+def exit_controls(p, blocked, row):
     """Exit button for one bought position -> confirm box -> one SELL LIMIT for the chosen quantity."""
     key = f"exit_draft_{symbol}"
     draft = st.session_state.get(key)
@@ -274,7 +494,7 @@ def exit_controls(p, blocked):
     sym = p["trading_symbol"]
     name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else sym
 
-    with st.container(key=f"posexit_{sym}"):
+    with row:
         if st.button(f"Exit {p['quantity']:.0f} qty", key=f"exit_{sym}", disabled=bool(blocked) or bool(draft),
                      icon=":material/logout:"):
             try:
@@ -323,6 +543,16 @@ def exit_controls(p, blocked):
 
     if confirm:
         st.session_state.pop(key, None)   # one click = at most one order
+        prot = protection.get(draft["trading_symbol"])
+        if prot:   # a stop-loss left at Groww could sell again after this exit and open a short
+            try:
+                provider.cancel_protection(prot)
+                protection.forget(draft["trading_symbol"])
+                st.info("Cancelled the stop-loss at Groww first. If you keep part of the position, place it again.")
+            except Exception as exc:
+                st.error(f"Exit not sent: couldn't cancel the stop-loss at Groww first ({exc}). "
+                         "Cancel it in the Groww app, then exit.")
+                return
         reference = "TX" + time.strftime("%y%m%d%H%M%S") + f"{int(time.time() * 1000) % 100:02d}"
         try:
             response = provider.place_option_sell(draft["trading_symbol"], qty, draft["price"], draft["product"], reference)

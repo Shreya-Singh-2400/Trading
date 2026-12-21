@@ -171,6 +171,9 @@ DEMO_BALANCE = float(os.getenv("DEMO_BALANCE", "0") or 0)   # dummy mode preview
 
 # Dashboard auto-refresh interval (seconds)
 AUTO_REFRESH_SECONDS = int(os.getenv("AUTO_REFRESH_SECONDS", "60"))
+# Open positions get a quick price check this often (seconds), separate from the full analysis above.
+# Groww allows 10 live-price calls a second / 300 a minute; one check = 1-2 calls.
+FAST_REFRESH_SECONDS = max(2, int(os.getenv("FAST_REFRESH_SECONDS", "3")))
 
 # Minimum confidence points for a trade (see options_advisor.py)
 MIN_CONFIDENCE_POINTS = 3

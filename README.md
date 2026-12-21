@@ -47,6 +47,8 @@ It does four jobs:
 | **Rules used** | EMA 9 / 21 / 50, RSI, MACD, ADX / DI, Bollinger, VWAP, yesterday's high / low / open / close, first 5-minute candle high / low / middle, CALL vs PUT premium confirmation, 5-min triangles, gap-fade / reversal days, option chain (PCR, OI walls), news / economic-event no-trade window. |
 | **Contracts and money** | Strike near delta 0.55, nearest vs next expiry (expiry-day warning), F&O balance, cost per lot, "within ₹5,000 / ₹10,000" picks per expiry, a pick that fits your balance, expiry-day straddle (jodi) break-evens. |
 | **Orders (opt-in)** | Buy and Exit buttons with a confirm step, LIMIT orders, lot caps, stale-price and bad-quote checks. Off unless `ALLOW_ORDERS=1`. Nothing is ever bought or sold automatically. |
+| **Stop-loss at Groww (opt-in)** | "Place stop-loss at ₹X" on each bought position puts the order at Groww (OCO stop + target for NRML, SL-M for MIS), so it fires even if the laptop is off. With *Keep it trailing* on, the dashboard moves that stop up (never down) as the trailing stop rises, and cancels it when the position is closed or before an Exit. |
+| **Live position check** | Open positions get a fresh price every few seconds (`FAST_REFRESH_SECONDS`) while the market is open: P&L, trailing exit and stop hits update and alert within seconds; the full analysis still runs every minute. |
 | **Open positions** | Reads your Groww F&O positions: stop-loss that only trails in your favour, trailing exit on the premium, pullback signs, expected-value + Kelly sizing for partial exits ("sell 2 of 4 lots"), loss alerts every ₹1,000. |
 | **Charts** | Scalper view: ATM CALL premium, index spot and ATM PUT premium as 1-min candles with EMA 9, volume and RSI 14; key levels drawn on the spot chart; enlarge on hover. |
 | **News** | Forex Factory economic calendar (key events only), NSE holidays and heavyweight announcements, market headlines (Economic Times, Moneycontrol, Google News), AI news summary. |
@@ -311,7 +313,7 @@ Top to bottom:
 | **Top bar** | » left pane (Groww shortcuts, laptop shutdown), 🔔 alerts and orders (top-right) |
 | **Index switch + ⟳** | NIFTY (teal) / BANKNIFTY (violet, watermark) and refresh |
 | **Auto-refresh, sound alerts** | Turn on sound once per browser so alerts can beep / vibrate / notify |
-| **Your open positions** | Verdict (Hold / Tighten / Watch / Book profit / Exit), stop-loss, trailing exit, best so far, suggested exit size, odds of holding, Exit button |
+| **Your open positions** | Verdict (Hold / Tighten / Watch / Book profit / Exit), stop-loss, trailing exit, best so far, suggested exit size, odds of holding, Exit button, stop-loss at Groww (place / keep trailing / cancel), live price tag |
 | **Forecast card** | One-line meaning, 15 / 30-min odds, likely move, dip / pop odds, tested accuracy, live record |
 | **Next big event** | Next high-impact release and how far away |
 | **Trade tabs** | Forecast · Scalp · Up to 30 min · BTST |
@@ -336,7 +338,8 @@ Top to bottom:
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Use `claude-sonnet-5-5` for deeper, slower answers |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | | Fallback if no Anthropic key |
 | `APP_PASSWORD` | | Password for the page (needed for phone access and for orders) |
-| `AUTO_REFRESH_SECONDS` | `60` | Auto-refresh interval |
+| `AUTO_REFRESH_SECONDS` | `60` | Full analysis refresh interval |
+| `FAST_REFRESH_SECONDS` | `3` | Quick price check for open positions (P&L, stops, trailing exit) while the market is open |
 | `LOSS_ALERT_RUPEES` | `1000` | Loss alert step per position |
 | `ALLOW_ORDERS` | `0` | `1` shows Buy / Exit buttons (with confirm) |
 | `ORDER_MAX_LOTS` | `2` | Most lots per order from the dashboard |
@@ -359,6 +362,7 @@ All git-ignored, all on your laptop:
 | `forecast_log.csv` | Every live forecast and what happened 15 / 30 min later |
 | `signal_log.csv` | Every Buy signal and its outcome (TARGET / STOP / TIMEOUT) |
 | `.position_peaks.json` | Best premium and best stop-loss per open position (trailing) |
+| `.protections.json` | Stop-loss orders placed at Groww from the dashboard (id, stop, target, trailing on/off) |
 | `.cache/` | News feeds (refreshed hourly / every 15–30 min) |
 | `.shutdown_schedule.json`, `.shutdown_daily.json` | Laptop shutdown settings |
 

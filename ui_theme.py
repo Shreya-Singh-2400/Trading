@@ -334,9 +334,20 @@ CSS = """
 .cc-lab.dark { fill: #06140D; }
 /* Exit button sits inside the bottom-right of its position card */
 .pos.has-exit { padding-bottom: 3.6rem !important; }
-[class*="st-key-posexit_"] { margin: -4.1rem 1.1rem 1.2rem auto; width: max-content; position: relative; z-index: 3; }
-[class*="st-key-posexit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
-[class*="st-key-posexit_"] button:hover { background: rgba(255,107,127,.22); }
+[class*="st-key-posbtns_"] { margin: -4.1rem 1.1rem 1.2rem 1.1rem; width: auto; position: relative; z-index: 3;
+  align-items: center; }
+[class*="st-key-exit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
+[class*="st-key-exit_"] button:hover { background: rgba(255,107,127,.22); }
+[class*="st-key-sl_"] button { border-color: var(--call); color: var(--text); background: rgba(46,204,143,.10); }
+[class*="st-key-sl_"] button:hover { background: rgba(46,204,143,.22); }
+[class*="st-key-sl_trail_"] { width: max-content; }
+.pos .guard { display: block; border-radius: 10px; padding: 6px 10px; font-size: .88rem; }
+.pos .guard.on { background: rgba(46,204,143,.10); border: 1px solid rgba(46,204,143,.35); }
+.pos .guard.off { background: rgba(255,190,90,.08); border: 1px dashed rgba(255,190,90,.45); }
+.section-title .live-tag { font: 500 .74rem Inter, system-ui, sans-serif; color: var(--call); margin-left: .5rem;
+  font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .pos.has-exit { padding-bottom: 6.4rem !important; }
+  [class*="st-key-posbtns_"] { margin-top: -6.9rem; } }
 .pos small.net { color: var(--muted); font-size: .74rem; font-weight: 500; }
 .premiums { margin: 0.2rem 0 1rem; }
 .premiums .ptitle { color: var(--muted); font-size: .86rem; margin-bottom: .4rem; }
@@ -1722,6 +1733,17 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
         if p.get("premium_stop") and not p.get("trail"):
             plan.append(f"<b>Premium stop-loss:</b> exit if the premium falls to <b>₹{fmt(p['premium_stop'])}</b> "
                         f"({config_pct()}% below your buy price).")
+
+        prot, sug = p.get("protection"), p.get("prot_suggest")
+        if prot:
+            bits = f"stop ₹{fmt(prot['stop'])}" + (f", target ₹{fmt(prot['target'])}" if prot.get("target") else "")
+            plan.insert(0, f'<span class="guard on">🛡 <b>Stop-loss at Groww:</b> {bits} '
+                           f'({"OCO" if prot["kind"] == "OCO" else "SL-M"}, {prot.get("quantity")} qty)'
+                           f'{" · trailing" if prot.get("trailing") else ""}. It fires even if this page is closed.</span>')
+        elif sug and p["trading_symbol"] in exit_room:
+            plan.insert(0, f'<span class="guard off"><b>No stop-loss at Groww yet.</b> Suggested ₹{fmt(sug["stop"])} '
+                           f'({escape(sug["why"])}). This page checks every few seconds only while it is open; '
+                           'an order at Groww protects you even when it isn\'t.</span>')
 
         notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or [])
         room = " has-exit" if p["trading_symbol"] in exit_room else ""
