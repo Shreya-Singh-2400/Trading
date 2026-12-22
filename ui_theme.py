@@ -353,7 +353,20 @@ CSS = """
 .movers .mv-adv b { display: block; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
 .movers .mv-adv.wide .mv-bar { margin: .45rem 0 .2rem; }
 .movers li b { white-space: nowrap; margin-left: .6rem; }
+.mv-pres { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; padding-bottom: .8rem; margin-bottom: .8rem;
+  border-bottom: 1px solid var(--line); }
+.mv-pre { font-size: .92rem; line-height: 1.45; }
+.mv-pre small { color: var(--muted); display: block; }
+.mv-pre .spark { margin-top: .3rem; display: block; }
+.setups { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; margin: 0 0 1rem; }
+.setups .mv-head { display: flex; justify-content: space-between; font-size: .95rem; }
+.setups .mv-head span { color: var(--muted); }
+.setups ul { list-style: none; margin: .5rem 0 0; padding: 0; }
+.setups li { display: grid; grid-template-columns: auto 1fr; gap: .7rem; align-items: start; padding: .45rem 0;
+  border-top: 1px solid rgba(255,255,255,.05); font-size: .93rem; line-height: 1.45; }
+.setups .tag { border: 1px solid; border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; white-space: nowrap; }
 @media (max-width: 640px) { .movers .mv-all { grid-template-columns: 1fr 1fr 1fr; }
+  .mv-pres { grid-template-columns: 1fr; }
   .movers .mv-cols { grid-template-columns: 1fr; gap: .6rem; }
   .movers .mv-adv.wide { grid-column: 1 / -1; } }
 /* Buy button sits inside the bottom-right of its contract card */
@@ -1329,10 +1342,74 @@ def _broad_block(b):
     )
 
 
-def market_movers(symbol, m, broad=None):
-    """Whole-market advances / declines, then breadth + top gainers / losers among the index's own stocks."""
+def preopen_line(symbol, pre, bt=None):
+    """Pre-open read + how breadth has moved in the last 30 minutes."""
+    bits = []
+    if pre:
+        col = {"BULLISH": "var(--call)", "BEARISH": "var(--put)"}.get(pre["lean"], "var(--muted)")
+        chg = (f'{symbol} {"+" if pre["chg_pct"] >= 0 else "−"}{abs(pre["chg_pct"]):.2f}% · '
+               if pre.get("chg_pct") is not None else "")
+        bits.append(
+            f'<div class="mv-pre"><small>Pre-open ({escape(pre.get("source", ""))})</small>'
+            f'<div>{chg}<b style="color:var(--call)">{pre["advances"]} up</b> · '
+            f'<b style="color:var(--put)">{pre["declines"]} down</b> · {pre.get("unchanged", 0)} unchanged</div>'
+            f'<div style="color:{col}">{escape(pre["text"])}</div></div>')
+    if bt:
+        arrow = "▲" if bt["change"] > 0 else "▼" if bt["change"] < 0 else "▶"
+        col = {"improving": "var(--call)", "worsening": "var(--put)"}.get(bt["word"], "var(--muted)")
+        bits.append(
+            f'<div class="mv-pre"><small>Breadth since {escape(bt["since"])}</small>'
+            f'<div><b style="color:{col}">{arrow} {bt["word"]}</b>: stocks up {bt["from"]} → {bt["to"]}</div>'
+            f'{_spark(bt["points"])}</div>')
+    return '<div class="mv-pres">' + "".join(bits) + "</div>" if bits else ""
+
+
+def _spark(pts, w=180, h=28):
+    if len(pts) < 2:
+        return ""
+    lo, hi = min(pts + [0]), max(pts + [0])
+    span = (hi - lo) or 1
+    xy = " ".join(f"{i * w / (len(pts) - 1):.1f},{h - (p - lo) / span * h:.1f}" for i, p in enumerate(pts))
+    zero = h - (0 - lo) / span * h
+    col = "var(--call)" if pts[-1] >= 0 else "var(--put)"
+    return (f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" class="spark">'
+            f'<line x1="0" x2="{w}" y1="{zero:.1f}" y2="{zero:.1f}" stroke="rgba(255,255,255,.15)" stroke-dasharray="3 3"/>'
+            f'<polyline fill="none" stroke="{col}" stroke-width="1.8" points="{xy}"/></svg>')
+
+
+def setups_card(symbol, setups):
+    """Marubozu and second-dip setups the lead trades on."""
+    rows = []
+    sd = (setups or {}).get("second_dip")
+    if sd:
+        col = "var(--call)" if sd["side"] == "BULLISH" else "var(--put)"
+        tag = "Entry now" if sd["state"] == "triggered" else "Wait"
+        rows.append(f'<li><span class="tag" style="border-color:{col};color:{col}">{tag}</span>'
+                    f'<div><b>Second dip</b> (1-min): {escape(sd["text"])}</div></li>')
+    for key, tf in (("marubozu_5m", "5-min"), ("marubozu_15m", "15-min")):
+        m = (setups or {}).get(key)
+        if not m:
+            continue
+        col = "var(--call)" if m["side"] == "BULLISH" else "var(--put)"
+        side = "Bullish" if m["side"] == "BULLISH" else "Bearish"
+        when = "the last candle" if m["ago"] == 0 else f"{m['ago']} candle{'s' if m['ago'] > 1 else ''} ago"
+        rows.append(f'<li><span class="tag" style="border-color:{col};color:{col}">{side}</span>'
+                    f'<div><b>Marubozu</b> on {tf}, {when} ({escape(m["at"])}): body {m["body_pct"]}% of the candle, '
+                    f'{m["size_x"]}× a normal {tf} candle ({fmt(m["low"])} → {fmt(m["high"])}). '
+                    f'{"Buyers" if m["side"] == "BULLISH" else "Sellers"} ran it from open to close; the move often carries on. '
+                    f'A break back {"below" if m["side"] == "BULLISH" else "above"} {fmt(m["low"] if m["side"] == "BULLISH" else m["high"])} cancels it.</div></li>')
+    if not rows:
+        return ""
+    return ('<div class="setups"><div class="mv-head"><b>Setups</b>'
+            '<span>Lead\'s patterns on the index</span></div><ul>' + "".join(rows) + "</ul></div>")
+
+
+def market_movers(symbol, m, broad=None, pre=None, bt=None):
+    """Pre-open + breadth trend, whole-market advances / declines, then the index's own stocks."""
+    pre_html = preopen_line(symbol, pre, bt)
     if not m:
-        return ('<div class="movers">' + _broad_block(broad) + "</div>") if broad else ""
+        inner = pre_html + _broad_block(broad)
+        return f'<div class="movers">{inner}</div>' if inner else ""
     import movers as mv
     up_w = m["up"] / m["n"] * 100
     dn_w = m["down"] / m["n"] * 100
@@ -1349,6 +1426,7 @@ def market_movers(symbol, m, broad=None):
     name = "NIFTY 50" if symbol == "NIFTY" else "BANKNIFTY"
     return html(
         '<div class="movers">',
+        pre_html,
         _broad_block(broad),
         f'<div class="mv-head"><b>{name} stocks</b>'
         f'<span>Breadth <b style="color:{tone}">{word}</b>: {m["up"]} up · {m["down"]} down'

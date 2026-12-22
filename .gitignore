@@ -35,3 +35,4 @@ signal_log.csv
 models/
 forecast_log.csv
 .protections.json
+breadth_log/

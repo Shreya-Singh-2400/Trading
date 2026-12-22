@@ -840,7 +840,9 @@ def live_view(force):
     st.markdown(ui.forecast_card(symbol, result.get("forecast"), result.get("forecast_status"),
                                  forecast_live(symbol, result.get("forecast"))), unsafe_allow_html=True)
     st.markdown(ui.next_event_line(result.get("news")), unsafe_allow_html=True)
-    st.markdown(ui.market_movers(symbol, result.get("movers"), result.get("breadth_all")), unsafe_allow_html=True)
+    st.markdown(ui.market_movers(symbol, result.get("movers"), result.get("breadth_all"),
+                                 result.get("preopen"), result.get("breadth_trend")), unsafe_allow_html=True)
+    st.markdown(ui.setups_card(symbol, result.get("setups")), unsafe_allow_html=True)
 
     # 2. The trade
     style_label = st.segmented_control(
