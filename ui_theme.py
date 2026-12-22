@@ -150,9 +150,15 @@ CSS = """
 .pos .row strong { font-variant-numeric: tabular-nums; }
 .pos .plan, .pos-details .plan { font-size: 0.92rem; line-height: 1.5; margin: 6px 0; }
 .pos .act { font-size: .98rem; margin: 4px 0 8px; }
-.pos .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
-.pos .chip { border: 1px solid var(--line); border-radius: 12px; padding: 5px 10px; font-size: .9rem;
-  font-variant-numeric: tabular-nums; background: rgba(255,255,255,.025); }
+.pos { container-type: inline-size; }
+.pos .chips { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-flow: row dense; gap: 8px; margin: 6px 0 4px; }
+.pos .chip.full { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; }
+.pos .chip.full small { display: inline; }
+@container (max-width: 380px) { .pos .chips { grid-template-columns: repeat(2, 1fr); } }
+.pos .chip { border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; font-size: .9rem; min-width: 0;
+  font-variant-numeric: tabular-nums; background: rgba(255,255,255,.025); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.pos .chip.wide { grid-column: span 2; }
 .pos .chip small { display: block; color: var(--muted); font-size: .7rem; }
 .pos .chip.bad { border-color: rgba(255,107,129,.35); }
 .pos .chip.good { border-color: rgba(61,220,151,.35); }
@@ -425,7 +431,15 @@ CSS = """
 /* Exit / stop-loss buttons: a footer that continues the position card (grows if the buttons wrap) */
 .pos.has-exit { border-bottom: none; border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0;
   padding-bottom: 4px; }
-[class*="st-key-posbtns_"] { margin: -1rem 0 1rem; width: auto; padding: 6px 18px 14px; gap: .5rem;
+[class*="st-key-posbtns_"] > div { flex: 1 1 0 !important; min-width: 0 !important; }
+[class*="st-key-posbtns_"] > div:has([class*="st-key-posinfo_"]), [class*="st-key-posbtns_"] > [class*="st-key-posinfo_"] {
+  flex: 0 0 42px !important; }
+[class*="st-key-posbtns_"] button { width: 100%; white-space: nowrap; padding-left: .4rem; padding-right: .4rem; }
+[class*="st-key-posbtns_"] button p { font-size: .88rem; }
+[class*="st-key-posbtns_"] button > div { justify-content: center; width: 100%; }
+.st-key-col_left [class*="st-key-exit_"] [data-testid="stIconMaterial"],
+.st-key-col_left [class*="st-key-sl_"] [data-testid="stIconMaterial"] { display: none; }
+[class*="st-key-posbtns_"] { margin: -1rem 0 1rem; width: auto; padding: 8px 18px 14px; gap: .5rem; flex-wrap: nowrap !important;
   background: var(--surface); border: 1px solid var(--line); border-top: none; border-left: 4px solid var(--muted);
   border-radius: 0 0 20px 20px; align-items: center; }
 [class*="st-key-exit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
@@ -2156,21 +2170,21 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
         chips = []
         if p.get("stop") and not p.get("stop_hit"):
             prem = f" ≈ ₹{fmt(p['premium_at_stop'])}" if p.get("premium_at_stop") else ""
-            chips.append(f'<span class="chip bad"><small>Stop</small>{escape(symbol)} {"<" if p["side"] == "CE" else ">"} '
+            chips.append(f'<span class="chip bad wide"><small>Stop</small>{escape(symbol)} {"<" if p["side"] == "CE" else ">"} '
                          f'{fmt(p["stop"]["level"])}{prem}</span>')
         if p.get("trail"):
             chips.append(f'<span class="chip"><small>Trailing exit</small>₹{fmt(p["trail"])}</span>')
         if p.get("target"):
-            chips.append(f'<span class="chip good"><small>Target</small>{escape(symbol)} {">" if p["side"] == "CE" else "<"} '
+            chips.append(f'<span class="chip good wide"><small>Target</small>{escape(symbol)} {">" if p["side"] == "CE" else "<"} '
                          f'{fmt(p["target"]["level"])}</span>')
         loss = p.get("loss_at_stop")
         if isinstance(loss, (int, float)) and not p.get("stop_hit"):
             chips.append(f'<span class="chip"><small>Max loss</small>{"+" if loss >= 0 else "−"}₹{abs(loss):,.0f}</span>')
         if prot:
-            chips.append(f'<span class="chip on"><small>Groww stop-loss</small>🛡 ₹{fmt(prot["stop"])}'
+            chips.append(f'<span class="chip on full"><small>Groww stop-loss</small>🛡 ₹{fmt(prot["stop"])}'
                          f'{" · trailing" if prot.get("trailing") else ""}</span>')
         elif p["trading_symbol"] in exit_room:
-            chips.append('<span class="chip off"><small>Groww stop-loss</small>not placed</span>')
+            chips.append('<span class="chip off full"><small>Groww stop-loss</small>not placed</span>')
         if chips:
             key.append('<div class="chips">' + "".join(chips) + "</div>")
 
