@@ -16,6 +16,7 @@ All timestamps are naive datetimes in IST.
 
 import math
 import os
+import threading
 import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -527,14 +528,45 @@ class GrowwDataProvider(BaseDataProvider):
 
         self.client = GrowwAPI(token)
 
-    def _call(self, method, **kwargs):
-        """Call an SDK method, re-authenticating once if the token has expired."""
+    # Orders are never held back by the pacing below (Groww limits them separately)
+    _ORDER_METHODS = {"place_order", "modify_order", "cancel_order", "create_smart_order",
+                      "modify_smart_order", "cancel_smart_order"}
 
-        for attempt in range(2):
+    def _pace(self):
+        """
+        Keep data calls under Groww's limits (live data 10/s and 300/min; we stay at 8/s and 240/min),
+        shared by every thread: the 3-second position loop, the background analysis and model training.
+        Waits a little when needed instead of letting Groww answer 'Rate limit has breached'.
+        """
+        lock = self.__dict__.setdefault("_pace_lock", threading.Lock())
+        while True:
+            with lock:
+                now = time.time()
+                calls = self.__dict__.setdefault("_pace_calls", [])
+                calls[:] = [t for t in calls if now - t < 60]
+                last_sec = sum(1 for t in calls if now - t < 1)
+                if last_sec < 8 and len(calls) < 240:
+                    calls.append(now)
+                    return
+                wait = 0.15 if last_sec >= 8 else max(60 - (now - calls[0]), 0.2)
+            time.sleep(min(wait, 2.0))
+
+    def _call(self, method, **kwargs):
+        """Call an SDK method, re-authenticating once if the token has expired and
+        backing off briefly if Groww says the rate limit was hit."""
+
+        busy = 0
+        for attempt in range(5):
+            if method not in self._ORDER_METHODS:
+                self._pace()
             try:
                 return getattr(self.client, method)(**kwargs)
             except Exception as exc:
                 text = f"{type(exc).__name__} {exc}".lower()
+                if ("rate limit" in text or "429" in text or "too many" in text) and busy < 3:
+                    busy += 1
+                    time.sleep(1.5 * busy)      # 1.5 s, 3 s, 4.5 s
+                    continue
                 auth_problem = any(
                     word in text
                     for word in ["auth", "token", "401", "unauthor", "expired"]

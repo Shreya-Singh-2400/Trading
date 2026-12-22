@@ -453,12 +453,16 @@ def needs_training(symbol, now=None):
     path = MODEL_DIR / f"{symbol}.joblib"
     if not path.exists():
         return True
-    try:   # trained before the other-index / VIX inputs existed -> retrain now
+    now = now or datetime.now()
+    # Retraining reads a year of history (dozens of Groww calls): with a model already in place,
+    # never do it while the market is open, so it can't eat into the live data limits.
+    if now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) < (15, 35):
+        return False
+    try:   # trained before the other-index / VIX inputs existed -> retrain (after the close)
         if "inputs" not in json.loads((MODEL_DIR / f"{symbol}_report.json").read_text()):
             return True
     except (OSError, ValueError):
         return True
-    now = now or datetime.now()
     trained = datetime.fromtimestamp(path.stat().st_mtime)
     last_close = now.replace(hour=15, minute=35, second=0, microsecond=0)
     if now < last_close:
