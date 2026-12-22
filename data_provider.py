@@ -116,6 +116,12 @@ class BaseDataProvider:
     def place_option_sell(self, trading_symbol, quantity, price, product, reference):
         raise RuntimeError("Orders can only be placed with live Groww data (DATA_MODE=groww).")
 
+    def get_stock_ltps(self, symbols):
+        return {}
+
+    def get_prev_close(self, symbol, today):
+        return None
+
     def get_live_prices(self, option_symbols, index_keys):
         """{"options": {symbol: ltp}, "index": {symbol_key: value}} in one or two quick calls."""
         return {"options": {s: self.get_option_ltp(s) for s in option_symbols}, "index": {}}
@@ -899,6 +905,39 @@ class GrowwDataProvider(BaseDataProvider):
             price=float(price),
             order_reference_id=reference,
         ) or {}
+
+    # ---- index stocks (market movers / breadth) ----
+
+    def get_stock_ltps(self, symbols):
+        """Last price of NSE stocks, 50 per call."""
+        out = {}
+        for i in range(0, len(symbols), 50):
+            part = symbols[i:i + 50]
+            r = self._call("get_ltp", segment=self._const("SEGMENT_CASH", "CASH"),
+                           exchange_trading_symbols=tuple(f"NSE_{s}" for s in part)) or {}
+            for s in part:
+                v = r.get(f"NSE_{s}")
+                if isinstance(v, (int, float)) and v > 0:
+                    out[s] = float(v)
+        return out
+
+    def get_prev_close(self, symbol, today):
+        """Previous trading day's close of an NSE stock (daily candles of the last 10 days)."""
+        end = now_ist()
+        r = self._call(
+            "get_historical_candles",
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_CASH", "CASH"),
+            groww_symbol=f"NSE-{symbol}",
+            start_time=(end - timedelta(days=10)).strftime("%Y-%m-%d %H:%M:%S"),
+            end_time=end.strftime("%Y-%m-%d %H:%M:%S"),
+            candle_interval=self._interval(1440),
+        ) or {}
+        df = _groww_candles_to_df(r.get("candles") or [])
+        if df is None or not len(df):
+            return None
+        df = df[pd.to_datetime(df["timestamp"]).dt.date.astype(str) < str(today)[:10]]
+        return float(df["close"].iloc[-1]) if len(df) else None
 
     # ---- live prices (fast loop) ----
 
