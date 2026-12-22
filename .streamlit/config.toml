@@ -1,6 +1,8 @@
 [server]
 # Serves files in ./static at /app/static/ (used for the home-screen icon)
 enableStaticServing = true
+# Don't open the default browser (Edge) on start: start_dashboard.bat opens Chrome instead
+headless = true
 
 [browser]
 # Don't send anonymous usage statistics to Streamlit
