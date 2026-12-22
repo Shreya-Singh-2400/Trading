@@ -332,6 +332,10 @@ CSS = """
 .cc-lab { font: 600 8.5px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .cc-lab.mute { fill: rgba(147,164,190,.85); font-weight: 500; }
 .cc-lab.dark { fill: #06140D; }
+/* Don't grey the page out while it re-reads: it re-runs every few seconds, and the dimming
+   made it look frozen right when you were about to press a button */
+[data-stale="true"], .stale-element, [data-testid="stAppViewBlockContainer"] [data-stale="true"] *
+  { opacity: 1 !important; transition: none !important; }
 /* Buy button sits inside the bottom-right of its contract card */
 .ticket.has-buy { padding-bottom: 4.2rem; margin-bottom: 0; }
 [class*="st-key-buyin_"] { margin: -4.6rem 18px 1.1rem auto; width: max-content; max-width: calc(100% - 36px);

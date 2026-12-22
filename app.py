@@ -15,6 +15,7 @@ Run:  streamlit run app.py
 import hmac
 from datetime import timedelta
 import os
+import threading
 import time
 
 import pandas as pd
@@ -203,32 +204,82 @@ STYLES = {"Forecast": "forecast", "Scalp": "scalp", "Up to 30 min": "swing30", "
 cache_key = f"analysis_{symbol}"
 
 
-def fetch(force=False):
-    """Run the analysis if forced or the cached one is older than the refresh interval."""
-    stamp_key = f"fetched_{symbol}"
-    age = time.time() - st.session_state.get(stamp_key, 0)
-    if not force and cache_key in st.session_state and age < config.AUTO_REFRESH_SECONDS - 5:
-        return st.session_state[cache_key]
+@st.cache_resource
+def _background():
+    """Analysis results made in a background thread, shared by every open tab (laptop + phone)."""
+    return {"results": {}, "errors": {}, "threads": {}, "lock": threading.Lock()}
 
-    try:
-        result = run_live_analysis(provider, symbol)
-    except Exception as exc:
-        if cache_key in st.session_state:  # keep showing the last good read
-            last = st.session_state[cache_key].get("asof")
-            when = f" from {last:%H:%M}" if last is not None else ""
-            text = str(exc)
-            if any(k in text for k in ("NameResolutionError", "getaddrinfo", "Max retries exceeded",
-                                       "ConnectionError", "timed out", "Temporary failure in name resolution")):
-                st.warning(f"No connection to Groww just now (the laptop's internet dropped for a moment). "
-                           f"Showing the last read{when}; it tries again on its own.", icon=":material/wifi_off:")
-            else:
-                st.warning(f"Couldn't refresh just now; showing the last read{when}. Groww said: {text[:200]}")
+
+def _refresh_in_background(sym):
+    """Start one background analysis for `sym` unless one is already running."""
+    bg = _background()
+    with bg["lock"]:
+        t = bg["threads"].get(sym)
+        if t is not None and t.is_alive():
+            return
+
+        def work():
+            try:
+                res = run_live_analysis(provider, sym)
+                bg["results"][sym] = (time.time(), res)
+                bg["errors"].pop(sym, None)
+            except Exception as exc:   # shown on the page at the next re-run
+                bg["errors"][sym] = (time.time(), exc)
+
+        t = threading.Thread(target=work, name=f"analysis-{sym}", daemon=True)
+        bg["threads"][sym] = t
+        t.start()
+
+
+def _show_refresh_error(exc):
+    last = st.session_state[cache_key].get("asof")
+    when = f" from {last:%H:%M}" if last is not None else ""
+    text = str(exc)
+    if any(k in text for k in ("NameResolutionError", "getaddrinfo", "Max retries exceeded",
+                               "ConnectionError", "timed out", "Temporary failure in name resolution")):
+        st.warning(f"No connection to Groww just now (the laptop's internet dropped for a moment). "
+                   f"Showing the last read{when}; it tries again on its own.", icon=":material/wifi_off:")
+    else:
+        st.warning(f"Couldn't refresh just now; showing the last read{when}. Groww said: {text[:200]}")
+
+
+def fetch(force=False):
+    """
+    The latest analysis, without making the page wait for Groww:
+      - first load or the Refresh button: run it now
+      - otherwise: show the last read straight away, and when it's older than the refresh
+        interval start a new one in the background; it appears on the next quick re-run.
+    Buttons and confirm boxes stay responsive while Groww is being read.
+    """
+    stamp_key = f"fetched_{symbol}"
+    bg = _background()
+    have = cache_key in st.session_state
+
+    if have and not force:
+        done = bg["results"].get(symbol)
+        if done and done[0] > st.session_state.get(stamp_key, 0):
+            result = done[1]                        # a background read finished: use it
+        else:
+            err = bg["errors"].get(symbol)
+            if err and err[0] > st.session_state.get(stamp_key, 0):
+                _show_refresh_error(err[1])
+            if time.time() - st.session_state.get(stamp_key, 0) >= config.AUTO_REFRESH_SECONDS - 5:
+                _refresh_in_background(symbol)
             return st.session_state[cache_key]
-        st.error(f"Analysis failed: {exc}")
-        if "forbidden" in str(exc).lower() or "login" in str(exc).lower():
-            st.info("This usually means the Groww plan lapsed or the TOTP key changed.")
-            groww_shortcuts(heading=False)
-        st.stop()
+    else:
+        try:
+            with st.spinner("Reading the market from Groww…"):
+                result = run_live_analysis(provider, symbol)
+            bg["results"][symbol] = (time.time(), result)
+        except Exception as exc:
+            if have:   # keep showing the last good read
+                _show_refresh_error(exc)
+                return st.session_state[cache_key]
+            st.error(f"Analysis failed: {exc}")
+            if "forbidden" in str(exc).lower() or "login" in str(exc).lower():
+                st.info("This usually means the Groww plan lapsed or the TOTP key changed.")
+                groww_shortcuts(heading=False)
+            st.stop()
 
     # Alerts: compare with the previous read of this index
     snap_key = f"snap_{symbol}"
@@ -243,7 +294,7 @@ def fetch(force=False):
         st.session_state["pending_alerts"] = messages
 
     st.session_state[cache_key] = result
-    st.session_state[stamp_key] = time.time()
+    st.session_state[stamp_key] = (bg["results"].get(symbol) or (time.time(),))[0]
     st.session_state.pop(f"ai_{symbol}", None)
     return result
 
@@ -293,7 +344,8 @@ def _fast_alert(text, urgent=True, key=None):
 
 def positions_with_exits(result, market_open):
     """Positions on their own quick loop: every few seconds while the market is open."""
-    every = config.FAST_REFRESH_SECONDS if _fast_on(result, market_open) else None
+    drafting = any(k.startswith(("sl_draft_", "exit_draft_")) and v for k, v in st.session_state.items())
+    every = config.FAST_REFRESH_SECONDS if _fast_on(result, market_open) and not drafting else None
 
     @st.fragment(run_every=every)
     def _live():
@@ -443,7 +495,7 @@ def stoploss_controls(p, blocked, row):
                      "premium falls to the stop, even if this dashboard or laptop is off."):
             st.session_state[key] = {"stop": sug["stop"], "target": sug.get("target"), "why": sug["why"],
                                      "created": time.time()}
-            st.rerun(scope="fragment")
+            st.rerun()   # whole page, so the 3-second loop pauses while you confirm
 
     if not draft:
         return
@@ -480,7 +532,7 @@ def stoploss_controls(p, blocked, row):
                             key=f"sl_confirm_{sym}")
         if c2.button("Cancel", width="stretch", key=f"sl_back_{sym}"):
             st.session_state.pop(key, None)
-            st.rerun(scope="fragment")
+            st.rerun()
 
     if confirm:
         st.session_state.pop(key, None)   # one click = at most one order
@@ -526,7 +578,7 @@ def exit_controls(p, blocked, row):
                 "price": price, "avg": p.get("avg_price"), "product": p.get("product"), "created": time.time(),
                 "suggested": int(p.get("exit_qty") or p["quantity"]),
             }
-            st.rerun(scope="fragment")
+            st.rerun()   # whole page, so the 3-second loop pauses while you confirm
 
     if not draft or draft["trading_symbol"] != sym:
         return
@@ -554,7 +606,7 @@ def exit_controls(p, blocked, row):
                             key=f"confirm_exit_{sym}")
         if c2.button("Cancel", width="stretch", key=f"cancel_exit_{sym}"):
             st.session_state.pop(key, None)
-            st.rerun(scope="fragment")
+            st.rerun()
 
     if confirm:
         st.session_state.pop(key, None)   # one click = at most one order
@@ -719,7 +771,7 @@ def _brief_store():
 _BRIEFS = _brief_store()
 
 
-@st.fragment(run_every=config.AUTO_REFRESH_SECONDS if auto else None)
+@st.fragment(run_every=min(10, config.AUTO_REFRESH_SECONDS) if auto else None)
 def live_view(force):
     # Everything that appears only sometimes (warnings, alert sounds) goes inside containers that are
     # always there. The positions section re-runs on its own every few seconds and finds its place by
