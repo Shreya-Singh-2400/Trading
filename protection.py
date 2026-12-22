@@ -105,6 +105,13 @@ def suggest(p):
         options.append((struct, f"chart stop: index {name}"))
     if p.get("trail"):
         options.append((p["trail"], f"trailing exit (keeps {p.get('trail_keep_pct', '')}% of the best gain)"))
+    # A stop so far below that the option would be almost worthless there (e.g. ₹0.05 on an
+    # expiry-day option) protects nothing: leave it out and say so
+    tiny = [(v, w) for v, w in options if v < 0.25 * ltp]
+    options = [(v, w) for v, w in options if v >= 0.25 * ltp]
+    if tiny:
+        note = (note + " " if note else "") + ("The chart stop is so far away that the option would be almost "
+                                               f"worthless there (≈ ₹{tiny[0][0]:,.2f}), so it isn't used.")
     # A stop the premium has already fallen through is no use as an order; say so and use what's left
     passed = [(v, w) for v, w in options if v >= ltp * (1 - GAP_PCT / 100)]
     options = [(v, w) for v, w in options if v < ltp * (1 - GAP_PCT / 100)]
