@@ -362,7 +362,20 @@ CSS = """
   padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
 .movers .mv-adv b { display: block; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
 .movers .mv-adv.wide .mv-bar { margin: .45rem 0 .2rem; }
-.movers li b { white-space: nowrap; margin-left: .6rem; }
+.movers li b { white-space: nowrap; margin-left: .5rem; flex-shrink: 0; }
+.movers .mv-cols > div { min-width: 0; }
+.movers li { margin: 0 !important; gap: .3rem; }
+.movers li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.movers li b .arr { font-style: normal; }
+.st-key-col_right .movers li { font-size: .84rem; }
+.st-key-col_right .movers li b .arr { display: none; }   /* colour + sign is enough in the narrow column */
+.st-key-col_right .movers .mv-cols { gap: .9rem; }
+.movers { overflow: hidden; container-type: inline-size; }
+/* narrow card: gainers above losers, so full names fit */
+@container (max-width: 400px) {
+  .movers .mv-cols { grid-template-columns: 1fr !important; gap: .6rem !important; }
+  .movers .fine { font-size: .78rem; }
+}
 .mv-pres { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; padding-bottom: .8rem; margin-bottom: .8rem;
   border-bottom: 1px solid var(--line); }
 .mv-pre { font-size: .92rem; line-height: 1.45; }
@@ -1497,7 +1510,7 @@ def market_movers(symbol, m, broad=None, pre=None, bt=None):
     def row(r):
         col = "var(--call)" if r["chg_pct"] > 0 else "var(--put)"
         return (f'<li><span>{escape(r["symbol"])}</span><b style="color:{col}">'
-                f'{"▲" if r["chg_pct"] > 0 else "▼"} {abs(r["chg_pct"]):.2f}%</b></li>')
+                f'<i class="arr">{"▲" if r["chg_pct"] > 0 else "▼"} </i>{"+" if r["chg_pct"] > 0 else "−"}{abs(r["chg_pct"]):.2f}%</b></li>')
 
     gain = "".join(row(r) for r in m["gainers"]) or '<li class="muted">None up</li>'
     lose = "".join(row(r) for r in m["losers"]) or '<li class="muted">None down</li>'

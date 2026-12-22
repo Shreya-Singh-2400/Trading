@@ -475,10 +475,8 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
             today_1m = one_min[pd.to_datetime(one_min["timestamp"]).dt.date == pd.Timestamp(asof).date()]
             if len(today_1m):
                 open_chg = (float(today_1m["open"].iloc[0]) / stats["prev_close"] - 1) * 100
-        if hm <= (15, 30):
-            result["preopen"] = preopen.read(symbol_key, day, hm, open_chg, result.get("movers"))
-        else:
-            result["preopen"] = preopen.read(symbol_key, day, (9, 7))   # cached only, after the close
+        result["preopen"] = preopen.read(symbol_key, day, hm, open_chg, result.get("movers"),
+                                         provider if provider.uses_real_clock else None)
         if provider.uses_real_clock and (9, 15) <= hm <= (15, 30):
             preopen.log_breadth(symbol_key, day, hm, result.get("movers"), result.get("breadth_all"),
                                 (stats or {}).get("last"))

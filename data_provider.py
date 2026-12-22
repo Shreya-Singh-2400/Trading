@@ -122,6 +122,9 @@ class BaseDataProvider:
     def get_prev_close(self, symbol, today):
         return None
 
+    def get_today_open(self, symbol, today):
+        return None
+
     def get_live_prices(self, option_symbols, index_keys):
         """{"options": {symbol: ltp}, "index": {symbol_key: value}} in one or two quick calls."""
         return {"options": {s: self.get_option_ltp(s) for s in option_symbols}, "index": {}}
@@ -920,6 +923,23 @@ class GrowwDataProvider(BaseDataProvider):
                 if isinstance(v, (int, float)) and v > 0:
                     out[s] = float(v)
         return out
+
+    def get_today_open(self, symbol, today):
+        """Today's opening price of an NSE stock (set by the pre-open session), from today's 1-min candles."""
+        start = pd.Timestamp(f"{str(today)[:10]} 09:15:00")
+        r = self._call(
+            "get_historical_candles",
+            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            segment=self._const("SEGMENT_CASH", "CASH"),
+            groww_symbol=f"NSE-{symbol}",
+            start_time=start.strftime("%Y-%m-%d %H:%M:%S"),
+            end_time=(start + pd.Timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S"),
+            candle_interval=self._interval(1),
+        ) or {}
+        df = _groww_candles_to_df(r.get("candles") or [])
+        if df is None or not len(df):
+            return None
+        return float(df["open"].iloc[0])
 
     def get_prev_close(self, symbol, today):
         """Previous trading day's close of an NSE stock (daily candles of the last 10 days)."""

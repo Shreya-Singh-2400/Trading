@@ -101,6 +101,41 @@ def prev_closes(provider, symbols, today=None, limit=None):
     return have
 
 
+def today_opens(provider, symbols, today=None, limit=None):
+    """Today's opening price per stock (= the pre-open price), read once after 09:15 and cached."""
+    today = str(today or date.today())
+    path = CACHE / f"open_{today}.json"
+    have = _read_json(path) or {}
+    missing = [s for s in symbols if s not in have][:limit]
+    if missing:
+        for s in missing:
+            try:
+                o = provider.get_today_open(s, today)
+                if o:
+                    have[s] = o
+            except Exception:
+                pass
+        _write_json(path, have)
+    return have
+
+
+def opening_breadth(provider, symbol, today=None):
+    """
+    Advances / declines at the open for the index's stocks: each stock's opening price (which the
+    pre-open session sets) against yesterday's close. Matches NSE's pre-open Advances / Declines.
+    """
+    syms, _ = constituents(symbol)
+    prev = prev_closes(provider, syms, today)
+    opens = today_opens(provider, syms, today, limit=30)
+    both = [(opens[s], prev[s]) for s in syms if s in opens and s in prev and prev[s]]
+    if len(both) < 0.9 * len(syms):
+        return None
+    up = sum(o > c for o, c in both)
+    down = sum(o < c for o, c in both)
+    return {"advances": up, "declines": down, "unchanged": len(both) - up - down,
+            "source": "Groww, each stock's open vs yesterday's close"}
+
+
 def read(provider, symbol, today=None):
     """Gainers, losers and breadth for the index's stocks, or None if prices aren't available."""
     syms, source = constituents(symbol)
