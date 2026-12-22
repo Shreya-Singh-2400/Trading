@@ -369,6 +369,12 @@ CSS = """
   .mv-pres { grid-template-columns: 1fr; }
   .movers .mv-cols { grid-template-columns: 1fr; gap: .6rem; }
   .movers .mv-adv.wide { grid-column: 1 / -1; } }
+.btst-note { display: flex; gap: .7rem; align-items: flex-start; border-radius: 14px; padding: .75rem 1rem;
+  margin: .2rem 0 .8rem; font-size: .95rem; line-height: 1.5; border: 1px solid; }
+.btst-note span { font-size: 1.2rem; line-height: 1.3; }
+.btst-note.wait { background: rgba(242,193,78,.10); border-color: rgba(242,193,78,.45); color: #F6D98A; }
+.btst-note.go { background: rgba(96,165,250,.12); border-color: rgba(96,165,250,.5); color: #BFDBFE; }
+.btst-note.info { background: rgba(148,170,210,.08); border-color: var(--line); color: var(--muted); }
 /* Buy button sits inside the bottom-right of its contract card */
 .ticket.has-buy { padding-bottom: 4.2rem; margin-bottom: 0; }
 [class*="st-key-buyin_"] { margin: -4.6rem 18px 1.1rem auto; width: max-content; max-width: calc(100% - 36px);
@@ -745,6 +751,29 @@ def sparkline(closes, levels, accent, stats=None, extras=None):
 
 # (minutes of past shown, minutes ahead for the range cone); None = from 09:15 / to 15:30
 CHART_WINDOWS = {"scalp": (30, 10), "forecast": (90, 30), "swing30": (90, 30), "opening": (45, 30), "btst": (None, 0)}
+
+
+def btst_timing_note(now):
+    """When to look at BTST: the call firms up only in the last 15 minutes of the session."""
+    import config
+    hm = (now.hour, now.minute)
+    start = tuple(int(x) for x in config.BTST_START.split(":"))
+    stop = tuple(int(x) for x in config.BTST_STOP.split(":"))
+    weekday = now.weekday() < 5
+    if weekday and (9, 0) <= hm < start:
+        icon, tone, text = "⏰", "wait", (f"<b>Come back at {config.BTST_START} for the BTST call.</b> "
+                                         "BTST depends on how the day closes, so until then this is only a lean "
+                                         f"and a late move can change it. Best window: {config.BTST_START}–{config.BTST_STOP}.")
+    elif weekday and start <= hm <= stop:
+        icon, tone, text = "✅", "go", (f"<b>BTST window is open ({config.BTST_START}–{config.BTST_STOP}).</b> "
+                                        "This is the time to decide; the call below is firm.")
+    elif weekday and stop < hm < (15, 30):
+        icon, tone, text = "⌛", "wait", ("<b>BTST window has passed.</b> Buying now leaves little time to get a "
+                                         "fair price before the close.")
+    else:
+        icon, tone, text = "🌙", "info", (f"<b>Market closed.</b> This shows how the last session closed, for planning. "
+                                         f"Check BTST between {config.BTST_START} and {config.BTST_STOP} on a trading day.")
+    return f'<div class="btst-note {tone}"><span>{icon}</span><div>{text}</div></div>'
 
 
 def signal_card(symbol, rec, closes, stats=None, extras=None):

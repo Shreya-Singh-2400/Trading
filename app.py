@@ -855,6 +855,9 @@ def live_view(force):
     ) or "Forecast"
     rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
 
+    if STYLES[style_label] == "btst":
+        st.html(ui.btst_timing_note(now_ist()))
+
     extras = {"prev_day": result.get("prev_day"), "triangle": result.get("triangle"),
               "opening_range": result.get("opening_range")}
     st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats"), extras),
