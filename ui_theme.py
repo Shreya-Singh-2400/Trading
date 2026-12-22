@@ -1479,8 +1479,9 @@ def _broad_block(b):
         f'<b style="color:var(--call)">{b["up"]:,}</b></div>',
         '<div class="mv-adv"><small>Declines</small>'
         f'<b style="color:var(--put)">{b["down"]:,}</b></div>',
-        f'<div class="mv-adv"><small>Ratio</small><b>{b["ad_ratio"]:.2f}</b></div>',
-        f'<div class="mv-adv wide"><small>Whole market (Nifty 500, {b["n"]} stocks)</small>'
+        f'<div class="mv-adv"><small>Unchanged</small><b style="color:var(--wait)">{b["flat"]:,}</b></div>',
+        f'<div class="mv-adv wide"><small>Whole market (Nifty 500): {b["up"]} + {b["down"]} + {b["flat"]} = '
+        f'{b["n"]} stocks priced · ratio {b["ad_ratio"]:.2f}</small>'
         f'<div class="mv-bar"><i style="width:{up_w:.0f}%;background:var(--call)"></i>'
         f'<i style="width:{100 - up_w - dn_w:.0f}%;background:var(--muted);opacity:.35"></i>'
         f'<i style="width:{dn_w:.0f}%;background:var(--put)"></i></div></div>',
