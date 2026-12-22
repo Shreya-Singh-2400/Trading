@@ -81,16 +81,18 @@ def require_password():
     if not expected or st.session_state.get("signed_in"):
         return
 
-    st.markdown(ui.brand(config.DATA_MODE), unsafe_allow_html=True)
+    box = st.container(key="signin_box")   # a narrow card in the middle of the page
+    box.markdown(ui.brand(config.DATA_MODE), unsafe_allow_html=True)
 
     locked_until = st.session_state.get("locked_until", 0)
     if time.time() < locked_until:
-        st.error(f"Too many wrong tries. Try again in {int(locked_until - time.time())} seconds.")
+        box.error(f"Too many wrong tries. Try again in {int(locked_until - time.time())} seconds.")
         st.stop()
 
-    with st.form("sign_in"):
-        entered = st.text_input("Password", type="password")
-        ok = st.form_submit_button("Open dashboard", width="stretch")
+    with box:
+        with st.form("sign_in"):
+            entered = st.text_input("Password", type="password")
+            ok = st.form_submit_button("Open dashboard", width="stretch")
 
     if ok:
         if hmac.compare_digest(entered.encode(), expected.encode()):
@@ -102,7 +104,7 @@ def require_password():
         if tries >= 5:
             st.session_state["locked_until"] = time.time() + 60
             st.session_state["failed_tries"] = 0
-        st.error("Wrong password.")
+        box.error("Wrong password.")
     st.stop()
 
 
