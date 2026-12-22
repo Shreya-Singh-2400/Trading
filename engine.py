@@ -451,6 +451,50 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         except Exception:
             result["movers"] = None
 
+    # Lead's setups and pre-open read; breadth logged through the day
+    hm = (pd.Timestamp(asof).hour, pd.Timestamp(asof).minute)
+    day = f"{asof:%Y-%m-%d}"
+    result["setups"], result["preopen"], result["breadth_trend"] = {}, None, None
+    try:
+        import patterns
+        f15 = frames.get("15m")
+        if f15 is not None and "close_time" in f15:
+            f15 = f15[f15["close_time"] <= pd.Timestamp(asof)]
+        trend_hint = {"BULLISH": 1, "BEARISH": -1}.get((overall or {}).get("overall_bias"), 0)
+        result["setups"] = {
+            "marubozu_5m": patterns.marubozu(last_5m, "5m"),
+            "marubozu_15m": patterns.marubozu(f15, "15m"),
+            "second_dip": patterns.second_dip(one_min, trend_hint),
+        }
+    except Exception:
+        result["setups"] = {}
+    try:
+        import preopen
+        open_chg = None
+        if one_min is not None and len(one_min) and stats and stats.get("prev_close"):
+            today_1m = one_min[pd.to_datetime(one_min["timestamp"]).dt.date == pd.Timestamp(asof).date()]
+            if len(today_1m):
+                open_chg = (float(today_1m["open"].iloc[0]) / stats["prev_close"] - 1) * 100
+        if hm <= (15, 30):
+            result["preopen"] = preopen.read(symbol_key, day, hm, open_chg, result.get("movers"))
+        else:
+            result["preopen"] = preopen.read(symbol_key, day, (9, 7))   # cached only, after the close
+        if provider.uses_real_clock and (9, 15) <= hm <= (15, 30):
+            preopen.log_breadth(symbol_key, day, hm, result.get("movers"), result.get("breadth_all"),
+                                (stats or {}).get("last"))
+        result["breadth_trend"] = preopen.trend(symbol_key, day)
+    except Exception:
+        result["preopen"] = result.get("preopen")
+    try:
+        seen = set()
+        for rec in [recommendation] + list(result["styles"].values()):
+            if rec and id(rec) not in seen:
+                seen.add(id(rec))
+                patterns.apply(rec, result["setups"])
+                preopen.apply(rec, result["preopen"], hm)
+    except Exception:
+        pass
+
     return result
 
 

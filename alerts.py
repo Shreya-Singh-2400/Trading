@@ -54,6 +54,8 @@ def snapshot(result):
         "styles": styles,
         "day_side": _side(result.get("overall", {}).get("overall_bias")),
         "price": (result.get("day_stats") or {}).get("last"),
+        "setups": {k: (v.get("side"), v.get("state"), v.get("at")) for k, v in (result.get("setups") or {}).items()
+                   if v and (k != "second_dip" or v.get("state") == "triggered")},
     }
 
 
@@ -97,6 +99,12 @@ def changes(symbol, before, after):
                 urgent.append(f"{symbol} {name}: signal flipped to {ACTION_WORDS[new]}. Exit the {held}.")
         else:
             info.append(f"{symbol} {name}: new signal, {ACTION_WORDS[new]}.")
+
+    names = {"second_dip": "second-dip entry", "marubozu_5m": "5-min marubozu", "marubozu_15m": "15-min marubozu"}
+    for key, now in (after.get("setups") or {}).items():
+        if (before.get("setups") or {}).get(key) != now:
+            side = "buy (call)" if now[0] == "BULLISH" else "sell (put)"
+            info.append(f"{symbol}: new {names.get(key, key)}, {side} side, at {now[2]}.")
 
     for sym, now in (after.get("positions") or {}).items():
         was = (before.get("positions") or {}).get(sym)
