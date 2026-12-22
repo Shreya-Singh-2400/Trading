@@ -245,46 +245,59 @@ CSS = """
 .bell-list p { margin: .25rem 0; font-size: .86rem; line-height: 1.35; }
 .bell-list b { color: var(--muted); font-weight: 600; margin-right: .3rem; }
 
-/* ---- Ask AI: a chatbot bubble (robot face, "online" dot, speech-bubble tail) ---- */
-.st-key-chat_fab { position: fixed; right: 1.2rem; bottom: 1.3rem; z-index: 1000; width: auto !important; }
+/* ---- Floating News (bottom-left) and Ask AI (bottom-right): round icon buttons that
+        slide open to show their name on hover; a click opens the panel ---- */
+.st-key-news_fab, .st-key-chat_fab { position: fixed; bottom: 1.3rem; z-index: 1000; width: auto !important; }
+.st-key-news_fab { left: 1.2rem; }
+.st-key-chat_fab { right: 1.2rem; }
+.st-key-news_fab button, .st-key-chat_fab button {
+  position: relative; height: 54px; min-width: 54px; padding: 0 15px; border-radius: 27px;
+  border: 1px solid rgba(255,255,255,.16); color: #fff; overflow: hidden;
+  transition: padding .25s ease, box-shadow .25s ease, transform .15s ease;
+}
+.st-key-news_fab button:hover, .st-key-chat_fab button:hover { transform: translateY(-2px); padding: 0 18px; }
+.st-key-news_fab button span[data-testid="stIconMaterial"],
+.st-key-chat_fab button span[data-testid="stIconMaterial"] { font-size: 1.5rem !important; color: #fff !important; }
+/* the name: hidden until hover */
+.st-key-news_fab button [data-testid="stMarkdownContainer"],
+.st-key-chat_fab button [data-testid="stMarkdownContainer"] {
+  max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; margin-left: 0;
+  transition: max-width .28s ease, opacity .2s ease, margin .28s ease;
+}
+.st-key-news_fab button:hover [data-testid="stMarkdownContainer"],
+.st-key-chat_fab button:hover [data-testid="stMarkdownContainer"],
+.st-key-news_fab button[aria-expanded="true"] [data-testid="stMarkdownContainer"],
+.st-key-chat_fab button[aria-expanded="true"] [data-testid="stMarkdownContainer"] {
+  max-width: 120px; opacity: 1; margin-left: .5rem; }
+.st-key-news_fab button p, .st-key-chat_fab button p { color: #fff !important; font-weight: 700; font-size: .95rem; }
+.st-key-news_fab button div[aria-hidden="true"], .st-key-chat_fab button div[aria-hidden="true"] { display: none; }
+/* News: slate "newsprint" disc */
+.st-key-news_fab button {
+  background: radial-gradient(circle at 30% 25%, #5B6577 0%, #39414F 60%, #2A303B 100%);
+  box-shadow: 0 8px 22px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.st-key-news_fab button:hover { box-shadow: 0 10px 26px rgba(0,0,0,.5), 0 0 0 4px rgba(148,163,184,.15); }
+/* Ask AI: violet-to-green disc with an "online" dot */
 .st-key-chat_fab button {
-  position: relative; border-radius: 22px 22px 6px 22px; padding: .6rem 1.15rem .6rem .95rem;
-  border: 1px solid rgba(255,255,255,.18);
-  background: linear-gradient(135deg, #7C5CFF 0%, #3DDC97 100%); color: #fff; font-weight: 700;
+  background: linear-gradient(135deg, #7C5CFF 0%, #3DDC97 100%);
   box-shadow: 0 8px 26px rgba(124,92,255,.35), 0 0 0 4px rgba(124,92,255,.10);
   animation: botGlow 3.2s ease-in-out infinite;
 }
-.st-key-chat_fab button p, .st-key-chat_fab button span { color: #fff !important; }
-.st-key-chat_fab button::before {            /* "online" dot */
-  content: ""; position: absolute; top: 7px; right: 9px; width: 6px; height: 6px; border-radius: 50%;
-  background: #3DFF9A; box-shadow: 0 0 0 1.5px rgba(26,20,64,.7), 0 0 3px rgba(61,255,154,.6);
+.st-key-chat_fab button::before {
+  content: ""; position: absolute; top: 9px; right: 11px; width: 7px; height: 7px; border-radius: 50%;
+  background: #3DFF9A; box-shadow: 0 0 0 1.5px rgba(26,20,64,.7), 0 0 4px rgba(61,255,154,.7);
 }
 @keyframes botGlow {
   0%, 100% { box-shadow: 0 8px 26px rgba(124,92,255,.35), 0 0 0 4px rgba(124,92,255,.10); }
   50% { box-shadow: 0 8px 30px rgba(61,220,151,.40), 0 0 0 7px rgba(61,220,151,.10); }
 }
-
-/* ---- News: a folded newspaper (paper, serif masthead, ruled lines, dog-ear) ---- */
-.st-key-news_fab { position: fixed; left: 1.2rem; bottom: 1.3rem; z-index: 1000; width: auto !important; }
-.st-key-news_fab button {
-  position: relative; border-radius: 4px; padding: .5rem 1.25rem .5rem .9rem;
-  border: 1px solid #8E949E; color: #1E2229;
-  background:
-    repeating-linear-gradient(180deg, transparent 0 7px, rgba(20,24,30,.08) 7px 8px),
-    linear-gradient(180deg, #B9BEC6, #A3A9B2);
-  box-shadow: 0 8px 22px rgba(0,0,0,.45), 2px 2px 0 #7F858E, 4px 4px 0 #6A7079;
-  font-family: Georgia, "Times New Roman", serif;
+@media (prefers-reduced-motion: reduce) {
+  .st-key-chat_fab button { animation: none; }
+  .st-key-news_fab button, .st-key-chat_fab button,
+  .st-key-news_fab button [data-testid="stMarkdownContainer"], .st-key-chat_fab button [data-testid="stMarkdownContainer"] { transition: none; }
 }
-.st-key-news_fab button p {
-  color: #1E2229 !important; font-family: Georgia, "Times New Roman", serif !important;
-  font-weight: 700; letter-spacing: .04em; font-size: 1rem;
-}
-.st-key-news_fab button span { color: #5A2A22 !important; }
-.st-key-news_fab button::after {             /* folded corner */
-  content: ""; position: absolute; top: 0; right: 0; width: 12px; height: 12px;
-  background: linear-gradient(225deg, #0e1424 50%, #858B94 50%);
-}
-@media (prefers-reduced-motion: reduce) { .st-key-chat_fab button { animation: none; } }
+/* keep page content clear of the two buttons */
+.block-container { padding-bottom: 6rem !important; }
 [data-testid="stPopoverBody"] { width: min(440px, 94vw) !important; max-height: 72vh; overflow-y: auto; }
 .event-line { margin: -0.4rem 0 1rem; color: var(--text); font-size: 0.92rem; display: flex; gap: .5rem; align-items: baseline; }
 .event-line .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--put); display: inline-block; flex: none; }

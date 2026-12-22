@@ -950,7 +950,7 @@ def live_view(force):
 
     # Floating "News" button, bottom-left (the AI chat is bottom-right)
     with st.container(key="news_fab"):
-        with st.popover("News", icon=":material/newspaper:"):
+        with st.popover("News", icon=":material/newspaper:", help="News & events"):
             st.markdown("**News & events**")
             news_data = result.get("news")
             if llm.provider_name() and news_data and "events" in news_data:
@@ -989,7 +989,7 @@ rec = result.get("styles", {}).get(STYLES[st.session_state.get("trade_style") or
 
 # Floating "Ask AI" button in the bottom-right corner; the chat opens above it.
 with st.container(key="chat_fab"):
-    with st.popover("Ask AI", icon=":material/smart_toy:"):
+    with st.popover("Ask AI", icon=":material/smart_toy:", help="Ask the AI assistant"):
         st.markdown("**Ask the assistant**")
         assistant = llm.provider_name()
         history = st.session_state.setdefault("chat_history", [])
