@@ -13,7 +13,7 @@ one for the same index and raises an alert when:
 import config
 
 STYLE_NAMES = {"scalp": "Scalp", "swing30": "30-min", "btst": "BTST"}
-ACTION_WORDS = {"BUY_CALL": "Buy call", "BUY_PUT": "Buy put", "NO_TRADE": "Sit out"}
+ACTION_WORDS = {"BUY_CALL": "Buy call", "BUY_PUT": "Buy put", "NO_TRADE": "No new trade"}
 
 
 def _side(bias):
@@ -94,7 +94,7 @@ def changes(symbol, before, after):
         if old in ("BUY_CALL", "BUY_PUT"):
             held = "call" if old == "BUY_CALL" else "put"
             if new == "NO_TRADE":
-                urgent.append(f"{symbol} {name}: {ACTION_WORDS[old]} -> Sit out. If you're in the {held}, consider exiting.")
+                urgent.append(f"{symbol} {name}: {ACTION_WORDS[old]} -> No new trade. If you're in the {held}, consider exiting.")
             else:
                 urgent.append(f"{symbol} {name}: signal flipped to {ACTION_WORDS[new]}. Exit the {held}.")
         else:
