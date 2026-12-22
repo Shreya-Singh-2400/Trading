@@ -391,13 +391,20 @@ def _positions_now(result, market_open, live):
     if live:
         title += f' <span class="live-tag">● live · {st.session_state.get(f"live_at_{symbol}", "")}</span>'
     st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
-    for p, card in ui.positions_cards(symbol, positions, as_list=True, exit_room=longs):
+    details = {}
+    for p, card in ui.positions_cards(symbol, positions, as_list=True, exit_room=longs, details_out=details):
         st.markdown(card, unsafe_allow_html=True)
         if p["trading_symbol"] in longs:
             row = st.container(horizontal=True, horizontal_alignment="right", key=f"posbtns_{p['trading_symbol']}",
                                gap="small")
+            with row:
+                with st.popover("Details", icon=":material/info:", key=f"posinfo_{p['trading_symbol']}"):
+                    st.markdown(details.get(p["trading_symbol"], ""), unsafe_allow_html=True)
             exit_controls(p, blocked, row)
             stoploss_controls(p, blocked, row)
+        elif details.get(p["trading_symbol"]):
+            with st.expander("Details"):
+                st.markdown(details[p["trading_symbol"]], unsafe_allow_html=True)
     if blocked:
         st.caption(blocked.replace("buying", "exiting and stop-loss orders").replace("Buying", "Exiting"))
 

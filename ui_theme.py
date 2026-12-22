@@ -148,7 +148,17 @@ CSS = """
 .pos .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
 .pos .row small { display: block; color: var(--muted); font-size: 0.74rem; }
 .pos .row strong { font-variant-numeric: tabular-nums; }
-.pos .plan { font-size: 0.92rem; line-height: 1.5; margin: 6px 0; }
+.pos .plan, .pos-details .plan { font-size: 0.92rem; line-height: 1.5; margin: 6px 0; }
+.pos .act { font-size: .98rem; margin: 4px 0 8px; }
+.pos .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.pos .chip { border: 1px solid var(--line); border-radius: 12px; padding: 5px 10px; font-size: .9rem;
+  font-variant-numeric: tabular-nums; background: rgba(255,255,255,.025); }
+.pos .chip small { display: block; color: var(--muted); font-size: .7rem; }
+.pos .chip.bad { border-color: rgba(255,107,129,.35); }
+.pos .chip.good { border-color: rgba(61,220,151,.35); }
+.pos .chip.on { border-color: rgba(61,220,151,.5); }
+.pos .chip.off { border-style: dashed; border-color: rgba(242,193,78,.5); color: #F6D98A; }
+.pos-details ul { color: var(--muted); font-size: .9rem; margin: .3rem 0 0 1rem; }
 .pos .plan b { font-variant-numeric: tabular-nums; }
 .pos ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.86rem; }
 @media (max-width: 520px) { .pos .row { grid-template-columns: repeat(2, 1fr); } }
@@ -1929,10 +1939,19 @@ VERDICT_STYLE = {
 }
 
 
-def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
+def short_exit(text):
+    """First sentence of the exit advice, without the bracketed reasoning."""
+    import re
+    t = re.sub(r"\s*\([^)]*\)", "", str(text)).strip()
+    return t if len(t) <= 110 else t[:107].rsplit(" ", 1)[0] + "…"
+
+
+def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), details_out=None):
     """One card per open position on this index, with its exit plan.
     as_list: return [(position, html)] so the page can put each card's Exit button inside it.
-    exit_room: trading symbols whose card leaves space at the bottom for that button."""
+    exit_room: trading symbols whose card leaves space at the bottom for that button.
+    details_out: a dict; when given, cards show only the action and key numbers, and the full plan
+    for each position is put in details_out[trading_symbol] for a 'Details' drop-down."""
 
     if error:
         return f'<p class="asof">Couldn\'t read your positions: {escape(str(error))}</p>'
@@ -2022,6 +2041,36 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
         notes = "".join(f"<li>{escape(plain(n))}</li>" for n in p.get("notes") or []
                         if not (p.get("stop_hit") and str(n).startswith("Stop hit")))
         room = " has-exit" if p["trading_symbol"] in exit_room else ""
+
+        # ---- the short version: one action line + key-number chips; everything else goes to Details ----
+        key = []
+        side_word = "below" if p["side"] == "CE" else "above"
+        if p.get("stop_hit"):
+            key.append(f'<div class="act" style="color:var(--put)"><b>Stop hit:</b> {escape(symbol)} went {side_word} '
+                       f'{fmt(p["stop"]["level"])}. Exit.</div>')
+        elif p.get("exit_text"):
+            key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> {escape(short_exit(p["exit_text"]))}</div>')
+        chips = []
+        if p.get("stop") and not p.get("stop_hit"):
+            prem = f" ≈ ₹{fmt(p['premium_at_stop'])}" if p.get("premium_at_stop") else ""
+            chips.append(f'<span class="chip bad"><small>Stop</small>{escape(symbol)} {"<" if p["side"] == "CE" else ">"} '
+                         f'{fmt(p["stop"]["level"])}{prem}</span>')
+        if p.get("trail"):
+            chips.append(f'<span class="chip"><small>Trailing exit</small>₹{fmt(p["trail"])}</span>')
+        if p.get("target"):
+            chips.append(f'<span class="chip good"><small>Target</small>{escape(symbol)} {">" if p["side"] == "CE" else "<"} '
+                         f'{fmt(p["target"]["level"])}</span>')
+        loss = p.get("loss_at_stop")
+        if isinstance(loss, (int, float)) and not p.get("stop_hit"):
+            chips.append(f'<span class="chip"><small>Max loss</small>{"+" if loss >= 0 else "−"}₹{abs(loss):,.0f}</span>')
+        if prot:
+            chips.append(f'<span class="chip on"><small>Groww stop-loss</small>🛡 ₹{fmt(prot["stop"])}'
+                         f'{" · trailing" if prot.get("trailing") else ""}</span>')
+        elif p["trading_symbol"] in exit_room:
+            chips.append('<span class="chip off"><small>Groww stop-loss</small>not placed</span>')
+        if chips:
+            key.append('<div class="chips">' + "".join(chips) + "</div>")
+
         cards.append(html(
             f'<div class="pos{room}" style="--tone:{tone}">',
             f'<div class="head"><span class="name">{escape(name)}</span><span class="verdict">{word}</span></div>',
@@ -2032,10 +2081,14 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=()):
             f'<div><small>Now</small><strong>₹{fmt(p.get("ltp"))}</strong>{total(p.get("ltp"), "worth now")}</div>',
             f'<div><small>P&amp;L</small><strong>{pnl_html}</strong></div>',
             "</div>",
-            "".join(f'<div class="plan">{x}</div>' for x in plan),
-            f"<ul>{notes}</ul>" if notes else "",
+            "".join(key) if (details_out is not None) else "".join(f'<div class="plan">{x}</div>' for x in plan),
+            "" if details_out is not None else (f"<ul>{notes}</ul>" if notes else ""),
             "</div>",
         ))
+        if details_out is not None:
+            details_out[p["trading_symbol"]] = (
+                '<div class="pos-details">' + "".join(f'<div class="plan">{x}</div>' for x in plan)
+                + (f"<ul>{notes}</ul>" if notes else "") + "</div>")
         pairs.append((p, cards[-1]))
     if as_list:
         return pairs
