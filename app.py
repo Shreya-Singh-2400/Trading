@@ -920,7 +920,8 @@ def live_view(force):
     else:
         st.markdown(ui.prev_day_line(result.get("prev_day")), unsafe_allow_html=True)
     if result.get("straddle"):
-        st.markdown(ui.straddle_card(result["straddle"], symbol), unsafe_allow_html=True)
+        st.markdown('<div class="tickets solo">' + ui.straddle_card(result["straddle"], symbol) + "</div>",
+                    unsafe_allow_html=True)
 
     # 4. How the model and signals have done (folded away)
 
