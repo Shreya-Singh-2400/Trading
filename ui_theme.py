@@ -348,6 +348,14 @@ CSS = """
 .movers li { display: flex; justify-content: space-between; padding: .14rem 0; font-size: .92rem;
   border-bottom: 1px solid rgba(255,255,255,.04); font-variant-numeric: tabular-nums; }
 .movers .fine { margin-top: .6rem; }
+.movers .mv-all { display: grid; grid-template-columns: auto auto auto 1fr; gap: 1.4rem; align-items: end;
+  padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
+.movers .mv-adv b { display: block; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.movers .mv-adv.wide .mv-bar { margin: .45rem 0 .2rem; }
+.movers li b { white-space: nowrap; margin-left: .6rem; }
+@media (max-width: 640px) { .movers .mv-all { grid-template-columns: 1fr 1fr 1fr; }
+  .movers .mv-cols { grid-template-columns: 1fr; gap: .6rem; }
+  .movers .mv-adv.wide { grid-column: 1 / -1; } }
 /* Buy button sits inside the bottom-right of its contract card */
 .ticket.has-buy { padding-bottom: 4.2rem; margin-bottom: 0; }
 [class*="st-key-buyin_"] { margin: -4.6rem 18px 1.1rem auto; width: max-content; max-width: calc(100% - 36px);
@@ -1299,10 +1307,32 @@ def scalper_view(symbol, charts, spot_df, read, prev_day=None, stats=None, tri=N
 # Forecast card and the model's test report
 # ============================================================
 
-def market_movers(symbol, m):
-    """Breadth bar + top gainers / losers among the index's own stocks."""
-    if not m:
+def _broad_block(b):
+    if not b:
         return ""
+    if b.get("loading"):
+        return (f'<div class="mv-all muted">Whole market (Nifty 500): reading yesterday\'s closes, '
+                f'{b["have"]} of {b["of"]} so far. Ready in a few minutes.</div>')
+    up_w, dn_w = b["up"] / b["n"] * 100, b["down"] / b["n"] * 100
+    return html(
+        '<div class="mv-all">',
+        '<div class="mv-adv"><small>Advances</small>'
+        f'<b style="color:var(--call)">{b["up"]:,}</b></div>',
+        '<div class="mv-adv"><small>Declines</small>'
+        f'<b style="color:var(--put)">{b["down"]:,}</b></div>',
+        f'<div class="mv-adv"><small>Ratio</small><b>{b["ad_ratio"]:.2f}</b></div>',
+        f'<div class="mv-adv wide"><small>Whole market (Nifty 500, {b["n"]} stocks)</small>'
+        f'<div class="mv-bar"><i style="width:{up_w:.0f}%;background:var(--call)"></i>'
+        f'<i style="width:{100 - up_w - dn_w:.0f}%;background:var(--muted);opacity:.35"></i>'
+        f'<i style="width:{dn_w:.0f}%;background:var(--put)"></i></div></div>',
+        "</div>",
+    )
+
+
+def market_movers(symbol, m, broad=None):
+    """Whole-market advances / declines, then breadth + top gainers / losers among the index's own stocks."""
+    if not m:
+        return ('<div class="movers">' + _broad_block(broad) + "</div>") if broad else ""
     import movers as mv
     up_w = m["up"] / m["n"] * 100
     dn_w = m["down"] / m["n"] * 100
@@ -1319,6 +1349,7 @@ def market_movers(symbol, m):
     name = "NIFTY 50" if symbol == "NIFTY" else "BANKNIFTY"
     return html(
         '<div class="movers">',
+        _broad_block(broad),
         f'<div class="mv-head"><b>{name} stocks</b>'
         f'<span>Breadth <b style="color:{tone}">{word}</b>: {m["up"]} up · {m["down"]} down'
         + (f' · {m["flat"]} flat' if m["flat"] else "") + "</span></div>",

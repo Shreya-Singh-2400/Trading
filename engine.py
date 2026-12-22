@@ -430,11 +430,15 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         result["balance_error"] = str(exc)
 
     # Market movers and breadth: the index's own stocks (one price call; yesterday's closes cached daily)
-    result["movers"] = None
+    result["movers"], result["breadth_all"] = None, None
     if getattr(provider, "uses_real_clock", False) or config.DATA_MODE == "groww":
         try:
             import movers
             result["movers"] = movers.read(provider, symbol_key, today=f"{asof:%Y-%m-%d}")
+            try:
+                result["breadth_all"] = movers.broad(provider, today=f"{asof:%Y-%m-%d}")
+            except Exception:
+                result["breadth_all"] = None
             chg = None
             if stats and stats.get("prev_close") and stats.get("last"):
                 chg = (stats["last"] / stats["prev_close"] - 1) * 100
@@ -443,6 +447,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
                 if rec and id(rec) not in seen:
                     seen.add(id(rec))
                     movers.check(rec, result["movers"], chg)
+                    movers.check_broad(rec, result.get("breadth_all"))
         except Exception:
             result["movers"] = None
 

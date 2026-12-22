@@ -35,7 +35,11 @@ FALLBACK = {
 LIST_URL = {
     "NIFTY": "https://www.niftyindices.com/IndexConstituent/ind_nifty50list.csv",
     "BANKNIFTY": "https://www.niftyindices.com/IndexConstituent/ind_niftybanklist.csv",
+    "NIFTY500": "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
 }
+# Whole-market breadth uses the Nifty 500 (about 90% of NSE's value). Its yesterday's closes are
+# filled in a little at a time so they never crowd out the live position checks.
+BROAD_CLOSES_PER_READ = 60
 WEAK, STRONG = 40, 60     # % of stocks up: below 40% is weak breadth, above 60% strong
 
 
@@ -68,21 +72,23 @@ def constituents(symbol):
         r = requests.get(LIST_URL[symbol], timeout=8, headers={"User-Agent": "Mozilla/5.0"})
         r.raise_for_status()
         syms = [str(s).strip() for s in pd.read_csv(io.StringIO(r.text))["Symbol"] if str(s).strip()]
-        if len(syms) >= (40 if symbol == "NIFTY" else 10):
+        if len(syms) >= {"NIFTY": 40, "BANKNIFTY": 10, "NIFTY500": 400}.get(symbol, 10):
             _write_json(path, {"at": time.time(), "symbols": syms, "source": "NSE Indices"})
             return syms, "NSE Indices"
     except Exception:
         pass
+    if symbol not in FALLBACK:
+        return [], None
     _write_json(path, {"at": time.time(), "symbols": FALLBACK[symbol], "source": "built-in list (Dec 2026)"})
     return FALLBACK[symbol], "built-in list (Dec 2026)"
 
 
-def prev_closes(provider, symbols, today=None):
-    """Yesterday's close per stock, read from Groww once a day and cached."""
+def prev_closes(provider, symbols, today=None, limit=None):
+    """Yesterday's close per stock, read from Groww once a day and cached (at most `limit` new ones per call)."""
     today = str(today or date.today())
     path = CACHE / f"prevclose_{today}.json"
     have = _read_json(path) or {}
-    missing = [s for s in symbols if s not in have]
+    missing = [s for s in symbols if s not in have][:limit]
     if missing:
         for s in missing:
             try:
@@ -124,12 +130,50 @@ def read(provider, symbol, today=None):
     }
 
 
+def broad(provider, today=None):
+    """
+    Whole-market advances / declines over the Nifty 500 (like NSE's Advances / Declines boxes,
+    which count every traded stock). Returns None until enough closes are cached (a few minutes
+    after the first start of the day).
+    """
+    syms, source = constituents("NIFTY500")
+    if not syms:
+        return None
+    prev = prev_closes(provider, syms, today, limit=BROAD_CLOSES_PER_READ)
+    ready = [s for s in syms if s in prev]
+    if len(ready) < 0.8 * len(syms):
+        return {"loading": True, "have": len(ready), "of": len(syms)}
+    try:
+        ltp = provider.get_stock_ltps(ready) or {}
+    except Exception:
+        return None
+    chg = [(ltp[s] / prev[s] - 1) * 100 for s in ready if s in ltp and prev[s]]
+    if len(chg) < 0.8 * len(syms):
+        return None
+    up = sum(c > 0.05 for c in chg)
+    down = sum(c < -0.05 for c in chg)
+    return {"n": len(chg), "up": up, "down": down, "flat": len(chg) - up - down,
+            "up_pct": round(up / len(chg) * 100), "ad_ratio": round(up / max(down, 1), 2)}
+
+
 def breadth_note(m):
     """One line describing breadth."""
     if not m:
         return None
     word = "weak" if m["up_pct"] < WEAK else "strong" if m["up_pct"] > STRONG else "mixed"
     return f"Breadth {word}: {m['up']} up, {m['down']} down of {m['n']} stocks."
+
+
+def check_broad(rec, b):
+    """Whole-market breadth against a suggested trade (context, softer than the index's own stocks)."""
+    if not b or b.get("loading") or rec.get("action") not in ("BUY_CALL", "BUY_PUT"):
+        return
+    if rec["action"] == "BUY_CALL" and b["up_pct"] < 30:
+        rec.setdefault("warnings", []).append(
+            f"Whole market is weak: only {b['up']} of {b['n']} Nifty 500 stocks are up ({b['down']} down).")
+    elif rec["action"] == "BUY_PUT" and b["up_pct"] > 70:
+        rec.setdefault("warnings", []).append(
+            f"Whole market is strong: {b['up']} of {b['n']} Nifty 500 stocks are up ({b['down']} down).")
 
 
 def check(rec, m, index_chg_pct=None):
