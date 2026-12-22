@@ -92,7 +92,7 @@ def require_password():
     with box:
         with st.form("sign_in"):
             entered = st.text_input("Password", type="password")
-            ok = st.form_submit_button("Open dashboard", width="stretch")
+            ok = st.form_submit_button("Start trading", width="stretch", icon=":material/trending_up:")
 
     if ok:
         if hmac.compare_digest(entered.encode(), expected.encode()):
