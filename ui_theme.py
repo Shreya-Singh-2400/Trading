@@ -495,7 +495,8 @@ CSS = """
 }
 
 .stApp .section-title { font-family: var(--display); font-size: 1.25rem; font-weight: 700; margin: 0.4rem 0 0.6rem; }
-[data-testid="stExpander"] { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+[data-testid="stExpander"] { background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+  margin: .25rem 0; }
 [data-testid="stExpander"] details { border: none; }
 .stApp p.fineprint { color: var(--muted); font-size: 0.8rem; line-height: 1.5; margin-top: 1.4rem; max-width: 70ch; }
 </style>
