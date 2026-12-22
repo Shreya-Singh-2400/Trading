@@ -404,7 +404,8 @@ def _positions_now(result, market_open, live):
             row = st.container(horizontal=True, horizontal_alignment="right", key=f"posbtns_{p['trading_symbol']}",
                                gap="small")
             with row:
-                with st.popover("Details", icon=":material/info:", key=f"posinfo_{p['trading_symbol']}"):
+                with st.popover("", icon=":material/info:", key=f"posinfo_{p['trading_symbol']}", width="stretch",
+                                help="Details: odds of holding, best price so far, premium stop and the reasons"):
                     st.markdown(details.get(p["trading_symbol"], ""), unsafe_allow_html=True)
             exit_controls(p, blocked, row)
             stoploss_controls(p, blocked, row)
@@ -487,11 +488,11 @@ def stoploss_controls(p, blocked, row):
 
     with row:
         if prot:
-            trailing = st.toggle("Keep it trailing", value=bool(prot.get("trailing")), key=f"sl_trail_{sym}",
+            trailing = st.toggle("Trail SL", value=bool(prot.get("trailing")), key=f"sl_trail_{sym}",
                                  help="Moves the stop-loss at Groww up (never down) as the trailing stop rises.")
             if trailing != bool(prot.get("trailing")):
                 protection.set_trailing(sym, trailing)
-            if st.button("Cancel stop-loss", key=f"sl_cancel_{sym}", disabled=bool(blocked),
+            if st.button("Cancel SL", key=f"sl_cancel_{sym}", disabled=bool(blocked), width="stretch",
                          icon=":material/remove_moderator:"):
                 try:
                     provider.cancel_protection(prot)
@@ -503,7 +504,7 @@ def stoploss_controls(p, blocked, row):
             return
         if not sug or not sug.get("stop"):
             return
-        if st.button(f"Stop-loss ₹{sug['stop']:,.2f}", key=f"sl_{sym}", disabled=bool(blocked) or bool(draft),
+        if st.button(f"SL ₹{sug['stop']:,.2f}", key=f"sl_{sym}", disabled=bool(blocked) or bool(draft), width="stretch",
                      icon=":material/shield:", help="An order that sits at Groww and sells this position if the "
                      "premium falls to the stop, even if this dashboard or laptop is off."):
             st.session_state[key] = {"stop": sug["stop"], "target": sug.get("target"), "why": sug["why"],
@@ -575,7 +576,7 @@ def exit_controls(p, blocked, row):
     name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else sym
 
     with row:
-        if st.button(f"Exit {p['quantity']:.0f} qty", key=f"exit_{sym}", disabled=bool(blocked) or bool(draft),
+        if st.button(f"Exit {p['quantity']:.0f}", key=f"exit_{sym}", disabled=bool(blocked) or bool(draft), width="stretch",
                      icon=":material/logout:"):
             try:
                 quote = provider.get_option_quote(sym)
@@ -850,7 +851,7 @@ def live_view(force):
     # ---- Three columns on wide screens (stacked on phones / narrow windows):
     #      left = what you hold + setups, middle = the trade decision, right = market pulse
     with st.container(key="main_grid"):
-        col_l, col_m, col_r = st.columns([1, 1.4, 1], gap="medium")
+        col_l, col_m, col_r = st.columns([1.15, 1.4, 1], gap="medium")
 
     with col_l:
         with st.container(key="col_left"):
