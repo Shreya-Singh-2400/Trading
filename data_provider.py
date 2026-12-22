@@ -968,7 +968,8 @@ class GrowwDataProvider(BaseDataProvider):
                 else:
                     priced = False
         return {"total": round(realised + unrealised, 2), "realised": round(realised, 2),
-                "open": round(unrealised, 2), "open_count": len(open_rows), "complete": priced}
+                "open": round(unrealised, 2), "open_count": len(open_rows), "complete": priced,
+                "open_rows": [[s, q, a] for s, q, a in open_rows]}
 
     def _today_fills(self):
         """Today's executed F&O orders by contract: [(time, 'BUY'/'SELL', qty, price), ...]."""
