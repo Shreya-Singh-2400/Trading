@@ -125,6 +125,9 @@ class BaseDataProvider:
     def get_today_open(self, symbol, today):
         return None
 
+    def fno_pnl_today(self):
+        return None
+
     def get_live_prices(self, option_symbols, index_keys):
         """{"options": {symbol: ltp}, "index": {symbol_key: value}} in one or two quick calls."""
         return {"options": {s: self.get_option_ltp(s) for s in option_symbols}, "index": {}}
@@ -869,6 +872,7 @@ class GrowwDataProvider(BaseDataProvider):
         rows = response.get("positions") if isinstance(response, dict) else response
         pattern = re.compile(rf"^{config.SYMBOLS[symbol_key]['trading_symbol']}\d")
         _save_raw("positions_raw.json", rows)      # for checking against the Groww app if numbers differ
+        self._last_rows = list(rows or [])
 
         def num(row, *keys):
             for k in keys:
@@ -910,6 +914,61 @@ class GrowwDataProvider(BaseDataProvider):
                 "product": row.get("product"),
             })
         return out
+
+    def fno_pnl_today(self):
+        """
+        Today's F&O P&L across ALL contracts (NIFTY, BANKNIFTY, closed and open), like the
+        'Overall P&L' at the top of Groww's F&O positions: realised on closed lots + open lots
+        marked at the live price. Before charges. None if positions couldn't be read.
+        """
+        rows = getattr(self, "_last_rows", None)
+        if rows is None:
+            return None
+
+        def num(row, *keys):
+            for k in keys:
+                try:
+                    return float(row.get(k))
+                except (TypeError, ValueError):
+                    continue
+            return 0.0
+
+        fills = None
+        realised, open_rows = 0.0, []
+        for row in rows:
+            sym = str(row.get("trading_symbol") or "")
+            realised += num(row, "realised_pnl")
+            has_split = any(k in row for k in ("credit_quantity", "debit_quantity"))
+            buy_q = num(row, "credit_quantity") + num(row, "carry_forward_credit_quantity")
+            sell_q = num(row, "debit_quantity") + num(row, "carry_forward_debit_quantity")
+            qty = (buy_q - sell_q) if has_split else num(row, "quantity")
+            if qty:
+                avg = num(row, "net_price")
+                if has_split and sell_q > 0 and qty > 0:
+                    if fills is None:
+                        fills = self._today_fills()
+                    avg = _fifo_open_avg(row, fills.get(sym) or [], qty, num) or avg
+                open_rows.append((sym, qty, avg))
+        unrealised, priced = 0.0, True
+        if open_rows:
+            try:
+                r = self._call("get_ltp", segment=self._const("SEGMENT_FNO", "FNO"),
+                               exchange_trading_symbols=tuple(f"NSE_{s}" for s, _, _ in open_rows)) or {}
+            except Exception:
+                r = {}
+            for sym, qty, avg in open_rows:
+                ltp = r.get(f"NSE_{sym}")
+                if not isinstance(ltp, (int, float)):
+                    try:
+                        ltp = self.get_option_ltp(sym)
+                    except Exception:
+                        ltp = None
+                if isinstance(ltp, (int, float)):
+                    unrealised += (ltp - avg) * qty
+                else:
+                    priced = False
+        return {"total": round(realised + unrealised, 2), "realised": round(realised, 2),
+                "open": round(unrealised, 2), "open_count": len(open_rows), "complete": priced}
 
     def _today_fills(self):
         """Today's executed F&O orders by contract: [(time, 'BUY'/'SELL', qty, price), ...]."""

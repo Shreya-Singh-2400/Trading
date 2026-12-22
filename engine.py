@@ -421,6 +421,11 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
             )
         except Exception as exc:
             result["positions_error"] = str(exc)
+    # Today's F&O P&L across all contracts (both indices, closed and open), like Groww's "Overall P&L"
+    try:
+        result["fno_pnl"] = provider.fno_pnl_today()
+    except Exception:
+        result["fno_pnl"] = None
 
     # F&O balance for the "what it costs / can I afford it" panel
     result["balance"], result["balance_error"] = None, None
