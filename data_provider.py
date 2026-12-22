@@ -125,6 +125,9 @@ class BaseDataProvider:
     def get_today_open(self, symbol, today):
         return None
 
+    def fno_pnl_today(self):
+        return None
+
     def get_live_prices(self, option_symbols, index_keys):
         """{"options": {symbol: ltp}, "index": {symbol_key: value}} in one or two quick calls."""
         return {"options": {s: self.get_option_ltp(s) for s in option_symbols}, "index": {}}
@@ -459,6 +462,45 @@ GROWW_INTERVAL_ATTRS = {
     240: ("CANDLE_INTERVAL_HOUR_4", "4hour"),
     1440: ("CANDLE_INTERVAL_DAY", "1day"),
 }
+
+
+def _save_raw(name, data):
+    """Keep the last raw reply from Groww in .cache/ (no keys or tokens are in it)."""
+    try:
+        import json
+        from pathlib import Path
+        d = Path(__file__).with_name(".cache")
+        d.mkdir(exist_ok=True)
+        (d / name).write_text(json.dumps(data, default=str, indent=1))
+    except Exception:
+        pass
+
+
+def _fifo_open_avg(row, fills, open_qty, num):
+    """
+    Average price of the open quantity, first-in first-out: lots carried in from earlier days
+    come first, then today's buys in time order; each sell closes the oldest lots.
+    """
+    lots = []
+    cf_q = num(row, "carry_forward_credit_quantity") - num(row, "carry_forward_debit_quantity")
+    if cf_q > 0:
+        lots.append([cf_q, num(row, "carry_forward_credit_price", "net_carry_forward_price")])
+    if not fills:
+        return None
+    for _, side, q, px in fills:
+        if side == "BUY":
+            lots.append([q, px])
+        elif side == "SELL":
+            while q > 0 and lots:
+                take = min(q, lots[0][0])
+                lots[0][0] -= take
+                q -= take
+                if lots[0][0] <= 0:
+                    lots.pop(0)
+    held = sum(l[0] for l in lots)
+    if abs(held - open_qty) > 0.5 or held <= 0:
+        return None          # order list doesn't explain the position: keep Groww's price
+    return round(sum(l[0] * l[1] for l in lots) / held, 2)
 
 
 class GrowwDataProvider(BaseDataProvider):
@@ -829,20 +871,124 @@ class GrowwDataProvider(BaseDataProvider):
 
         rows = response.get("positions") if isinstance(response, dict) else response
         pattern = re.compile(rf"^{config.SYMBOLS[symbol_key]['trading_symbol']}\d")
+        _save_raw("positions_raw.json", rows)      # for checking against the Groww app if numbers differ
+        self._last_rows = list(rows or [])
 
-        out = []
+        def num(row, *keys):
+            for k in keys:
+                v = row.get(k)
+                if isinstance(v, (int, float)):
+                    return float(v)
+                try:
+                    return float(v)
+                except (TypeError, ValueError):
+                    continue
+            return 0.0
+
+        out, fills = [], None
         for row in rows or []:
             symbol = str(row.get("trading_symbol") or "")
-            qty = row.get("quantity") or 0
-            if not qty or not pattern.match(symbol):
+            if not pattern.match(symbol):
                 continue
+            # Net open quantity = everything bought (today + carried in) minus everything sold.
+            # Groww's own "quantity" can be the gross bought quantity when you bought, sold and
+            # bought again in the same day, which doubled the position here.
+            buy_q = num(row, "credit_quantity") + num(row, "carry_forward_credit_quantity")
+            sell_q = num(row, "debit_quantity") + num(row, "carry_forward_debit_quantity")
+            has_split = any(k in row for k in ("credit_quantity", "debit_quantity"))
+            qty = (buy_q - sell_q) if has_split else num(row, "quantity")
+            if not qty:
+                continue
+            avg = num(row, "net_price")
+            if has_split and sell_q > 0 and qty > 0:
+                # Part was sold earlier: average price of the lots still open (first-in, first-out),
+                # the way the Groww app shows it
+                if fills is None:
+                    fills = self._today_fills()
+                avg = _fifo_open_avg(row, fills.get(symbol) or [], qty, num) or avg
             out.append({
                 "trading_symbol": symbol,
                 "quantity": float(qty),
-                "net_price": float(row.get("net_price") or 0),
-                "realised_pnl": float(row.get("realised_pnl") or 0),
+                "net_price": float(avg),
+                "realised_pnl": num(row, "realised_pnl"),
                 "product": row.get("product"),
             })
+        return out
+
+    def fno_pnl_today(self):
+        """
+        Today's F&O P&L across ALL contracts (NIFTY, BANKNIFTY, closed and open), like the
+        'Overall P&L' at the top of Groww's F&O positions: realised on closed lots + open lots
+        marked at the live price. Before charges. None if positions couldn't be read.
+        """
+        rows = getattr(self, "_last_rows", None)
+        if rows is None:
+            return None
+
+        def num(row, *keys):
+            for k in keys:
+                try:
+                    return float(row.get(k))
+                except (TypeError, ValueError):
+                    continue
+            return 0.0
+
+        fills = None
+        realised, open_rows = 0.0, []
+        for row in rows:
+            sym = str(row.get("trading_symbol") or "")
+            realised += num(row, "realised_pnl")
+            has_split = any(k in row for k in ("credit_quantity", "debit_quantity"))
+            buy_q = num(row, "credit_quantity") + num(row, "carry_forward_credit_quantity")
+            sell_q = num(row, "debit_quantity") + num(row, "carry_forward_debit_quantity")
+            qty = (buy_q - sell_q) if has_split else num(row, "quantity")
+            if qty:
+                avg = num(row, "net_price")
+                if has_split and sell_q > 0 and qty > 0:
+                    if fills is None:
+                        fills = self._today_fills()
+                    avg = _fifo_open_avg(row, fills.get(sym) or [], qty, num) or avg
+                open_rows.append((sym, qty, avg))
+        unrealised, priced = 0.0, True
+        if open_rows:
+            try:
+                r = self._call("get_ltp", segment=self._const("SEGMENT_FNO", "FNO"),
+                               exchange_trading_symbols=tuple(f"NSE_{s}" for s, _, _ in open_rows)) or {}
+            except Exception:
+                r = {}
+            for sym, qty, avg in open_rows:
+                ltp = r.get(f"NSE_{sym}")
+                if not isinstance(ltp, (int, float)):
+                    try:
+                        ltp = self.get_option_ltp(sym)
+                    except Exception:
+                        ltp = None
+                if isinstance(ltp, (int, float)):
+                    unrealised += (ltp - avg) * qty
+                else:
+                    priced = False
+        return {"total": round(realised + unrealised, 2), "realised": round(realised, 2),
+                "open": round(unrealised, 2), "open_count": len(open_rows), "complete": priced}
+
+    def _today_fills(self):
+        """Today's executed F&O orders by contract: [(time, 'BUY'/'SELL', qty, price), ...]."""
+        out = {}
+        try:
+            r = self._call("get_order_list", segment=self._const("SEGMENT_FNO", "FNO"), page=0, page_size=100) or {}
+        except Exception:
+            return out
+        orders = r.get("order_list") if isinstance(r, dict) else r
+        for o in orders or []:
+            status = str(o.get("order_status") or "").upper()
+            q = o.get("filled_quantity") or (o.get("quantity") if status in ("EXECUTED", "COMPLETED") else 0)
+            px = o.get("average_fill_price") or o.get("price")
+            if not q or not px or status not in ("EXECUTED", "COMPLETED", "PARTIALLY_EXECUTED"):
+                continue
+            when = str(o.get("exchange_time") or o.get("created_at") or o.get("trade_date") or "")
+            side = str(o.get("transaction_type") or "").upper()
+            out.setdefault(str(o.get("trading_symbol")), []).append((when, side, float(q), float(px)))
+        for v in out.values():
+            v.sort()
         return out
 
     def get_option_ltp(self, trading_symbol):

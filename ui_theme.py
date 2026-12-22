@@ -435,6 +435,12 @@ CSS = """
 .btst-note.info { background: rgba(148,170,210,.08); border-color: var(--line); color: var(--muted); }
 /* sign-in: a narrow card in the middle, not the full page width */
 .st-key-signin_box { max-width: 440px; margin: 8vh auto 0; }
+.fno-pnl { display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; align-items: end; padding: .8rem 1rem;
+  margin: 0 0 1rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
+.fno-pnl small { display: block; color: var(--muted); font-size: .74rem; }
+.fno-pnl b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.fno-pnl .parts { display: flex; gap: 1rem; font-variant-numeric: tabular-nums; font-size: .9rem; text-align: right; }
+.fno-pnl .note { grid-column: 1 / -1; color: var(--muted); font-size: .74rem; }
 /* ---- three-column layout ---- */
 .col-head { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 .9rem; padding: .55rem .8rem;
   border-radius: 14px; background: linear-gradient(90deg, rgba(var(--acc-rgb, 96,165,250), .14), rgba(255,255,255,0));
@@ -1522,6 +1528,22 @@ def _spark(pts, w=180, h=28):
     return (f'<svg width="{w}" height="{h}" viewBox="0 0 {w} {h}" class="spark">'
             f'<line x1="0" x2="{w}" y1="{zero:.1f}" y2="{zero:.1f}" stroke="rgba(255,255,255,.15)" stroke-dasharray="3 3"/>'
             f'<polyline fill="none" stroke="{col}" stroke-width="1.8" points="{xy}"/></svg>')
+
+
+def fno_pnl_strip(pnl):
+    """Today's F&O P&L across everything (both indices, closed + open), like Groww's Overall P&L."""
+    if not pnl:
+        return ""
+    t = pnl["total"]
+    col = "var(--call)" if t >= 0 else "var(--put)"
+    sign = lambda v: f'{"+" if v >= 0 else "−"}₹{abs(v):,.2f}'
+    return (f'<div class="fno-pnl"><div><small>Today\'s F&amp;O P&amp;L (all trades)</small>'
+            f'<b style="color:{col}">{sign(t)}</b></div>'
+            f'<div class="parts"><span><small>Booked</small>{sign(pnl["realised"])}</span>'
+            f'<span><small>Open ({pnl["open_count"]})</small>{sign(pnl["open"])}</span></div>'
+            '<div class="note">Before brokerage and taxes. Same as Overall P&amp;L in Groww\'s F&amp;O positions.'
+            + ("" if pnl.get("complete", True) else " One open price is missing, so this may be off.")
+            + "</div></div>")
 
 
 def col_head(icon, title, sub=""):
