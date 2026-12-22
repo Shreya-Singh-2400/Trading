@@ -26,6 +26,7 @@ LOG_DIR = Path(__file__).with_name("breadth_log")
 NSE_HOME = "https://www.nseindia.com"
 NSE_PREOPEN = "https://www.nseindia.com/api/market-data-pre-open?key={key}"
 KEYS = {"NIFTY": "NIFTY", "BANKNIFTY": "BANKNIFTY"}
+_NSE_FAILED_AT = {}
 
 
 def _path(symbol, day):
@@ -48,9 +49,10 @@ def _from_nse(symbol):
     return {"advances": int(adv), "declines": int(dec), "unchanged": int(unch or 0), "source": "NSE pre-open"}
 
 
-def read(symbol, day, now_hm, index_open_chg=None, movers=None):
+def read(symbol, day, now_hm, index_open_chg=None, movers=None, provider=None):
     """
-    The day's pre-open read, cached once found. Tries NSE from 09:08; falls back to Groww at 09:15+.
+    The day's pre-open read, cached once found. Tries NSE from 09:08; if NSE can't be reached,
+    rebuilds it from Groww after 09:16 (each index stock's opening price vs yesterday's close).
     index_open_chg: the index's % change at its 09:15 open (from Groww candles).
     movers: the index stocks read (movers.read) for the fallback count.
     """
@@ -64,13 +66,20 @@ def read(symbol, day, now_hm, index_open_chg=None, movers=None):
     if now_hm < (9, 8):
         return None
     got = None
-    try:
-        got = _from_nse(symbol)
-    except Exception:
-        got = None
-    if got is None and now_hm >= (9, 15) and now_hm <= (9, 20) and movers:
-        got = {"advances": movers["up"], "declines": movers["down"], "unchanged": movers["flat"],
-               "source": "Groww, first prices after 09:15"}
+    global _NSE_FAILED_AT
+    if time.time() - _NSE_FAILED_AT.get(symbol, 0) > 900:      # after a failure, try NSE again in 15 min
+        try:
+            got = _from_nse(symbol)
+        except Exception:
+            got = None
+        if got is None:
+            _NSE_FAILED_AT[symbol] = time.time()
+    if got is None and now_hm >= (9, 16) and provider is not None:
+        try:
+            import movers as mv
+            got = mv.opening_breadth(provider, symbol, day)
+        except Exception:
+            got = None
     if got is None:
         return None
     got["chg_pct"] = round(index_open_chg, 2) if isinstance(index_open_chg, (int, float)) else None
