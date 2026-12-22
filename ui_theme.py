@@ -377,6 +377,13 @@ CSS = """
 .movers li { display: flex; justify-content: space-between; padding: .14rem 0; font-size: .92rem;
   border-bottom: 1px solid rgba(255,255,255,.04); font-variant-numeric: tabular-nums; }
 .movers .fine { margin-top: .6rem; }
+.movers .mv-boxes { display: grid; grid-template-columns: 1fr 1fr 1.45fr 1fr; gap: 6px; margin: .55rem 0 .2rem; }
+.movers .bx { border-radius: 10px; padding: 6px 4px; border: 1px solid var(--line); text-align: center; min-width: 0; }
+.movers .bx small { display: block; color: var(--muted); font-size: .7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.movers .bx b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.movers .bx.up { background: rgba(61,220,151,.08); border-color: rgba(61,220,151,.35); } .movers .bx.up b { color: var(--call); }
+.movers .bx.down { background: rgba(255,107,129,.08); border-color: rgba(255,107,129,.35); } .movers .bx.down b { color: var(--put); }
+.movers .bx.flat { background: rgba(242,193,78,.07); border-color: rgba(242,193,78,.3); } .movers .bx.flat b { color: var(--wait); }
 .movers .mv-all { display: grid; grid-template-columns: auto auto auto 1fr; gap: 1.4rem; align-items: end;
   padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
 .movers .mv-adv b { display: block; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
@@ -1548,8 +1555,13 @@ def market_movers(symbol, m, broad=None, pre=None, bt=None):
         pre_html,
         _broad_block(broad),
         f'<div class="mv-head"><b>{name} stocks</b>'
-        f'<span>Breadth <b style="color:{tone}">{word}</b>: {m["up"]} up · {m["down"]} down'
-        + (f' · {m["flat"]} flat' if m["flat"] else "") + "</span></div>",
+        f'<span>Breadth <b style="color:{tone}">{word}</b></span></div>',
+        '<div class="mv-boxes">',
+        f'<div class="bx up"><small>Up</small><b>{m["up"]}</b></div>',
+        f'<div class="bx down"><small>Down</small><b>{m["down"]}</b></div>',
+        f'<div class="bx flat"><small>Unchanged</small><b>{m["flat"]}</b></div>',
+        f'<div class="bx tot"><small>Total</small><b>{m["n"]}</b></div>',
+        "</div>",
         f'<div class="mv-bar"><i style="width:{up_w:.0f}%;background:var(--call)"></i>'
         f'<i style="width:{100 - up_w - dn_w:.0f}%;background:var(--muted);opacity:.35"></i>'
         f'<i style="width:{dn_w:.0f}%;background:var(--put)"></i></div>',
