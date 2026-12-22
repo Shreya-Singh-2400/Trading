@@ -435,10 +435,18 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         try:
             import movers
             result["movers"] = movers.read(provider, symbol_key, today=f"{asof:%Y-%m-%d}")
+            # Whole market: NSE's own Market Statistics (all traded stocks) when NSE answers,
+            # otherwise our count over the Nifty 500 from Groww prices
             try:
-                result["breadth_all"] = movers.broad(provider, today=f"{asof:%Y-%m-%d}")
+                import nse_stats
+                result["breadth_all"] = nse_stats.read()
             except Exception:
                 result["breadth_all"] = None
+            if not result["breadth_all"]:
+                try:
+                    result["breadth_all"] = movers.broad(provider, today=f"{asof:%Y-%m-%d}")
+                except Exception:
+                    result["breadth_all"] = None
             chg = None
             if stats and stats.get("prev_close") and stats.get("last"):
                 chg = (stats["last"] / stats["prev_close"] - 1) * 100
