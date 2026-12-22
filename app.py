@@ -1118,7 +1118,7 @@ with full_col:
 
 
 with ai_col:
-    with st.expander("Explain in plain English (AI)", icon=":material/auto_awesome:"):
+    with st.expander("Explain \"Full analysis\" in simple terms (AI)", icon=":material/auto_awesome:"):
         st.caption("The AI explains the rules' answer. It does not make the call.")
         if st.button("Write explanation", width="stretch"):
             with st.spinner("Writing..."):
