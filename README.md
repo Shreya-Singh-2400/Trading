@@ -370,6 +370,9 @@ All git-ignored, all on your laptop:
 
 ## Troubleshooting
 
+- **Orders fail with "No registered IPs found"**: Groww needs API orders to come from a registered static IP. See [docs/static-ip-setup.md](docs/static-ip-setup.md).
+
+
 | Message | Fix |
 | --- | --- |
 | `Non-base32 digit found` | `GROWW_TOTP_KEY` and `GROWW_TOTP_SECRET` are swapped |

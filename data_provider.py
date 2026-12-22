@@ -576,6 +576,13 @@ class GrowwDataProvider(BaseDataProvider):
                     self._authenticate()
                     continue
 
+                if "registered ip" in text or "register your ip" in text:
+                    raise RuntimeError(
+                        "Groww only accepts API orders from a registered static IP, and this laptop's "
+                        "internet address isn't registered. Place this order in the Groww app for now; "
+                        "to fix it, see docs/static-ip-setup.md (register the IP at groww.in/trade-api/api-keys)."
+                    ) from exc
+
                 if "forbidden" in text or "403" in text:
                     raise RuntimeError(
                         f"Groww refused {method}: {exc}. Market data needs an active "
