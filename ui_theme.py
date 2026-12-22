@@ -1886,7 +1886,10 @@ ALERT_JS = """
 <script>
 (() => {
   const msg = %s;
-  try {
+  let pref = {};
+  try { pref = JSON.parse(localStorage.getItem("tradingAlerts") || "{}"); } catch (e) {}
+  const soundOn = pref.sound !== false, notifyOn = pref.notify !== false;
+  if (soundOn) try {
     const C = window.AudioContext || window.webkitAudioContext;
     const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
     ctx.resume();
@@ -1902,9 +1905,9 @@ ALERT_JS = """
     };
     %s
   } catch (e) {}
-  try { if (navigator.vibrate) navigator.vibrate(%s); } catch (e) {}
+  try { if (soundOn && navigator.vibrate) navigator.vibrate(%s); } catch (e) {}
   try {
-    if (msg && window.Notification && Notification.permission === "granted") {
+    if (notifyOn && msg && window.Notification && Notification.permission === "granted") {
       new Notification("Trading", { body: msg, icon: "app/static/apple-touch-icon.png", tag: "trading-alert" });
     }
   } catch (e) {}
@@ -1928,40 +1931,101 @@ def alert_script(message, urgent=True, nonce=""):
     ) + f"<!-- {escape(str(nonce))} -->"
 
 
-ENABLE_ALERTS = """
-<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 2px">
-  <button id="enable-alerts" style="font:600 0.85rem Inter,system-ui,sans-serif;padding:8px 14px;border-radius:10px;
-    border:1px solid rgba(148,170,210,.3);background:rgba(22,35,58,.8);color:#EAF0F8;cursor:pointer">
-    Turn on sound alerts
-  </button>
-  <span id="alerts-state" style="font:0.8rem Inter,system-ui,sans-serif;color:#93A4BE"></span>
+# Sound and notifications are ON by default. Browsers only allow sound (and the notification
+# question) after the person has clicked or tapped the page once, so the first click anywhere
+# switches them on; nothing to press. The switches in the left pane are remembered per browser.
+ALERTS_UNLOCK = """
+<script>
+(() => {
+  if (window.__tradingUnlock) return;
+  window.__tradingUnlock = true;
+  const pref = () => { try { return JSON.parse(localStorage.getItem("tradingAlerts") || "{}"); } catch (e) { return {}; } };
+  const unlock = async () => {
+    const p = pref();
+    try {
+      if (p.sound !== false) {
+        const C = window.AudioContext || window.webkitAudioContext;
+        const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
+        await ctx.resume();
+      }
+    } catch (e) {}
+    try {
+      if (p.notify !== false && window.Notification && Notification.permission === "default") {
+        await Notification.requestPermission();
+      }
+    } catch (e) {}
+    if (window.__tradingAlertsShow) window.__tradingAlertsShow();
+    const ok = window.__tradingAudio && window.__tradingAudio.state === "running";
+    if (ok) { document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true); }
+  };
+  document.addEventListener("pointerdown", unlock, true);
+  document.addEventListener("keydown", unlock, true);
+})();
+</script>
+"""
+
+ALERTS_PANEL = """
+<div id="alerts-panel" style="font:0.86rem Inter,system-ui,sans-serif;color:#EAF0F8">
+  <label style="display:flex;gap:8px;align-items:center;margin:4px 0;cursor:pointer">
+    <input type="checkbox" id="al-sound" checked style="accent-color:#60A5FA;width:16px;height:16px"> Sound alerts
+  </label>
+  <label style="display:flex;gap:8px;align-items:center;margin:4px 0;cursor:pointer">
+    <input type="checkbox" id="al-notify" checked style="accent-color:#60A5FA;width:16px;height:16px"> Notifications
+  </label>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+    <button id="al-test" style="font:600 0.8rem Inter,system-ui,sans-serif;padding:6px 12px;border-radius:9px;
+      border:1px solid rgba(148,170,210,.3);background:rgba(22,35,58,.8);color:#EAF0F8;cursor:pointer">Test sound</button>
+  </div>
+  <div id="al-state" style="font-size:0.78rem;color:#93A4BE;margin-top:6px;line-height:1.45"></div>
 </div>
 <script>
 (() => {
-  const btn = document.getElementById("enable-alerts");
-  const state = document.getElementById("alerts-state");
-  if (!btn || btn.dataset.ready) return;
-  btn.dataset.ready = "1";
+  const $ = (id) => document.getElementById(id);
+  const box = $("alerts-panel");
+  if (!box || box.dataset.ready) return;
+  box.dataset.ready = "1";
+  const load = () => { try { return JSON.parse(localStorage.getItem("tradingAlerts") || "{}"); } catch (e) { return {}; } };
+  const save = (p) => { try { localStorage.setItem("tradingAlerts", JSON.stringify(p)); } catch (e) {} };
+  const p = load();
+  $("al-sound").checked = p.sound !== false;
+  $("al-notify").checked = p.notify !== false;
   const show = () => {
-    const n = !window.Notification ? "notifications not available on this connection"
-      : Notification.permission === "granted" ? "notifications on" : "notifications off";
-    state.textContent = (window.__tradingAudio && window.__tradingAudio.state === "running" ? "Sound on, " : "Tap the button once so the browser allows sound; ") + n + ".";
+    const q = load(), parts = [];
+    const audio = window.__tradingAudio && window.__tradingAudio.state === "running";
+    if (q.sound === false) parts.push("Sound off.");
+    else parts.push(audio ? "Sound on." : "Sound turns on at your first click or tap on the page (a browser rule).");
+    if (q.notify === false) parts.push("Notifications off.");
+    else if (!window.Notification) parts.push("Notifications aren't available on this connection.");
+    else if (Notification.permission === "granted") parts.push("Notifications on.");
+    else if (Notification.permission === "denied") parts.push("Notifications are blocked in this browser's site settings.");
+    else parts.push("The browser will ask about notifications at your first click.");
+    $("al-state").textContent = parts.join(" ");
   };
-  btn.addEventListener("click", async () => {
+  window.__tradingAlertsShow = show;
+  $("al-sound").addEventListener("change", (e) => { const q = load(); q.sound = e.target.checked; save(q); show(); });
+  $("al-notify").addEventListener("change", async (e) => {
+    const q = load(); q.notify = e.target.checked; save(q);
+    try { if (q.notify && window.Notification && Notification.permission === "default") await Notification.requestPermission(); } catch (err) {}
+    show();
+  });
+  $("al-test").addEventListener("click", async () => {
     try {
       const C = window.AudioContext || window.webkitAudioContext;
       const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
       await ctx.resume();
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
-      o.start(); o.stop(ctx.currentTime + 0.3);
+      [[880, 0], [660, 0.32], [880, 0.64]].forEach(([f, at]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+        const t = ctx.currentTime + at;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28); o.start(t); o.stop(t + 0.3);
+      });
     } catch (e) {}
-    try { if (navigator.vibrate) navigator.vibrate(100); } catch (e) {}
-    try { if (window.Notification && Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
-    setTimeout(show, 300);
+    try { if (navigator.vibrate) navigator.vibrate([150]); } catch (e) {}
+    show();
   });
   show();
+  setInterval(show, 3000);
 })();
 </script>
 """
