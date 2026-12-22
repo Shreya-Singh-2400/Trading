@@ -19,7 +19,7 @@ ACCENTS = {
 VERDICTS = {
     "BUY_CALL": "Buy call",
     "BUY_PUT": "Buy put",
-    "NO_TRADE": "Sit out",
+    "NO_TRADE": "No new trade",
 }
 
 MAX_POINTS = 7
@@ -441,6 +441,9 @@ CSS = """
 .fno-pnl b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 .fno-pnl .parts { display: flex; gap: 1rem; font-variant-numeric: tabular-nums; font-size: .9rem; text-align: right; }
 .fno-pnl .note { grid-column: 1 / -1; color: var(--muted); font-size: .74rem; }
+.signal { container-type: inline-size; }
+.stApp .signal .verdict.long { font-size: min(5.2rem, 13.5cqi); white-space: nowrap; }
+.signal .scope-note { color: var(--muted); font-size: .82rem; margin: -.2rem 0 .6rem; }
 /* ---- three-column layout ---- */
 .col-head { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 .9rem; padding: .55rem .8rem;
   border-radius: 14px; background: linear-gradient(90deg, rgba(var(--acc-rgb, 96,165,250), .14), rgba(255,255,255,0));
@@ -938,7 +941,9 @@ def signal_card(symbol, rec, closes, stats=None, extras=None):
     return html(
         f'<div class="signal" style="--accent:{accent}">',
         f'<div class="top"><span>{escape(symbol)}{MODE_TAGS.get(rec.get("mode"), "")}</span><span>Spot <b>{fmt(spot)}</b></span></div>',
-        f'<div class="verdict">{VERDICTS[action]}</div>',
+        f'<div class="verdict{" long" if action == "NO_TRADE" else ""}">{VERDICTS[action]}</div>',
+        ('<div class="scope-note">About opening a trade now, not the positions you already hold '
+         '(their own cards say Hold / Exit).</div>' if action == "NO_TRADE" else ""),
         f'<div class="sub">{sub}</div>',
         meter,
         price_facts(closes, stats),

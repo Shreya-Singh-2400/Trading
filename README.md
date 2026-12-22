@@ -8,7 +8,7 @@ It does four jobs:
 
 1. **Predicts** what's likely next: a machine-learning forecast (chance of the index being higher
    in 15 / 30 minutes, the likely move, the chance of a pullback), tested on days it never saw.
-2. **Suggests trades**: Buy call / Buy put / Sit out, with the contract, stop-loss, target, cost
+2. **Suggests trades**: Buy call / Buy put / No new trade, with the contract, stop-loss, target, cost
    per lot against your balance, and cheaper choices that fit your budget.
 3. **Manages open trades**: trailing stop-loss, trailing exit, pullback warnings, how many lots
    to book, and loss / profit alerts with sound and notifications.
@@ -317,7 +317,7 @@ Top to bottom:
 | **Forecast card** | One-line meaning, 15 / 30-min odds, likely move, dip / pop odds, tested accuracy, live record |
 | **Next big event** | Next high-impact release and how far away |
 | **Trade tabs** | Forecast · Scalp · Up to 30 min · BTST |
-| **Signal card** | Buy call / Buy put / Sit out, why, confidence, today's high / low / last / prev close |
+| **Signal card** | Buy call / Buy put / No new trade, why, confidence, today's high / low / last / prev close |
 | **Contract + cost** | Suggested contract (premium, delta, premium stop-loss / target) beside balance, cost per lot, budget / affordable picks, Buy buttons |
 | **Reasons** | Why · Watch out · Holding back |
 | **Scalper charts** | CALL premium · spot · PUT premium (1-min candles), premium confirmation line |
