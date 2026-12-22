@@ -193,7 +193,11 @@ with st.container(key="index_row"):
         ) or list(config.SYMBOLS)[0]
 
     with again:
-        refresh = st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now")
+        if st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now"):
+            # A flag, not an argument: the live section re-runs on its own every few seconds and
+            # Streamlit re-uses the arguments of the last full run, so passing "refresh=True" made
+            # every later re-run read Groww again in the foreground (slow, and the tabs lagged).
+            st.session_state["force_refresh"] = True
 
 # A different background per index, so it's obvious which one you're looking at
 st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
@@ -786,7 +790,8 @@ _BRIEFS = _brief_store()
 
 
 @st.fragment(run_every=min(10, config.AUTO_REFRESH_SECONDS) if auto else None)
-def live_view(force):
+def live_view():
+    force = st.session_state.pop("force_refresh", False)
     # Everything that appears only sometimes (warnings, alert sounds) goes inside containers that are
     # always there. The positions section re-runs on its own every few seconds and finds its place by
     # position on the page: if an element came and went above it, it would draw into the wrong spot
@@ -974,7 +979,7 @@ def live_view(force):
                        "overnight events and holidays. Headlines don't change the call.")
 
 
-live_view(refresh)
+live_view()
 
 # The sections below use the latest read (they update on the next full page run).
 result = st.session_state[cache_key]
