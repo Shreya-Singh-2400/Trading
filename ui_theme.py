@@ -65,7 +65,7 @@ CSS = """
 }
 [data-testid="stHeader"] { background: rgba(14, 23, 38, 0.72); backdrop-filter: blur(10px); }
 [data-testid="stSidebar"] { background: rgba(10, 18, 32, 0.92); border-right: 1px solid var(--line); }
-.block-container { max-width: 1080px; padding-top: 2.2rem; padding-bottom: 4rem; }
+.block-container { max-width: 1680px; padding-top: 2.2rem; padding-bottom: 4rem; }
 /* Streamlit sets its own font on many elements; use Inter everywhere
    (icons keep their icon font because they set it on the icon itself). */
 .stApp p, .stApp li, .stApp label, .stApp button, .stApp input, .stApp textarea,
@@ -385,16 +385,47 @@ CSS = """
 .btst-note.wait { background: rgba(242,193,78,.10); border-color: rgba(242,193,78,.45); color: #F6D98A; }
 .btst-note.go { background: rgba(96,165,250,.12); border-color: rgba(96,165,250,.5); color: #BFDBFE; }
 .btst-note.info { background: rgba(148,170,210,.08); border-color: var(--line); color: var(--muted); }
+/* ---- three-column layout ---- */
+.col-head { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 .9rem; padding: .55rem .8rem;
+  border-radius: 14px; background: linear-gradient(90deg, rgba(var(--acc-rgb, 96,165,250), .14), rgba(255,255,255,0));
+  border-left: 3px solid rgb(var(--acc-rgb, 96,165,250)); }
+.col-head .ico { font-family: 'Material Symbols Rounded'; font-size: 1.45rem; color: rgb(var(--acc-rgb, 96,165,250));
+  font-variation-settings: 'FILL' 1; line-height: 1; }
+.col-head b { display: block; font-size: 1.02rem; letter-spacing: .01em; }
+.col-head small { color: var(--muted); font-size: .8rem; }
+.empty-note { color: var(--muted); font-size: .9rem; line-height: 1.5; padding: .8rem 1rem; border: 1px dashed var(--line);
+  border-radius: 14px; margin: .3rem 0 1rem; }
+.setups .empty-note { border: none; padding: .4rem 0 0; margin: 0; }
+/* narrow side columns: tighter cards */
+.st-key-col_left .pos .row { grid-template-columns: repeat(2, 1fr); row-gap: 10px; }
+.st-key-col_left .section-title { font-size: 1.05rem; margin-top: 0; }
+.st-key-col_right .movers .mv-all { grid-template-columns: 1fr 1fr 1fr; }
+.st-key-col_right .movers .mv-adv.wide { grid-column: 1 / -1; }
+.st-key-col_right .mv-pres { grid-template-columns: 1fr; }
+.st-key-col_right .movers .mv-cols { gap: .8rem; }
+/* below 1250px the columns stack: positions, then the trade, then the market */
+@media (max-width: 1250px) {
+  .st-key-main_grid [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-col_left) {
+    flex-direction: column; }
+  .st-key-main_grid [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-col_left) > [data-testid="stColumn"] {
+    width: 100% !important; flex: 1 1 auto !important; min-width: 100% !important; }
+  .st-key-main_grid [data-testid="stColumn"]:has(.st-key-col_mid) { order: 2; }
+  .st-key-main_grid [data-testid="stColumn"]:has(.st-key-col_right) { order: 3; }
+  .st-key-col_left .pos .row { grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 520px) { .st-key-col_left .pos .row { grid-template-columns: repeat(2, 1fr); } }
 /* Buy button sits inside the bottom-right of its contract card */
 .ticket.has-buy { padding-bottom: 4.2rem; margin-bottom: 0; }
 [class*="st-key-buyin_"] { margin: -4.6rem 18px 1.1rem auto; width: max-content; max-width: calc(100% - 36px);
   position: relative; z-index: 3; }
 [class*="st-key-buyin_"] button { border-color: var(--call); background: rgba(46,204,143,.12); }
 [class*="st-key-buyin_"] button:hover { background: rgba(46,204,143,.24); }
-/* Exit button sits inside the bottom-right of its position card */
-.pos.has-exit { padding-bottom: 3.6rem !important; }
-[class*="st-key-posbtns_"] { margin: -4.1rem 1.1rem 1.2rem 1.1rem; width: auto; position: relative; z-index: 3;
-  align-items: center; }
+/* Exit / stop-loss buttons: a footer that continues the position card (grows if the buttons wrap) */
+.pos.has-exit { border-bottom: none; border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0;
+  padding-bottom: 4px; }
+[class*="st-key-posbtns_"] { margin: -1rem 0 1rem; width: auto; padding: 6px 18px 14px; gap: .5rem;
+  background: var(--surface); border: 1px solid var(--line); border-top: none; border-left: 4px solid var(--muted);
+  border-radius: 0 0 20px 20px; align-items: center; }
 [class*="st-key-exit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
 [class*="st-key-exit_"] button:hover { background: rgba(255,107,127,.22); }
 [class*="st-key-sl_"] button { border-color: var(--call); color: var(--text); background: rgba(46,204,143,.10); }
@@ -405,8 +436,6 @@ CSS = """
 .pos .guard.off { background: rgba(255,190,90,.08); border: 1px dashed rgba(255,190,90,.45); }
 .section-title .live-tag { font: 500 .74rem Inter, system-ui, sans-serif; color: var(--call); margin-left: .5rem;
   font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) { .pos.has-exit { padding-bottom: 6.4rem !important; }
-  [class*="st-key-posbtns_"] { margin-top: -6.9rem; } }
 .signal ul.why-not { margin: .35rem 0 0 1.1rem; padding: 0; }
 .signal ul.why-not li { margin: .15rem 0; }
 .pos small.net { color: var(--muted); font-size: .74rem; font-weight: 500; }
@@ -1416,7 +1445,13 @@ def _spark(pts, w=180, h=28):
             f'<polyline fill="none" stroke="{col}" stroke-width="1.8" points="{xy}"/></svg>')
 
 
-def setups_card(symbol, setups):
+def col_head(icon, title, sub=""):
+    """Header at the top of each column: icon, title and a one-line hint."""
+    return (f'<div class="col-head"><span class="ico">{escape(icon)}</span>'
+            f'<div><b>{escape(title)}</b><small>{escape(sub)}</small></div></div>')
+
+
+def setups_card(symbol, setups, empty_note=False):
     """Marubozu and second-dip setups the lead trades on."""
     rows = []
     sd = (setups or {}).get("second_dip")
@@ -1438,7 +1473,9 @@ def setups_card(symbol, setups):
                     f'{"Buyers" if m["side"] == "BULLISH" else "Sellers"} ran it from open to close; the move often carries on. '
                     f'A break back {"below" if m["side"] == "BULLISH" else "above"} {fmt(m["low"] if m["side"] == "BULLISH" else m["high"])} cancels it.</div></li>')
     if not rows:
-        return ""
+        return ('<div class="setups"><div class="mv-head"><b>Setups</b><span>Lead\'s patterns on the index</span></div>'
+                '<div class="empty-note">No marubozu or second-dip setup right now. They appear here (with a sound '
+                'alert) as soon as one forms.</div></div>') if empty_note else ""
     return ('<div class="setups"><div class="mv-head"><b>Setups</b>'
             '<span>Lead\'s patterns on the index</span></div><ul>' + "".join(rows) + "</ul></div>")
 
@@ -1667,7 +1704,7 @@ def index_theme(symbol):
         f".stApp::before {{ content: '{escape(symbol)}'; position: fixed; left: 50%; top: 4.2rem; transform: translateX(-50%);"
         f" font: 800 7.5rem/1 Inter, sans-serif; color: rgba({rgb},.045); letter-spacing: .04em; pointer-events: none;"
         " z-index: 0; white-space: nowrap; }"
-        f".stApp {{ background: {t['bg']} !important; background-attachment: fixed !important; }}"
+        f".stApp {{ background: {t['bg']} !important; background-attachment: fixed !important; --acc-rgb: {rgb}; }}"
         # selected index and selected trade style
         f"[data-testid='stButtonGroup'] button[aria-checked='true'],"
         f"button[kind='segmented_controlActive'] {{ border-color: {a} !important;"
@@ -1849,7 +1886,10 @@ ALERT_JS = """
 <script>
 (() => {
   const msg = %s;
-  try {
+  let pref = {};
+  try { pref = JSON.parse(localStorage.getItem("tradingAlerts") || "{}"); } catch (e) {}
+  const soundOn = pref.sound !== false, notifyOn = pref.notify !== false;
+  if (soundOn) try {
     const C = window.AudioContext || window.webkitAudioContext;
     const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
     ctx.resume();
@@ -1865,9 +1905,9 @@ ALERT_JS = """
     };
     %s
   } catch (e) {}
-  try { if (navigator.vibrate) navigator.vibrate(%s); } catch (e) {}
+  try { if (soundOn && navigator.vibrate) navigator.vibrate(%s); } catch (e) {}
   try {
-    if (msg && window.Notification && Notification.permission === "granted") {
+    if (notifyOn && msg && window.Notification && Notification.permission === "granted") {
       new Notification("Trading", { body: msg, icon: "app/static/apple-touch-icon.png", tag: "trading-alert" });
     }
   } catch (e) {}
@@ -1891,40 +1931,101 @@ def alert_script(message, urgent=True, nonce=""):
     ) + f"<!-- {escape(str(nonce))} -->"
 
 
-ENABLE_ALERTS = """
-<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 2px">
-  <button id="enable-alerts" style="font:600 0.85rem Inter,system-ui,sans-serif;padding:8px 14px;border-radius:10px;
-    border:1px solid rgba(148,170,210,.3);background:rgba(22,35,58,.8);color:#EAF0F8;cursor:pointer">
-    Turn on sound alerts
-  </button>
-  <span id="alerts-state" style="font:0.8rem Inter,system-ui,sans-serif;color:#93A4BE"></span>
+# Sound and notifications are ON by default. Browsers only allow sound (and the notification
+# question) after the person has clicked or tapped the page once, so the first click anywhere
+# switches them on; nothing to press. The switches in the left pane are remembered per browser.
+ALERTS_UNLOCK = """
+<script>
+(() => {
+  if (window.__tradingUnlock) return;
+  window.__tradingUnlock = true;
+  const pref = () => { try { return JSON.parse(localStorage.getItem("tradingAlerts") || "{}"); } catch (e) { return {}; } };
+  const unlock = async () => {
+    const p = pref();
+    try {
+      if (p.sound !== false) {
+        const C = window.AudioContext || window.webkitAudioContext;
+        const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
+        await ctx.resume();
+      }
+    } catch (e) {}
+    try {
+      if (p.notify !== false && window.Notification && Notification.permission === "default") {
+        await Notification.requestPermission();
+      }
+    } catch (e) {}
+    if (window.__tradingAlertsShow) window.__tradingAlertsShow();
+    const ok = window.__tradingAudio && window.__tradingAudio.state === "running";
+    if (ok) { document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true); }
+  };
+  document.addEventListener("pointerdown", unlock, true);
+  document.addEventListener("keydown", unlock, true);
+})();
+</script>
+"""
+
+ALERTS_PANEL = """
+<div id="alerts-panel" style="font:0.86rem Inter,system-ui,sans-serif;color:#EAF0F8">
+  <label style="display:flex;gap:8px;align-items:center;margin:4px 0;cursor:pointer">
+    <input type="checkbox" id="al-sound" checked style="accent-color:#60A5FA;width:16px;height:16px"> Sound alerts
+  </label>
+  <label style="display:flex;gap:8px;align-items:center;margin:4px 0;cursor:pointer">
+    <input type="checkbox" id="al-notify" checked style="accent-color:#60A5FA;width:16px;height:16px"> Notifications
+  </label>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+    <button id="al-test" style="font:600 0.8rem Inter,system-ui,sans-serif;padding:6px 12px;border-radius:9px;
+      border:1px solid rgba(148,170,210,.3);background:rgba(22,35,58,.8);color:#EAF0F8;cursor:pointer">Test sound</button>
+  </div>
+  <div id="al-state" style="font-size:0.78rem;color:#93A4BE;margin-top:6px;line-height:1.45"></div>
 </div>
 <script>
 (() => {
-  const btn = document.getElementById("enable-alerts");
-  const state = document.getElementById("alerts-state");
-  if (!btn || btn.dataset.ready) return;
-  btn.dataset.ready = "1";
+  const $ = (id) => document.getElementById(id);
+  const box = $("alerts-panel");
+  if (!box || box.dataset.ready) return;
+  box.dataset.ready = "1";
+  const load = () => { try { return JSON.parse(localStorage.getItem("tradingAlerts") || "{}"); } catch (e) { return {}; } };
+  const save = (p) => { try { localStorage.setItem("tradingAlerts", JSON.stringify(p)); } catch (e) {} };
+  const p = load();
+  $("al-sound").checked = p.sound !== false;
+  $("al-notify").checked = p.notify !== false;
   const show = () => {
-    const n = !window.Notification ? "notifications not available on this connection"
-      : Notification.permission === "granted" ? "notifications on" : "notifications off";
-    state.textContent = (window.__tradingAudio && window.__tradingAudio.state === "running" ? "Sound on, " : "Tap the button once so the browser allows sound; ") + n + ".";
+    const q = load(), parts = [];
+    const audio = window.__tradingAudio && window.__tradingAudio.state === "running";
+    if (q.sound === false) parts.push("Sound off.");
+    else parts.push(audio ? "Sound on." : "Sound turns on at your first click or tap on the page (a browser rule).");
+    if (q.notify === false) parts.push("Notifications off.");
+    else if (!window.Notification) parts.push("Notifications aren't available on this connection.");
+    else if (Notification.permission === "granted") parts.push("Notifications on.");
+    else if (Notification.permission === "denied") parts.push("Notifications are blocked in this browser's site settings.");
+    else parts.push("The browser will ask about notifications at your first click.");
+    $("al-state").textContent = parts.join(" ");
   };
-  btn.addEventListener("click", async () => {
+  window.__tradingAlertsShow = show;
+  $("al-sound").addEventListener("change", (e) => { const q = load(); q.sound = e.target.checked; save(q); show(); });
+  $("al-notify").addEventListener("change", async (e) => {
+    const q = load(); q.notify = e.target.checked; save(q);
+    try { if (q.notify && window.Notification && Notification.permission === "default") await Notification.requestPermission(); } catch (err) {}
+    show();
+  });
+  $("al-test").addEventListener("click", async () => {
     try {
       const C = window.AudioContext || window.webkitAudioContext;
       const ctx = window.__tradingAudio || (window.__tradingAudio = new C());
       await ctx.resume();
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
-      o.start(); o.stop(ctx.currentTime + 0.3);
+      [[880, 0], [660, 0.32], [880, 0.64]].forEach(([f, at]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+        const t = ctx.currentTime + at;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28); o.start(t); o.stop(t + 0.3);
+      });
     } catch (e) {}
-    try { if (navigator.vibrate) navigator.vibrate(100); } catch (e) {}
-    try { if (window.Notification && Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
-    setTimeout(show, 300);
+    try { if (navigator.vibrate) navigator.vibrate([150]); } catch (e) {}
+    show();
   });
   show();
+  setInterval(show, 3000);
 })();
 </script>
 """
@@ -2072,6 +2173,8 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
             key.append('<div class="chips">' + "".join(chips) + "</div>")
 
         cards.append(html(
+            (f'<style>.st-key-posbtns_{p["trading_symbol"]} {{ border-left-color: {tone} !important; }}</style>'
+             if room else ""),
             f'<div class="pos{room}" style="--tone:{tone}">',
             f'<div class="head"><span class="name">{escape(name)}</span><span class="verdict">{word}</span></div>',
             f'<div class="meta">{exp}{escape(str(p.get("product") or ""))} {escape(p["trading_symbol"])}</div>',

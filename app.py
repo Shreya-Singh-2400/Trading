@@ -161,6 +161,8 @@ with st.sidebar:
              "seconds (market hours), and the signals, forecast and charts re-read the market every minute. "
              "Turn it off only to pause, e.g. to read calmly or after the close.",
     )
+    st.markdown("**Sound & notifications**")
+    st.html(ui.ALERTS_PANEL, unsafe_allow_javascript=True)
     st.divider()
 
 groww_shortcuts(st.sidebar)
@@ -194,7 +196,7 @@ with st.container(key="index_row"):
 # A different background per index, so it's obvious which one you're looking at
 st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
 
-st.html(ui.ENABLE_ALERTS, unsafe_allow_javascript=True)
+st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
 pause_box = st.container()   # always there, so the live sections below keep their place
 if not auto:
     pause_box.warning("Live updates are paused: positions, stops and alerts aren't being checked. "
@@ -380,7 +382,9 @@ def _positions_now(result, market_open, live):
         keep_protections(positions)
 
     if error or not positions:
-        st.markdown(ui.positions_cards(symbol, positions, error), unsafe_allow_html=True)
+        st.markdown(ui.positions_cards(symbol, positions, error) or
+                    f'<div class="empty-note">No open {symbol} positions. When you buy one, it shows here with its '
+                    "stop-loss, target and exit buttons, checked every few seconds.</div>", unsafe_allow_html=True)
         return
     longs = {p["trading_symbol"] for p in positions if (p.get("quantity") or 0) > 0}
     for p in positions:
@@ -497,7 +501,7 @@ def stoploss_controls(p, blocked, row):
             return
         if not sug or not sug.get("stop"):
             return
-        if st.button(f"Place stop-loss at ₹{sug['stop']:,.2f}", key=f"sl_{sym}", disabled=bool(blocked) or bool(draft),
+        if st.button(f"Stop-loss ₹{sug['stop']:,.2f}", key=f"sl_{sym}", disabled=bool(blocked) or bool(draft),
                      icon=":material/shield:", help="An order that sits at Groww and sells this position if the "
                      "premium falls to the stop, even if this dashboard or laptop is off."):
             st.session_state[key] = {"stop": sug["stop"], "target": sug.get("target"), "why": sug["why"],
@@ -841,48 +845,70 @@ def live_view(force):
             st.toast(f"Laptop shuts down at {off_at:%H:%M}, in {max(mins, 0)} min.", icon=":material/power_settings_new:", duration="long")
             st.html(ui.alert_script(f"Laptop shuts down at {off_at:%H:%M}", urgent=True, nonce=time.time()), unsafe_allow_javascript=True)
 
-    with st.container(key="positions_box"):
-        positions_with_exits(result, market_open)
-    # 1. What's likely next
-    st.markdown(ui.forecast_card(symbol, result.get("forecast"), result.get("forecast_status"),
-                                 forecast_live(symbol, result.get("forecast"))), unsafe_allow_html=True)
-    st.markdown(ui.next_event_line(result.get("news")), unsafe_allow_html=True)
-    st.markdown(ui.market_movers(symbol, result.get("movers"), result.get("breadth_all"),
-                                 result.get("preopen"), result.get("breadth_trend")), unsafe_allow_html=True)
-    st.markdown(ui.setups_card(symbol, result.get("setups")), unsafe_allow_html=True)
+    # ---- Three columns on wide screens (stacked on phones / narrow windows):
+    #      left = what you hold + setups, middle = the trade decision, right = market pulse
+    with st.container(key="main_grid"):
+        col_l, col_m, col_r = st.columns([1, 1.4, 1], gap="medium")
 
-    # 2. The trade
-    style_label = st.segmented_control(
-        "Trade style",
-        list(STYLES),
-        default="Forecast",
-        key="trade_style",
-        label_visibility="collapsed",
-        width="stretch",
-    ) or "Forecast"
-    rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
+    with col_l:
+        with st.container(key="col_left"):
+            st.html(ui.col_head("account_balance_wallet", "Your trades", "Positions, stops and exits"))
+            with st.container(key="positions_box"):
+                positions_with_exits(result, market_open)
+            st.markdown(ui.setups_card(symbol, result.get("setups"), empty_note=True), unsafe_allow_html=True)
+            st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
 
-    if STYLES[style_label] == "btst":
-        st.html(ui.btst_timing_note(now_ist()))
+    with col_r:
+        with st.container(key="col_right"):
+            st.html(ui.col_head("monitoring", "Market pulse", "Breadth, movers and the day so far"))
+            nxt = ui.next_event_line(result.get("news"))
+            if nxt:
+                st.markdown(nxt, unsafe_allow_html=True)
+            st.markdown(ui.market_movers(symbol, result.get("movers"), result.get("breadth_all"),
+                                         result.get("preopen"), result.get("breadth_trend")), unsafe_allow_html=True)
+            st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis,
+                                     result.get("long_term")), unsafe_allow_html=True)
+            st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
 
-    extras = {"prev_day": result.get("prev_day"), "triangle": result.get("triangle"),
-              "opening_range": result.get("opening_range")}
-    st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats"), extras),
-                unsafe_allow_html=True)
-    # Suggested contract on the left, cost / affordable choices / Buy buttons on the right (stacked on phones)
-    if rec.get("action") in ("BUY_CALL", "BUY_PUT"):
-        left, right = st.columns(2, gap="medium")
-        cards = ui.tickets(rec, as_list=True)
-        with right:
-            buy_panel(result, rec, market_open, [(left, cards[0])] if cards else None)
-        with left:
-            for extra in cards[1:]:
-                st.markdown('<div class="tickets solo">' + extra + "</div>", unsafe_allow_html=True)
-    else:
-        st.markdown(ui.tickets(rec), unsafe_allow_html=True)
-    st.markdown(ui.reasons(rec), unsafe_allow_html=True)
+    with col_m:
+      with st.container(key="col_mid"):
+        st.html(ui.col_head("insights", "Next move", "Forecast and today's trade"))
+        st.markdown(ui.forecast_card(symbol, result.get("forecast"), result.get("forecast_status"),
+                                     forecast_live(symbol, result.get("forecast"))), unsafe_allow_html=True)
 
-    # 3. The three charts
+        style_label = st.segmented_control(
+            "Trade style",
+            list(STYLES),
+            default="Forecast",
+            key="trade_style",
+            label_visibility="collapsed",
+            width="stretch",
+        ) or "Forecast"
+        rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
+
+        if STYLES[style_label] == "btst":
+            st.html(ui.btst_timing_note(now_ist()))
+
+        extras = {"prev_day": result.get("prev_day"), "triangle": result.get("triangle"),
+                  "opening_range": result.get("opening_range")}
+        st.markdown(ui.signal_card(symbol, rec, result.get("session_closes") or [], result.get("day_stats"), extras),
+                    unsafe_allow_html=True)
+        # Suggested contract on the left, cost / affordable choices / Buy buttons on the right
+        if rec.get("action") in ("BUY_CALL", "BUY_PUT"):
+            left, right = st.columns(2, gap="small")
+            cards = ui.tickets(rec, as_list=True)
+            with right:
+                buy_panel(result, rec, market_open, [(left, cards[0])] if cards else None)
+            with left:
+                for extra in cards[1:]:
+                    st.markdown('<div class="tickets solo">' + extra + "</div>", unsafe_allow_html=True)
+        else:
+            st.markdown(ui.tickets(rec), unsafe_allow_html=True)
+        st.markdown(ui.reasons(rec), unsafe_allow_html=True)
+
+    # 3. The three charts, full width under the columns
+    st.html(ui.col_head("candlestick_chart", "Charts", "NIFTY spot (5-min) with CALL and PUT premiums (1-min)"
+                        if symbol == "NIFTY" else "BANKNIFTY spot (5-min) with CALL and PUT premiums (1-min)"))
     if result.get("premium_charts") or result.get("spot_1m") is not None:
         st.markdown(ui.scalper_view(symbol, result.get("premium_charts"), result.get("spot_1m"), result.get("premium"),
                                     result.get("prev_day"), result.get("day_stats"), result.get("triangle"),
@@ -894,13 +920,7 @@ def live_view(force):
     if result.get("straddle"):
         st.markdown(ui.straddle_card(result["straddle"], symbol), unsafe_allow_html=True)
 
-    # 4. What has already happened (folded away)
-    st.markdown('<div class="section-title">Market so far</div>', unsafe_allow_html=True)
-    st.markdown(ui.day_trend(symbol, overall, result.get("day_stats"), timeframe_analysis, result.get("long_term")),
-                unsafe_allow_html=True)
-    st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
-    st.markdown('<div class="section-title">Trend by timeframe</div>', unsafe_allow_html=True)
-    st.markdown(ui.timeframe_tiles(timeframe_analysis), unsafe_allow_html=True)
+    # 4. How the model and signals have done (folded away)
 
     with st.expander("Forecast model: how it was tested", icon=":material/science:"):
         st.markdown(ui.model_report(result.get("forecast"), result.get("forecast_status")), unsafe_allow_html=True)
