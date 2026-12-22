@@ -385,6 +385,8 @@ CSS = """
 .btst-note.wait { background: rgba(242,193,78,.10); border-color: rgba(242,193,78,.45); color: #F6D98A; }
 .btst-note.go { background: rgba(96,165,250,.12); border-color: rgba(96,165,250,.5); color: #BFDBFE; }
 .btst-note.info { background: rgba(148,170,210,.08); border-color: var(--line); color: var(--muted); }
+/* sign-in: a narrow card in the middle, not the full page width */
+.st-key-signin_box { max-width: 440px; margin: 8vh auto 0; }
 /* ---- three-column layout ---- */
 .col-head { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 .9rem; padding: .55rem .8rem;
   border-radius: 14px; background: linear-gradient(90deg, rgba(var(--acc-rgb, 96,165,250), .14), rgba(255,255,255,0));
