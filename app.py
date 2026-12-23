@@ -398,9 +398,25 @@ def positions_with_exits(result, market_open):
 
 @st.cache_data(ttl=NEW_TRADE_CHECK_SECONDS, show_spinner=False)
 def _positions_raw(index_key):
-    """Your positions on this index from Groww (shared by every open tab; Groww's order/position limit,
-    not the live-price one). Used to spot a new trade or exit within seconds."""
-    return provider.get_positions(index_key)
+    """
+    Your positions from Groww (shared by every open tab; Groww's order/position limit, not the live-price
+    one): this index's, plus every open F&O contract (SENSEX, the other index...) as [symbol, net qty].
+    Used to spot a new trade or exit, on any index, within seconds.
+    """
+    rows = provider.get_positions(index_key)
+    open_all = []
+    for r in getattr(provider, "_last_rows", None) or []:
+        try:
+            if any(k in r for k in ("credit_quantity", "debit_quantity")):
+                q = (float(r.get("credit_quantity") or 0) + float(r.get("carry_forward_credit_quantity") or 0)
+                     - float(r.get("debit_quantity") or 0) - float(r.get("carry_forward_debit_quantity") or 0))
+            else:
+                q = float(r.get("quantity") or 0)
+        except (TypeError, ValueError):
+            continue
+        if q:
+            open_all.append((str(r.get("trading_symbol")), round(q)))
+    return rows, sorted(open_all)
 
 
 def _held(rows, avg_key):
@@ -409,18 +425,24 @@ def _held(rows, avg_key):
 
 
 def _pick_up_new_trades(result):
-    """A trade or exit made since the last full read: re-analyse the positions now, not in up to a minute."""
+    """A trade or exit made since the last full read (on any index): update the cards and the P&L now."""
     try:
-        raw = _positions_raw(symbol)
+        raw, open_all = _positions_raw(symbol)
     except Exception:
         return
-    if raw is None or _held(raw, "net_price") == _held(result.get("positions"), "avg_price"):
+    if raw is None:
+        return
+    mine_changed = _held(raw, "net_price") != _held(result.get("positions"), "avg_price")
+    shown = sorted((str(r[0]), round(float(r[1]))) for r in ((result.get("fno_pnl") or {}).get("open_rows") or []))
+    others_changed = open_all != shown
+    if not (mine_changed or others_changed):
         return
     try:
-        result["positions"] = positions_mod.analyse_positions(
-            raw, symbol, result, [result.get("chain"), result.get("next_chain")], quote_fn=provider.get_option_ltp)
-        result["positions_error"] = None
-        positions_mod.back_with_setups(result["positions"], result.get("setups"))
+        if mine_changed:
+            result["positions"] = positions_mod.analyse_positions(
+                raw, symbol, result, [result.get("chain"), result.get("next_chain")], quote_fn=provider.get_option_ltp)
+            result["positions_error"] = None
+            positions_mod.back_with_setups(result["positions"], result.get("setups"))
         pnl = provider.fno_pnl_today()          # from the same positions read, so the P&L box matches at once
         if pnl:
             result["fno_pnl"] = pnl
