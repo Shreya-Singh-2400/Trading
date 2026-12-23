@@ -202,14 +202,17 @@ with st.container(key="index_row"):
 # A different background per index, so it's obvious which one you're looking at
 st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
 
-st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)
-st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump   # sound / notifications on at the first click
+st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
+st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump
 pause_box = st.container()   # always there, so the live sections below keep their place
 if not auto:
     pause_box.warning("Live updates are paused: positions, stops and alerts aren't being checked. "
                "Turn them on under *Live updates* in the left pane.", icon=":material/pause_circle:")
 
-STYLES = {"Forecast": "forecast", "Scalp": "scalp", "Up to 30 min": "swing30", "BTST": "btst"}
+# The forecast model has no tab of its own: its card sits above, its trade shows there when it clears the
+# bar, and it is added to these reads as a reason ("model agrees") or a caution ("model disagrees").
+STYLES = {"Scalp": "scalp", "Up to 30 min": "swing30", "BTST": "btst"}
+DEFAULT_STYLE = "Up to 30 min"
 cache_key = f"analysis_{symbol}"
 
 
@@ -666,7 +669,7 @@ def exit_controls(p, blocked, row):
         st.toast(msg, icon=":material/check_circle:", duration="long")
 
 
-def buy_panel(result, rec, market_open, suggested_cards=None):
+def buy_panel(result, rec, market_open, suggested_cards=None, prefix=""):
     """
     Cost of the suggested contract, cheaper choices that fit the balance, and a Buy button
     inside every contract card (the suggested card is drawn by the caller and passed in as html).
@@ -674,7 +677,7 @@ def buy_panel(result, rec, market_open, suggested_cards=None):
     plan = budget.buy_plan(rec, [result.get("chain"), result.get("next_chain")], result.get("balance"), symbol,
                            today=f"{result['asof']:%Y-%m-%d}")
     blocked = orders_blocked_reason(market_open)
-    draft_key = f"order_draft_{symbol}"
+    draft_key = f"order_draft_{prefix}{symbol}"
     draft = st.session_state.get(draft_key)
     sug_slot = suggested_cards[0] if suggested_cards else None
 
@@ -688,7 +691,7 @@ def buy_panel(result, rec, market_open, suggested_cards=None):
         col, html_ = sug_slot
         with col:
             st.markdown(ui.with_buy_room(html_), unsafe_allow_html=True)
-            buy_button("Suggested", plan["suggested"], plan, blocked, draft, draft_key)
+            buy_button(f"{prefix}Suggested", plan["suggested"], plan, blocked, draft, draft_key)
 
     parts = ui.budget_cards(plan, as_parts=True)
     st.markdown(parts["head"], unsafe_allow_html=True)
@@ -696,7 +699,7 @@ def buy_panel(result, rec, market_open, suggested_cards=None):
         st.caption(f"Couldn't read your balance: {result['balance_error']}")
     for i, (opt, card) in enumerate(parts["cards"]):
         st.markdown('<div class="tickets solo">' + ui.with_buy_room(card) + "</div>", unsafe_allow_html=True)
-        buy_button(f"Alt{i}", opt, plan, blocked, draft, draft_key)
+        buy_button(f"{prefix}Alt{i}", opt, plan, blocked, draft, draft_key)
     st.markdown(parts["foot"], unsafe_allow_html=True)
 
     if not draft:
@@ -705,7 +708,7 @@ def buy_panel(result, rec, market_open, suggested_cards=None):
         elif not any(o["lots_affordable"] for o in [plan["suggested"]] + [o for o, _ in parts["cards"]]):
             st.caption("Add money in the Groww app to buy the suggested contract.")
         return
-    _confirm_buy(plan, draft, draft_key, blocked)
+    _confirm_buy(plan, draft, draft_key, blocked, prefix)
 
 
 def buy_button(tag, opt, plan, blocked, draft, draft_key):
@@ -741,12 +744,12 @@ def buy_button(tag, opt, plan, blocked, draft, draft_key):
     st.rerun(scope="fragment")
 
 
-def _confirm_buy(plan, draft, draft_key, blocked):
+def _confirm_buy(plan, draft, draft_key, blocked, prefix=""):
     # Step 2: confirm
     age = time.time() - draft["created"]
     with st.container(border=True):
         st.markdown(f"**Confirm: BUY {draft['label']}** ({draft['trading_symbol']}, expires {ui.short_date(draft['expiry'])})")
-        lots = st.number_input("Lots", min_value=1, max_value=draft["max_lots"], value=1, step=1, key=f"lots_{symbol}")
+        lots = st.number_input("Lots", min_value=1, max_value=draft["max_lots"], value=1, step=1, key=f"lots_{prefix}{symbol}")
         qty = lots * draft["lot_size"]
         cost = qty * draft["price"]
         bal = plan.get("balance") or 0
@@ -762,8 +765,8 @@ def _confirm_buy(plan, draft, draft_key, blocked):
             st.warning("This price is over a minute old. Cancel and review again.")
         c1, c2 = st.columns(2)
         confirm = c1.button("Confirm buy", type="primary", width="stretch", disabled=stale or bool(blocked) or cost > bal,
-                            key=f"confirm_{symbol}")
-        if c2.button("Cancel", width="stretch", key=f"cancel_{symbol}"):
+                            key=f"confirm_{prefix}{symbol}")
+        if c2.button("Cancel", width="stretch", key=f"cancel_{prefix}{symbol}"):
             st.session_state.pop(draft_key, None)
             st.rerun(scope="fragment")
 
@@ -899,14 +902,29 @@ def live_view():
         st.markdown(ui.forecast_card(symbol, result.get("forecast"), result.get("forecast_status"),
                                      forecast_live(symbol, result.get("forecast"))), unsafe_allow_html=True)
 
+        fc_rec = (result.get("styles") or {}).get("forecast")
+        if fc_rec and fc_rec.get("action") in ("BUY_CALL", "BUY_PUT"):
+            with st.container(key="fc_trade"):
+                st.html(ui.forecast_trade_head(fc_rec))
+                left, right = st.columns(2, gap="small")
+                fc_cards = ui.tickets(fc_rec, as_list=True)
+                with right:
+                    buy_panel(result, fc_rec, market_open, [(left, fc_cards[0])] if fc_cards else None, prefix="fc_")
+                with left:
+                    for extra in fc_cards[1:]:
+                        st.markdown('<div class="tickets solo">' + extra + "</div>", unsafe_allow_html=True)
+                st.markdown(ui.reasons(fc_rec), unsafe_allow_html=True)
+
+        if st.session_state.get("trade_style") not in STYLES:      # e.g. "Forecast" from before
+            st.session_state.pop("trade_style", None)
         style_label = st.segmented_control(
             "Trade style",
             list(STYLES),
-            default="Forecast",
+            default=DEFAULT_STYLE,
             key="trade_style",
             label_visibility="collapsed",
             width="stretch",
-        ) or "Forecast"
+        ) or DEFAULT_STYLE
         rec = result.get("styles", {}).get(STYLES[style_label]) or result["recommendation"]
 
         if STYLES[style_label] == "btst":
@@ -1000,7 +1018,7 @@ live_view()
 result = st.session_state[cache_key]
 overall = result["overall"]
 timeframe_analysis = result["timeframes"]
-rec = result.get("styles", {}).get(STYLES[st.session_state.get("trade_style") or "Forecast"]) or result["recommendation"]
+rec = result.get("styles", {}).get(STYLES.get(st.session_state.get("trade_style") or DEFAULT_STYLE, "swing30")) or result["recommendation"]
 
 
 # ============================================================
