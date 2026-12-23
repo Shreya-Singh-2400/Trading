@@ -1077,6 +1077,57 @@ class GrowwDataProvider(BaseDataProvider):
             order_reference_id=reference,
         ) or {}
 
+    # ---- any instrument: MCX commodities, F&O stocks (Commodities / Stocks sections) ----
+
+    def candles(self, exchange, segment, groww_symbol, minutes, days):
+        """Completed candles of any instrument (exchange 'NSE'/'MCX', segment 'CASH'/'FNO'/'COMMODITY')."""
+        end = now_ist()
+        r = self._call(
+            "get_historical_candles",
+            exchange=self._const(f"EXCHANGE_{exchange}", exchange),
+            segment=self._const(f"SEGMENT_{segment}", segment),
+            groww_symbol=groww_symbol,
+            start_time=(end - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S"),
+            end_time=end.strftime("%Y-%m-%d %H:%M:%S"),
+            candle_interval=self._interval(minutes),
+        ) or {}
+        return _clean_candles(_groww_candles_to_df(r.get("candles") or []))
+
+    def ltps(self, segment, exchange, trading_symbols):
+        """{trading_symbol: last price} for any segment, 50 per call."""
+        out = {}
+        syms = list(trading_symbols)
+        for i in range(0, len(syms), 50):
+            part = syms[i:i + 50]
+            r = self._call("get_ltp", segment=self._const(f"SEGMENT_{segment}", segment),
+                           exchange_trading_symbols=tuple(f"{exchange}_{s}" for s in part)) or {}
+            for s_ in part:
+                v = r.get(f"{exchange}_{s_}")
+                if isinstance(v, (int, float)) and v > 0:
+                    out[s_] = float(v)
+        return out
+
+    def ohlc(self, segment, exchange, trading_symbols):
+        """{trading_symbol: {"open", "high", "low", "close"}} for today, 50 per call (Groww's OHLC call)."""
+        out = {}
+        syms = list(trading_symbols)
+        for i in range(0, len(syms), 50):
+            part = syms[i:i + 50]
+            r = self._call("get_ohlc", segment=self._const(f"SEGMENT_{segment}", segment),
+                           exchange_trading_symbols=tuple(f"{exchange}_{s}" for s in part)) or {}
+            for s_ in part:
+                v = r.get(f"{exchange}_{s_}")
+                if isinstance(v, str):
+                    try:
+                        import ast
+                        v = ast.literal_eval(v)
+                    except (ValueError, SyntaxError):
+                        v = None
+                if isinstance(v, dict):
+                    out[s_] = {k: float(v[k]) for k in ("open", "high", "low", "close")
+                               if isinstance(v.get(k), (int, float))}
+        return out
+
     # ---- index stocks (market movers / breadth) ----
 
     def get_stock_ltps(self, symbols):

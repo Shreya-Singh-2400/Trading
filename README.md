@@ -296,6 +296,20 @@ per index the first time, then 2–4 minutes a day). The Forecast card says
 
 ---
 
+## Commodities and Stocks sections
+
+The top tabs (like Groww's) switch between **Index F&O** (everything above), **Commodities** and **Stocks**.
+Both new sections suggest a trade only when **the news and the chart point the same way**; they're
+read-only for now (place the order in the Groww app).
+
+| Section | Covers | Chart read | News read | Suggestion |
+| --- | --- | --- | --- | --- |
+| Commodities | MCX crude oil, natural gas, gold, silver (nearest futures contract) | 5-min: price vs 21-EMA, 9-EMA vs 21-EMA, vs today's open | Google News headlines per commodity, last 8 h, word-based tone | Buy call / Buy put (near-the-money option), stop beyond the last 6 candles' extreme, target 1.5x |
+| Stocks | All NSE F&O stocks, intraday | from today's open (0.3%+) and place in today's range (top / bottom 30%) | ET / Moneycontrol / Google News headlines naming the company, last 24 h | Buy / Sell intraday, stop at today's low / high (max 3% away), target 1.5x |
+
+Files: `instruments.py` (Groww's instrument list, cached daily), `topic_news.py` (headlines + tone),
+`markets.py` (the reads), `sections.py` (the pages).
+
 ## Phone and remote access
 
 **Same Wi-Fi:** open the Network URL Streamlit prints (e.g. `http://192.168.x.x:8501`). Allow

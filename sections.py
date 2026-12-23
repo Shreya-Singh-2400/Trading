@@ -1,0 +1,205 @@
+"""
+The Commodities and Stocks sections: news + chart reads from markets.py, drawn as cards.
+Read-only: they suggest; you place the trade in the Groww app (or later from here).
+"""
+
+from html import escape
+
+import streamlit as st
+
+import markets
+from ui_theme import fmt, html
+
+ACTION = {"BUY_CALL": ("Buy call", "var(--call)"), "BUY_PUT": ("Buy put", "var(--put)"),
+          "BUY": ("Buy (intraday)", "var(--call)"), "SELL": ("Sell (intraday)", "var(--put)"),
+          "NO_TRADE": ("No trade", "var(--wait)")}
+
+CSS = """
+<style>
+.stApp::before { content: none !important; }   /* no index watermark on these pages */
+.sec-note { color: var(--muted); font-size: .86rem; margin: -.2rem 0 1rem; }
+.cmd { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; margin-bottom: 1rem;
+  border-top: 3px solid var(--tone); container-type: inline-size; }
+.cmd .top { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.cmd .nm { font-weight: 800; font-size: 1.25rem; }
+.cmd .ct { color: var(--muted); font-size: .8rem; }
+.cmd .px { font-weight: 800; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.cmd .chg { font-weight: 700; font-variant-numeric: tabular-nums; }
+.cmd .verdict { font-weight: 900; font-size: 1.6rem; color: var(--tone); margin: .5rem 0 .1rem; }
+.cmd .why { font-size: .92rem; line-height: 1.45; }
+.cmd .lv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: .7rem 0; }
+.cmd .lv div { border: 1px solid var(--line); border-radius: 12px; padding: 7px 10px; font-variant-numeric: tabular-nums; }
+.cmd .lv small, .cmd .facts small { display: block; color: var(--muted); font-size: .72rem; }
+.cmd .facts { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-size: .86rem; margin: .5rem 0; font-variant-numeric: tabular-nums; }
+.cmd .opt { border: 1px dashed color-mix(in srgb, var(--tone) 55%, transparent); border-radius: 12px; padding: 8px 11px;
+  font-size: .9rem; margin-top: .3rem; }
+.cmd ul, .stk ul { list-style: none; padding: 0; margin: .6rem 0 0; }
+.cmd li, .stk li { font-size: .84rem; padding: .3rem 0; border-top: 1px solid rgba(255,255,255,.05); line-height: 1.35; }
+.cmd li a, .stk li a { color: var(--text); text-decoration: none; }
+.cmd li a:hover, .stk li a:hover { text-decoration: underline; }
+.tn { font-weight: 800; margin-right: .3rem; }
+.tn.up { color: var(--call); } .tn.dn { color: var(--put); } .tn.nt { color: var(--muted); }
+.cmd .tm, .stk .tm { color: var(--muted); font-size: .74rem; margin-left: .3rem; }
+.stk { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; margin-bottom: .9rem;
+  border-left: 4px solid var(--tone); }
+.stk .top { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; align-items: baseline; }
+.stk .nm { font-weight: 800; font-size: 1.1rem; } .stk .co { color: var(--muted); font-size: .8rem; margin-left: .4rem; }
+.stk .act { font-weight: 900; color: var(--tone); }
+.stk .facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .86rem; margin: .35rem 0; font-variant-numeric: tabular-nums; }
+.stk .facts b { font-weight: 700; }
+.sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
+.sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
+</style>
+"""
+
+
+def _tone_mark(t):
+    return ('<span class="tn up">▲</span>' if t > 0 else '<span class="tn dn">▼</span>' if t < 0
+            else '<span class="tn nt">•</span>')
+
+
+def _heads(items, n=4):
+    if not items:
+        return ""
+    lis = "".join(f'<li>{_tone_mark(h["tone"])}<a href="{escape(h.get("link") or "#")}" target="_blank" rel="noopener">'
+                  f'{escape(h["title"])}</a><span class="tm">{escape(h.get("source", ""))} {escape(h.get("time", ""))}</span></li>'
+                  for h in items[:n])
+    return f"<ul>{lis}</ul>"
+
+
+def _pct(v):
+    if v is None:
+        return "–"
+    col = "var(--call)" if v >= 0 else "var(--put)"
+    return f'<span style="color:{col}">{"+" if v >= 0 else "−"}{abs(v):.2f}%</span>'
+
+
+def commodity_card(c):
+    if c.get("error"):
+        return html(f'<div class="cmd" style="--tone:var(--muted)"><div class="top"><span class="nm">{escape(c["name"])}</span>'
+                    f'<span class="ct">{escape(c.get("contract") or "")}</span></div>',
+                    f'<p class="sec-note">{escape(c["error"])}</p></div>')
+    word, tone = ACTION[c["action"]]
+    lv = ""
+    if c.get("stop"):
+        risk = abs(c["ltp"] - c["stop"])
+        lv = (f'<div class="lv"><div><small>Stop ({escape(c["name"].lower())})</small>{fmt(c["stop"])}</div>'
+              f'<div><small>Target</small>{fmt(c["target"])}</div><div><small>Risk to stop</small>{fmt(risk)}</div></div>')
+    opt = ""
+    if c.get("option"):
+        o = c["option"]
+        cost = (o["premium"] or 0) * (o.get("lot") or 0)
+        opt = (f'<div class="opt"><b>Suggested option:</b> {escape(str(o["trading_symbol"]))} '
+               f'(strike {fmt(o.get("strike"), 0)}, expires {escape(o["expiry"])})'
+               + (f' · premium ₹{fmt(o["premium"])}, lot {o.get("lot"):.0f} ≈ ₹{cost:,.0f}' if o.get("premium") and o.get("lot") else "")
+               + "</div>")
+    return html(
+        f'<div class="cmd" style="--tone:{tone}">',
+        f'<div class="top"><span class="nm">{escape(c["name"])}</span>'
+        f'<span class="ct">{escape(str(c["contract"]))} · expires {escape(c["expiry"])} · as of {escape(c.get("asof", ""))}</span></div>',
+        f'<div class="top"><span class="px">₹{fmt(c["ltp"])}</span><span class="chg">{_pct(c.get("chg_pct"))} vs yesterday</span></div>',
+        f'<div class="facts"><span><small>Open</small>{fmt(c["open"])}</span><span><small>High</small>{fmt(c["high"])}</span>'
+        f'<span><small>Low</small>{fmt(c["low"])}</span><span><small>21-EMA (5 min)</small>{fmt(c["ema21"])}</span></div>',
+        f'<div class="verdict">{word}</div>',
+        f'<div class="why">{escape(c["why"])}</div>',
+        lv, opt,
+        _heads(c.get("headlines")),
+        (f'<p class="sec-note">News: {escape(c["news_error"])}</p>' if c.get("news_error") else ""),
+        "</div>",
+    )
+
+
+def stock_card(r):
+    word, tone = ACTION.get(r.get("action") or "NO_TRADE")
+    lv = ""
+    if r.get("stop"):
+        lv = (f'<div class="facts"><span>Stop <b>{fmt(r["stop"])}</b> (today\'s {"low" if r["action"] == "BUY" else "high"})</span>'
+              f'<span>Target <b>{fmt(r["target"])}</b></span><span>Risk <b>{r["risk_pct"]:.1f}%</b></span></div>')
+    return html(
+        f'<div class="stk" style="--tone:{tone}">',
+        f'<div class="top"><span><span class="nm">{escape(r["symbol"])}</span><span class="co">{escape(r["name"])}</span></span>'
+        f'<span class="act">{word if r.get("action") else ""}</span></div>',
+        f'<div class="facts"><span>₹<b>{fmt(r["ltp"])}</b></span><span>from open {_pct(r["from_open"])}</span>'
+        f'<span>vs yesterday {_pct(r.get("chg_pct"))}</span><span>day {fmt(r["low"])} – {fmt(r["high"])}</span></div>',
+        lv,
+        (f'<div class="facts" style="color:var(--muted)">{escape(r["note"])}</div>' if r.get("note") else ""),
+        _heads(r.get("headlines"), 3),
+        "</div>",
+    )
+
+
+@st.cache_data(ttl=55, show_spinner=False)
+def _commodity_read(key, _provider, minute):
+    from data_provider import now_ist
+    return markets.commodity(_provider, key, now_ist())
+
+
+@st.cache_data(ttl=55, show_spinner=False)
+def _stocks_read(_provider, minute):
+    from data_provider import now_ist
+    return markets.stocks(_provider, now_ist())
+
+
+def commodities_page(provider, now):
+    st.markdown(CSS, unsafe_allow_html=True)
+    open_ = markets.mcx_open(now)
+    st.markdown(f'<p class="sec-note">MCX, nearest futures contract. A trade is suggested only when the news and the '
+                f'chart point the same way. {"Market open (9:00–23:30)." if open_ else "MCX is closed now; this is the last session."} '
+                "Updates every minute. Place orders in the Groww app.</p>", unsafe_allow_html=True)
+
+    @st.fragment(run_every=60 if open_ else None)
+    def _live():
+        minute = now.strftime("%Y-%m-%d %H:%M") if not open_ else __import__("time").strftime("%H:%M")
+        cols = st.columns(2, gap="medium")
+        for i, key in enumerate(markets.COMMODITIES):
+            with cols[i % 2]:
+                try:
+                    c = _commodity_read(key, provider, minute)
+                except Exception as exc:
+                    c = {"key": key, "name": markets.COMMODITIES[key]["name"], "error": str(exc)[:160]}
+                st.markdown(commodity_card(c), unsafe_allow_html=True)
+    _live()
+
+
+def stocks_page(provider, now):
+    st.markdown(CSS, unsafe_allow_html=True)
+    open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+    st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
+                "company and today's chart point the same way; stop at today's low (high), target 1.5× the risk. "
+                f'{"Updates every minute." if open_ else "Market closed: this is the last session."} '
+                "Place orders in the Groww app.</p>", unsafe_allow_html=True)
+
+    @st.fragment(run_every=60 if open_ else None)
+    def _live():
+        import time as _t
+        try:
+            r = _stocks_read(provider, _t.strftime("%H:%M"))
+        except Exception as exc:
+            r = {"error": str(exc)[:200]}
+        if r.get("error"):
+            st.markdown(f'<div class="sec-empty">{escape(r["error"])}</div>', unsafe_allow_html=True)
+            return
+        st.markdown(f'<p class="sec-note">Scanned {r["scanned"]} of {r["listed"]} F&amp;O stocks and {r["news_count"]} '
+                    f'headlines at {escape(r["asof"])}.'
+                    + (f' News: {escape(r["news_error"])}' if r.get("news_error") else "") + "</p>", unsafe_allow_html=True)
+        left, right = st.columns([1.2, 1], gap="medium")
+        with left:
+            st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
+            if r["trades"]:
+                for t in r["trades"]:
+                    st.markdown(stock_card(t), unsafe_allow_html=True)
+            else:
+                st.markdown('<div class="sec-empty">None right now. When a stock in the news also moves that way on the '
+                            "chart, it shows here.</div>", unsafe_allow_html=True)
+        with right:
+            st.markdown('<div class="sec-h">In the news, chart not confirming</div>', unsafe_allow_html=True)
+            if r["watch"]:
+                for t in r["watch"][:8]:
+                    st.markdown(stock_card(t), unsafe_allow_html=True)
+            else:
+                st.markdown('<div class="sec-empty">No F&amp;O stock named in today\'s headlines.</div>', unsafe_allow_html=True)
+            st.markdown('<div class="sec-h">Biggest moves since the open</div>', unsafe_allow_html=True)
+            rows = "".join(f'<li><b>{escape(m["symbol"])}</b> {_pct(m["from_open"])} <span class="tm">₹{fmt(m["ltp"])}'
+                           f'{" · in the news" if m["headlines"] else ""}</span></li>' for m in r["movers"])
+            st.markdown(f'<div class="stk" style="--tone:var(--line)"><ul>{rows}</ul></div>', unsafe_allow_html=True)
+    _live()

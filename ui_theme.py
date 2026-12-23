@@ -471,6 +471,15 @@ CSS = """
 .signal { container-type: inline-size; }
 .stApp .signal .verdict.long { font-size: min(5.2rem, 13.5cqi); white-space: nowrap; }
 .signal .scope-note { color: var(--muted); font-size: .82rem; margin: -.2rem 0 .6rem; }
+/* ---- section switch (Index F&O / Commodities / Stocks): like Groww's top tabs ---- */
+.st-key-section { margin: .1rem 0 .9rem; }
+.st-key-section button { min-height: 2.6rem; border-width: 0 0 3px 0 !important; border-radius: 0 !important;
+  background: transparent !important; border-color: transparent !important; }
+.st-key-section button p { font-size: 1.02rem; font-weight: 700; color: var(--muted); }
+.st-key-section button[kind="segmented_controlActive"], .st-key-section button[aria-checked="true"] {
+  border-bottom-color: rgb(var(--acc-rgb, 96,165,250)) !important; background: transparent !important; box-shadow: none !important; }
+.st-key-section button[kind="segmented_controlActive"] p, .st-key-section button[aria-checked="true"] p { color: var(--text); }
+[data-testid="stButtonGroup"]:has(.st-key-section), .st-key-section > div { border-bottom: 1px solid var(--line); }
 /* ---- trade style tabs (Scalp / Up to 30 min / BTST): the page's main control ---- */
 .st-key-trade_style button { border-width: 2px !important; border-style: solid !important; border-color: rgba(var(--acc-rgb, 96,165,250), .6) !important;
   min-height: 2.75rem; font-weight: 700; }

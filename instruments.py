@@ -1,0 +1,107 @@
+"""
+Groww's instrument list (every tradable contract: NSE / BSE stocks and F&O, MCX commodities),
+downloaded once a day through the SDK and kept in .cache/instruments.csv.
+
+Used to find:
+  - the current MCX futures contract of a commodity (CRUDEOIL, NATURALGAS, GOLD, SILVER) and its options
+  - the list of stocks that have F&O (the Stocks section scans those), with their company names
+"""
+
+import time
+from pathlib import Path
+
+import pandas as pd
+
+CACHE = Path(__file__).resolve().parent / ".cache" / "instruments.csv"
+MAX_AGE_S = 20 * 3600
+_MEM = {"at": 0.0, "df": None}
+
+
+def _norm(df):
+    df = df.copy()
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    for c in ("exchange", "segment", "instrument_type", "trading_symbol", "groww_symbol", "underlying_symbol", "name"):
+        if c in df.columns:
+            df[c] = df[c].astype(str).str.strip()
+    if "expiry_date" in df.columns:
+        df["expiry_date"] = pd.to_datetime(df["expiry_date"], errors="coerce")
+    for c in ("strike_price", "lot_size"):
+        if c in df.columns:
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+    return df
+
+
+def load(provider):
+    """The full instrument list as a DataFrame (lower-case columns), or None if Groww can't give it."""
+    if _MEM["df"] is not None and time.time() - _MEM["at"] < MAX_AGE_S:
+        return _MEM["df"]
+    if CACHE.exists() and time.time() - CACHE.stat().st_mtime < MAX_AGE_S:
+        try:
+            df = _norm(pd.read_csv(CACHE, low_memory=False))
+            _MEM.update(at=time.time(), df=df)
+            return df
+        except Exception:
+            pass
+    sdk = getattr(provider, "groww", None) or getattr(provider, "client", None) or getattr(provider, "api", None)
+    df = None
+    for name in ("get_all_instruments", "get_instruments"):
+        fn = getattr(sdk, name, None)
+        if fn:
+            try:
+                df = fn()
+                break
+            except Exception:
+                df = None
+    if df is None or not len(df):
+        if CACHE.exists():                         # an older copy beats nothing
+            df = pd.read_csv(CACHE, low_memory=False)
+        else:
+            return None
+    else:
+        CACHE.parent.mkdir(exist_ok=True)
+        pd.DataFrame(df).to_csv(CACHE, index=False)
+    df = _norm(pd.DataFrame(df))
+    _MEM.update(at=time.time(), df=df)
+    return df
+
+
+def _upper(s):
+    return s.astype(str).str.upper()
+
+
+def mcx_contracts(df, underlying, today):
+    """(future row, options DataFrame of that expiry month) for the nearest MCX futures contract."""
+    if df is None or "exchange" not in df:
+        return None, None
+    d = df[_upper(df["exchange"]) == "MCX"]
+    und = _upper(d["underlying_symbol"]) if "underlying_symbol" in d else _upper(d["trading_symbol"]).str.extract(r"^([A-Z]+)")[0]
+    d = d[und == underlying.upper()]
+    if "expiry_date" in d:
+        d = d[d["expiry_date"] >= pd.Timestamp(today).normalize()]
+    itype = _upper(d["instrument_type"]) if "instrument_type" in d else pd.Series("", index=d.index)
+    fut = d[itype.str.startswith("FUT")].sort_values("expiry_date")
+    if fut.empty:
+        return None, None
+    f = fut.iloc[0].to_dict()
+    opts = d[itype.isin(["CE", "PE"])]
+    if not opts.empty and "expiry_date" in opts:
+        nearest = opts["expiry_date"].min()
+        opts = opts[opts["expiry_date"] == nearest]
+    return f, opts
+
+
+def fno_stocks(df):
+    """[(symbol, company name)] for stocks with NSE F&O (indices left out)."""
+    if df is None or "exchange" not in df:
+        return []
+    d = df[(_upper(df["exchange"]) == "NSE") & (_upper(df.get("segment", pd.Series("", index=df.index))) == "FNO")]
+    if "instrument_type" in d:
+        d = d[_upper(d["instrument_type"]).str.startswith("FUT")]
+    und = d["underlying_symbol"] if "underlying_symbol" in d else d["trading_symbol"].str.extract(r"^([A-Z&-]+?)\d")[0]
+    syms = sorted({str(u).upper() for u in und.dropna() if str(u).strip()})
+    idx = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"}
+    names = {}
+    cash = df[(_upper(df["exchange"]) == "NSE") & (_upper(df.get("segment", pd.Series("", index=df.index))) == "CASH")]
+    if "name" in cash:
+        names = dict(zip(_upper(cash["trading_symbol"]), cash["name"]))
+    return [(s, str(names.get(s) or s)) for s in syms if s not in idx]
