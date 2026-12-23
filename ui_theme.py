@@ -2171,9 +2171,19 @@ ALERTS_PANEL = """
 """
 
 
+VERDICT_HELP = {
+    "HOLD": "Signals still support this position. Keep it, with the stop in place.",
+    "WATCH": "Some signals are turning against it. Not an exit yet: keep the stop tight and look again soon.",
+    "CONSIDER_EXIT": "No stop hit, but the odds now favour getting out: holding is expected to lose more than exiting.",
+    "EXIT": "A stop is hit or a signal has flipped against it: exit.",
+    "BOOK_PROFIT": "In profit and the odds no longer pay for holding: book most of it.",
+    "TIGHTEN": "In profit: take a little off and keep the rest with the trailing exit.",
+}
+
 VERDICT_STYLE = {
     "HOLD": ("Hold", "var(--call)"),
-    "WATCH": ("Watch", "var(--wait)"),
+    "WATCH": ("Caution", "var(--wait)"),
+    "CONSIDER_EXIT": ("Consider exit", "var(--wait)"),
     "EXIT": ("Exit", "var(--put)"),
     "BOOK_PROFIT": ("Book profit", "#F5C451"),
     "TIGHTEN": ("Tighten", "var(--wait)"),
@@ -2208,7 +2218,11 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
                 return ""
             return f'<br><small class="net">{label} ₹{abs(price * p["quantity"]):,.0f}</small>'
 
-        word, tone = VERDICT_STYLE.get(p["verdict"], ("Hold", "var(--muted)"))
+        vkey = p["verdict"]
+        if vkey in ("HOLD", "WATCH", "TIGHTEN") and (p.get("exit_pct") or 0) >= 100:
+            vkey = "CONSIDER_EXIT"        # "Hold" / "Caution" next to "Sell 1 of 1 lot" read like a contradiction
+        word, tone = VERDICT_STYLE.get(vkey, ("Hold", "var(--muted)"))
+        vhelp = VERDICT_HELP.get(vkey, "")
         name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
         exp = f"expires {short_date(p['expiry'])}, " if p.get("expiry") else ""
         pnl = p.get("pnl")
@@ -2292,6 +2306,9 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
                        f'{fmt(p["stop"]["level"])}. Exit.</div>')
         elif p.get("exit_text"):
             key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> {escape(short_exit(p["exit_text"]))}</div>')
+        elif vkey == "WATCH" and p.get("notes"):
+            key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> '
+                       f'{escape(short_exit(plain(p["notes"][0])))} Not an exit yet; keep the stop in place.</div>')
         chips = []
         if p.get("stop") and not p.get("stop_hit"):
             prem = (f'<span class="sub">≈ ₹{fmt(p["premium_at_stop"])} premium</span>'
@@ -2319,7 +2336,7 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
             (f'<style>.st-key-posbtns_{p["trading_symbol"]} {{ border-left-color: {tone} !important; }}</style>'
              if room else ""),
             f'<div class="pos{room}" style="--tone:{tone}">',
-            f'<div class="head"><span class="name">{escape(name)}</span><span class="verdict">{word}</span></div>',
+            f'<div class="head"><span class="name">{escape(name)}</span><span class="verdict" title="{escape(vhelp)}">{word}</span></div>',
             f'<div class="meta">{exp}{escape(str(p.get("product") or ""))} {escape(p["trading_symbol"])}</div>',
             '<div class="row">',
             f'<div><small>Quantity</small><strong>{p["quantity"]:,.0f}</strong></div>',
