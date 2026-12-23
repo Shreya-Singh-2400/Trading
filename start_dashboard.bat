@@ -13,7 +13,12 @@ if errorlevel 1 (
   echo Starting the version you already have.
   echo.
 ) else (
-  pip install -q -r requirements.txt
+  REM New packages only when requirements.txt changed in this update (saves 10-20 s otherwise)
+  git diff --quiet HEAD@{1} HEAD -- requirements.txt 2>nul
+  if errorlevel 1 (
+    echo New packages needed, installing...
+    pip install -q -r requirements.txt
+  )
 )
 streamlit run app.py --server.headless true
 pause
