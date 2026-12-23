@@ -384,19 +384,14 @@ CSS = """
 .movers .bx.up { background: rgba(61,220,151,.08); border-color: rgba(61,220,151,.35); } .movers .bx.up b { color: var(--call); }
 .movers .bx.down { background: rgba(255,107,129,.08); border-color: rgba(255,107,129,.35); } .movers .bx.down b { color: var(--put); }
 .movers .bx.flat { background: rgba(242,193,78,.07); border-color: rgba(242,193,78,.3); } .movers .bx.flat b { color: var(--wait); }
-.movers .mv-all { display: grid; grid-template-columns: auto auto auto 1fr; gap: 1.4rem; align-items: end;
-  padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
+.movers .mv-all { padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
+.movers .mv-all .mv-extra { margin-top: .55rem; }
 .movers .mv-adv b { display: block; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
 .movers .mv-adv.wide .mv-bar { margin: .45rem 0 .2rem; }
-.movers .mv-all.nse { grid-template-columns: repeat(4, auto) 1fr; }
-.st-key-col_right .movers .mv-all.nse { grid-template-columns: 1fr 1fr; row-gap: .7rem; }
-.movers .mv-all.nse .mv-adv small { white-space: nowrap; }
 .movers .mv-extra { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem;
   font-variant-numeric: tabular-nums; font-weight: 700; }
 .movers .mv-extra small { display: block; color: var(--muted); font-weight: 400; font-size: .72rem; }
-@container (max-width: 400px) { .movers .mv-all.nse { grid-template-columns: 1fr 1fr; }
-  .movers .mv-all.nse .mv-adv.wide { grid-column: 1 / -1; }
-  .movers .mv-extra { grid-template-columns: 1fr 1fr; } }
+@container (max-width: 400px) { .movers .mv-extra { grid-template-columns: 1fr 1fr; } }
 .movers li b { white-space: nowrap; margin-left: .5rem; flex-shrink: 0; }
 .movers .mv-cols > div { min-width: 0; }
 .movers li { margin: 0 !important; gap: .3rem; }
@@ -1465,37 +1460,27 @@ def _broad_block(b):
         return (f'<div class="mv-all muted">Whole market (Nifty 500): reading yesterday\'s closes, '
                 f'{b["have"]} of {b["of"]} so far. Ready in a few minutes.</div>')
     up_w, dn_w = b["up"] / b["n"] * 100, b["down"] / b["n"] * 100
-    if str(b.get("source", "")).startswith("NSE"):
-        extra = [(k, lbl) for k, lbl in (("high52", "52-week high"), ("low52", "52-week low"),
-                                          ("upper", "Upper circuit"), ("lower", "Lower circuit")) if b.get(k) is not None]
-        return html(
-            '<div class="mv-all nse">',
-            f'<div class="mv-adv"><small>Stocks traded</small><b>{b["n"]:,}</b></div>',
-            f'<div class="mv-adv"><small>Advances</small><b style="color:var(--call)">{b["up"]:,}</b></div>',
-            f'<div class="mv-adv"><small>Declines</small><b style="color:var(--put)">{b["down"]:,}</b></div>',
-            f'<div class="mv-adv"><small>Unchanged</small><b style="color:var(--wait)">{b["flat"]:,}</b></div>',
-            f'<div class="mv-adv wide"><small>Whole market (NSE, all traded stocks) · ratio {b["ad_ratio"]:.2f}</small>'
-            f'<div class="mv-bar"><i style="width:{up_w:.0f}%;background:var(--call)"></i>'
-            f'<i style="width:{100 - up_w - dn_w:.0f}%;background:var(--wait);opacity:.6"></i>'
-            f'<i style="width:{dn_w:.0f}%;background:var(--put)"></i></div></div>',
-            ('<div class="mv-extra">' + "".join(
-                f'<span><small>{lbl}</small><b style="color:{"var(--call)" if k in ("high52", "upper") else "var(--put)"}">'
-                f'{"▲" if k in ("high52", "upper") else "▼"} {b[k]:,}</b></span>' for k, lbl in extra)
-             + "</div>") if extra else "",
-            "</div>",
-        )
+    nse = str(b.get("source", "")).startswith("NSE")
+    title = "Whole market (NSE, all traded stocks)" if nse else "Whole market (Nifty 500)"
+    extra = [(k, lbl) for k, lbl in (("high52", "52-week high"), ("low52", "52-week low"),
+                                      ("upper", "Upper circuit"), ("lower", "Lower circuit"))
+             if nse and b.get(k) is not None]
     return html(
         '<div class="mv-all">',
-        '<div class="mv-adv"><small>Advances</small>'
-        f'<b style="color:var(--call)">{b["up"]:,}</b></div>',
-        '<div class="mv-adv"><small>Declines</small>'
-        f'<b style="color:var(--put)">{b["down"]:,}</b></div>',
-        f'<div class="mv-adv"><small>Unchanged</small><b style="color:var(--wait)">{b["flat"]:,}</b></div>',
-        f'<div class="mv-adv wide"><small>Whole market (Nifty 500): {b["up"]} + {b["down"]} + {b["flat"]} = '
-        f'{b["n"]} stocks priced · ratio {b["ad_ratio"]:.2f}</small>'
+        f'<div class="mv-head"><b>{title}</b><span>A/D ratio <b>{b["ad_ratio"]:.2f}</b></span></div>',
+        '<div class="mv-boxes">',
+        f'<div class="bx up"><small>Advances</small><b>{b["up"]:,}</b></div>',
+        f'<div class="bx down"><small>Declines</small><b>{b["down"]:,}</b></div>',
+        f'<div class="bx flat"><small>Unchanged</small><b>{b["flat"]:,}</b></div>',
+        f'<div class="bx tot"><small>{"Traded" if nse else "Priced"}</small><b>{b["n"]:,}</b></div>',
+        "</div>",
         f'<div class="mv-bar"><i style="width:{up_w:.0f}%;background:var(--call)"></i>'
-        f'<i style="width:{100 - up_w - dn_w:.0f}%;background:var(--muted);opacity:.35"></i>'
-        f'<i style="width:{dn_w:.0f}%;background:var(--put)"></i></div></div>',
+        f'<i style="width:{100 - up_w - dn_w:.0f}%;background:var(--wait);opacity:.6"></i>'
+        f'<i style="width:{dn_w:.0f}%;background:var(--put)"></i></div>',
+        ('<div class="mv-extra">' + "".join(
+            f'<span><small>{lbl}</small><b style="color:{"var(--call)" if k in ("high52", "upper") else "var(--put)"}">'
+            f'{"▲" if k in ("high52", "upper") else "▼"} {b[k]:,}</b></span>' for k, lbl in extra)
+         + "</div>") if extra else "",
         "</div>",
     )
 
