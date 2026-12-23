@@ -367,12 +367,26 @@ def _positions_now(result, market_open, live):
     error = result.get("positions_error")
     blocked = orders_blocked_reason(market_open)
 
-    if live and positions and not error:
-        held = tuple(sorted(p["trading_symbol"] for p in positions if (p.get("quantity") or 0) != 0))
+    pnl = dict(result.get("fno_pnl") or {}) or None
+    prices = {}
+    if live and ((positions and not error) or (pnl and pnl.get("open_rows"))):
+        held = tuple(sorted({p["trading_symbol"] for p in positions if (p.get("quantity") or 0) != 0}
+                            | {r[0] for r in (pnl or {}).get("open_rows") or []}))
         try:
             prices = _live_prices(held, symbol)
         except Exception:
             prices = {}
+        # Today's F&O P&L, live: booked stays, open lots at the fresh prices (same price call)
+        if pnl and pnl.get("open_rows"):
+            opts = prices.get("options") or {}
+            fresh = [(opts.get(sym), q, a) for sym, q, a in pnl["open_rows"]]
+            if all(isinstance(px, (int, float)) for px, _, _ in fresh):
+                pnl["open"] = round(sum((px - a) * q for px, q, a in fresh), 2)
+                pnl["total"] = round(pnl["realised"] + pnl["open"], 2)
+                pnl["live_at"] = time.strftime("%H:%M:%S")
+    st.markdown(ui.fno_pnl_strip(pnl), unsafe_allow_html=True)
+
+    if live and positions and not error:
         spot = (prices.get("index") or {}).get(symbol)
         fresh = []
         for p in positions:
@@ -861,7 +875,6 @@ def live_view():
     with col_l:
         with st.container(key="col_left"):
             st.html(ui.col_head("account_balance_wallet", "Your trades", "Positions, stops and exits"))
-            st.markdown(ui.fno_pnl_strip(result.get("fno_pnl")), unsafe_allow_html=True)
             with st.container(key="positions_box"):
                 positions_with_exits(result, market_open)
             st.markdown(ui.setups_card(symbol, result.get("setups"), empty_note=True), unsafe_allow_html=True)

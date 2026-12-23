@@ -5,10 +5,10 @@ Candle setups the lead trades on.
    bigger than usual. Buyers (green) or sellers (red) were in control from open to close,
    so the move often carries on. Checked on closed 5-min and 15-min index candles.
 
-2. Second dip (second entry, "H2 / L2"): in an uptrend, don't buy the first dip. Wait for
-   price to dip, bounce, dip a SECOND time while holding above the first dip's low, and then
-   break above the bounce: that break is the entry. Mirror for a downtrend (second rally).
-   Read on 1-min candles; it usually drives the next ~15 minutes.
+2. Second dip: in an uptrend, don't buy the first dip. Wait for a real pullback (dip 1),
+   a bounce, and a SECOND pullback that holds above dip 1's low; enter when a 1-min candle
+   breaks the previous candle's high after dip 2. Dips are swings of at least about one
+   5-min candle's size (zig-zag), not single red candles. Mirror for a downtrend.
 """
 import numpy as np
 import pandas as pd
@@ -63,87 +63,102 @@ def _trend(df):
     return 0
 
 
-def second_dip(one_min, trend_hint=0, bars=45):
+def _swings(hi, lo, threshold):
     """
-    Second-entry setup on 1-min candles.
-      Uptrend: after a swing high, count each bar whose high breaks the previous bar's high
-      during the pullback: the 1st is H1 (first dip done), the 2nd is H2 (second dip done = entry).
-      The second dip must hold above the first dip's low. A new swing high resets the count.
-    Returns
-      {"side": "BULLISH"/"BEARISH", "state": "triggered"/"waiting",
-       "entry", "stop", "target", "at", "ago", "text"} or None.
+    Zig-zag swing points: a new swing only when price turns by at least `threshold` points,
+    so single red / green candles and small wiggles don't count as dips or bounces.
+    Returns [(index, price, "H"/"L"), ...] oldest first; the last one may still be forming.
     """
-    if one_min is None or len(one_min) < 30:
+    piv, direction = [], 0
+    ext_i, ext_p = 0, hi[0]
+    lo_i, lo_p = 0, lo[0]
+    for i in range(1, len(hi)):
+        if direction >= 0:                       # looking for a swing high
+            if hi[i] >= ext_p:
+                ext_i, ext_p = i, hi[i]
+            elif ext_p - lo[i] >= threshold:     # turned down by enough: the high is a swing high
+                piv.append((ext_i, ext_p, "H"))
+                direction, lo_i, lo_p = -1, i, lo[i]
+        if direction < 0:                        # looking for a swing low
+            if lo[i] <= lo_p:
+                lo_i, lo_p = i, lo[i]
+            elif hi[i] - lo_p >= threshold:      # turned up by enough: the low is a swing low
+                piv.append((lo_i, lo_p, "L"))
+                direction, ext_i, ext_p = 1, i, hi[i]
+    # the current, unfinished swing
+    piv.append((ext_i, ext_p, "H") if direction >= 0 else (lo_i, lo_p, "L"))
+    return piv
+
+
+def second_dip(one_min, trend_hint=0, bars=90):
+    """
+    Second-dip entry on 1-min candles, counted on real swings (zig-zag), not single candles.
+      Uptrend:  swing high -> DIP 1 (a pullback of at least ~1 five-min candle's size)
+                -> bounce -> DIP 2 that holds ABOVE dip 1's low -> entry when a 1-min candle
+                breaks the previous candle's high after dip 2.
+      Downtrend: the mirror (two rallies, the second staying below the first's high).
+    Returns {"side", "state": "triggered"/"waiting", "entry", "stop", "target", "at", "ago", "text"} or None.
+    """
+    if one_min is None or len(one_min) < 40:
         return None
     d = one_min.tail(bars).reset_index(drop=True)
-    trend = _trend(one_min.tail(120)) or trend_hint
-    if trend == 0:
-        return None
     hi, lo = d["high"].to_numpy(float), d["low"].to_numpy(float)
     ts = d["timestamp"].astype(str).str[11:16].to_numpy() if "timestamp" in d else [""] * len(d)
-    atr = float(_atr(one_min.tail(120)).iloc[-1] or 0) or float(np.mean(hi - lo))
-
-    if trend > 0:
-        swing, count, dip1_low, cur_low, last, pulling = hi[0], 0, None, lo[0], None, False
-        for i in range(1, len(d)):
-            if hi[i] > swing:                    # new high: trend resumed, start again
-                swing, count, dip1_low, cur_low, pulling = hi[i], 0, None, lo[i], False
-                continue
-            cur_low = min(cur_low, lo[i])
-            if hi[i] < hi[i - 1]:                # a lower high: price is dipping
-                pulling = True
-            elif hi[i] > hi[i - 1] and pulling:  # breaks the previous bar's high after a dip: that dip ended
-                pulling = False
-                if count == 0:
-                    count, dip1_low = 1, cur_low
-                    cur_low = lo[i]
-                elif count == 1 and cur_low > dip1_low - 0.1 * atr:
-                    count = 2
-                    last = {"i": i, "entry": hi[i - 1], "stop": min(cur_low, dip1_low), "target": swing}
-        if last and len(d) - 1 - last["i"] < SETUP_FRESH_BARS:
-            ago = len(d) - 1 - last["i"]
-            return {"side": "BULLISH", "state": "triggered", "entry": round(last["entry"], 2),
-                    "stop": round(last["stop"] - 0.1 * atr, 2), "target": round(last["target"], 2),
-                    "at": ts[last["i"]], "ago": ago,
-                    "text": (f"Second dip done: after two pullbacks the 1-min broke above {last['entry']:,.2f} "
-                             f"at {ts[last['i']]}. Buy-side setup for the next ~15 min; stop below "
-                             f"{last['stop'] - 0.1 * atr:,.2f}, first target the recent high {last['target']:,.2f}.")}
-        if count == 1:
-            return {"side": "BULLISH", "state": "waiting", "entry": None, "stop": round(dip1_low, 2),
-                    "target": round(swing, 2), "at": "", "ago": None,
-                    "text": (f"Uptrend, first dip done (low {dip1_low:,.2f}). Wait for the second dip to hold "
-                             f"above it, then enter when the 1-min breaks the previous candle's high.")}
+    atr1 = float(_atr(one_min.tail(150)).iloc[-1] or 0) or float(np.mean(hi - lo))
+    # Trend from the slower picture (50-candle average over the last 30 minutes), so the dips
+    # themselves don't flip it
+    c = one_min["close"].astype(float).tail(150)
+    ema = c.ewm(span=50, adjust=False).mean()
+    slope = float(ema.iloc[-1] - ema.iloc[-31]) if len(ema) > 31 else 0.0
+    trend = 1 if slope > 1.5 * atr1 else -1 if slope < -1.5 * atr1 else trend_hint
+    if trend == 0:
         return None
+    thr = max(2.2 * atr1, 1e-6)                  # about one 5-min candle: a real dip, not a wiggle
+    if trend < 0:                                # mirror a downtrend so one routine handles both
+        hi, lo = -lo, -hi
+    piv = _swings(hi, lo, thr)
+    sign = 1 if trend > 0 else -1
+    fmt = lambda x: f"{sign * x:,.2f}"
+    names = ("dip", "bounce", "high", "low", "above", "below", "buy-side (call)", "Buy") if trend > 0 else \
+            ("rally", "drop", "low", "high", "below", "above", "sell-side (put)", "Put")
 
-    swing, count, dip1_high, cur_high, last, pulling = lo[0], 0, None, hi[0], None, False
-    for i in range(1, len(d)):
-        if lo[i] < swing:
-            swing, count, dip1_high, cur_high, pulling = lo[i], 0, None, hi[i], False
-            continue
-        cur_high = max(cur_high, hi[i])
-        if lo[i] > lo[i - 1]:
-            pulling = True
-        elif lo[i] < lo[i - 1] and pulling:
-            pulling = False
-            if count == 0:
-                count, dip1_high = 1, cur_high
-                cur_high = hi[i]
-            elif count == 1 and cur_high < dip1_high + 0.1 * atr:
-                count = 2
-                last = {"i": i, "entry": lo[i - 1], "stop": max(cur_high, dip1_high), "target": swing}
-    if last and len(d) - 1 - last["i"] < SETUP_FRESH_BARS:
-        ago = len(d) - 1 - last["i"]
-        return {"side": "BEARISH", "state": "triggered", "entry": round(last["entry"], 2),
-                "stop": round(last["stop"] + 0.1 * atr, 2), "target": round(last["target"], 2),
-                "at": ts[last["i"]], "ago": ago,
-                "text": (f"Second rally done: after two bounces the 1-min broke below {last['entry']:,.2f} "
-                         f"at {ts[last['i']]}. Sell-side (put) setup for the next ~15 min; stop above "
-                         f"{last['stop'] + 0.1 * atr:,.2f}, first target the recent low {last['target']:,.2f}.")}
-    if count == 1:
-        return {"side": "BEARISH", "state": "waiting", "entry": None, "stop": round(dip1_high, 2),
-                "target": round(swing, 2), "at": "", "ago": None,
-                "text": (f"Downtrend, first bounce done (high {dip1_high:,.2f}). Wait for the second bounce to stay "
-                         f"below it, then enter when the 1-min breaks the previous candle's low.")}
+    # Need: ... H0, L1 (dip 1), H1 (bounce), L2 (dip 2, higher than L1), then the break
+    lows = [k for k, p in enumerate(piv) if p[2] == "L"]
+    if len(lows) >= 2:
+        k2 = lows[-1]
+        k1 = lows[-2]
+        if k1 >= 1 and k2 == k1 + 2 and piv[k1 + 1][2] == "H" and piv[k1 - 1][2] == "H":
+            h0, l1, h1, l2 = piv[k1 - 1], piv[k1], piv[k1 + 1], piv[k2]
+            if l2[1] > l1[1] and h0[1] - l1[1] >= thr and h1[1] - l2[1] >= 0.5 * thr:
+                # entry: first candle after dip 2's low that breaks the previous candle's high
+                for i in range(l2[0] + 1, len(hi)):
+                    if lo[i] < l1[1]:
+                        break                    # fell through dip 1: setup failed
+                    if hi[i] > hi[i - 1]:
+                        ago = len(hi) - 1 - i
+                        if ago < SETUP_FRESH_BARS:
+                            entry, stop = hi[i - 1], l2[1] - 0.1 * atr1
+                            return {
+                                "side": "BULLISH" if trend > 0 else "BEARISH", "state": "triggered",
+                                "entry": round(sign * entry, 2), "stop": round(sign * stop, 2),
+                                "target": round(sign * h1[1], 2), "at": ts[i], "ago": ago,
+                                "text": (f"Second {names[0]} done: price made a {names[2]} at {fmt(h0[1])}, "
+                                         f"{names[0]} 1 to {fmt(l1[1])}, {names[1]} to {fmt(h1[1])}, then {names[0]} 2 "
+                                         f"held at {fmt(l2[1])} ({names[4]} {names[0]} 1). The 1-min broke {fmt(entry)} at "
+                                         f"{ts[i]}: {names[6]} entry for the next ~15 min. Stop {names[5]} {fmt(stop)}, "
+                                         f"first target {fmt(h1[1])}."),
+                            }
+                        break
+    # Waiting: dip 1 and its bounce are done, price is in dip 2 and still above dip 1's low
+    if len(piv) >= 4 and piv[-1][2] == "L" and piv[-2][2] == "H" and piv[-3][2] == "L" and piv[-4][2] == "H":
+        h0, l1, h1, cur = piv[-4], piv[-3], piv[-2], piv[-1]
+        if h0[1] - l1[1] >= thr and cur[1] > l1[1] and h1[1] - cur[1] >= 0.3 * thr:
+            return {"side": "BULLISH" if trend > 0 else "BEARISH", "state": "waiting", "entry": None,
+                    "stop": round(sign * l1[1], 2), "target": round(sign * h1[1], 2), "at": "", "ago": None,
+                    "text": (f"{'Uptrend' if trend > 0 else 'Downtrend'}: {names[0]} 1 bottomed at {fmt(l1[1])}, "
+                             f"bounced to {fmt(h1[1])}, and {names[0]} 2 is under way (now {fmt(cur[1])}). "
+                             f"Wait for it to hold {names[4]} {fmt(l1[1])}, then enter when a 1-min candle breaks the "
+                             f"previous candle's {names[2] if trend > 0 else 'low'}.")}
     return None
 
 

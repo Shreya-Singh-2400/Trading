@@ -188,6 +188,22 @@ class BaseDataProvider:
         )
 
 
+_EXCHANGE_OF = {}      # contract -> "NSE" / "BSE", learnt from the positions Groww returns
+
+
+def _exchange(trading_symbol):
+    sym = str(trading_symbol)
+    ex = _EXCHANGE_OF.get(sym)
+    if ex:
+        return ex
+    return "BSE" if sym.startswith(("SENSEX", "BANKEX")) else "NSE"
+
+
+def _ex_sym(trading_symbol):
+    """'NSE_NIFTY26DEC25350PE' / 'BSE_SENSEX26D2482100PE' for get_ltp."""
+    return f"{_exchange(trading_symbol)}_{trading_symbol}"
+
+
 def _clean_candles(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or len(df) == 0:
         return pd.DataFrame(columns=CANDLE_COLUMNS)
@@ -873,6 +889,9 @@ class GrowwDataProvider(BaseDataProvider):
         pattern = re.compile(rf"^{config.SYMBOLS[symbol_key]['trading_symbol']}\d")
         _save_raw("positions_raw.json", rows)      # for checking against the Groww app if numbers differ
         self._last_rows = list(rows or [])
+        for r in self._last_rows:               # SENSEX / BANKEX contracts trade on BSE, not NSE
+            if r.get("trading_symbol") and r.get("exchange"):
+                _EXCHANGE_OF[str(r["trading_symbol"])] = str(r["exchange"]).upper()
 
         def num(row, *keys):
             for k in keys:
@@ -953,22 +972,23 @@ class GrowwDataProvider(BaseDataProvider):
         if open_rows:
             try:
                 r = self._call("get_ltp", segment=self._const("SEGMENT_FNO", "FNO"),
-                               exchange_trading_symbols=tuple(f"NSE_{s}" for s, _, _ in open_rows)) or {}
+                               exchange_trading_symbols=tuple(_ex_sym(s) for s, _, _ in open_rows)) or {}
             except Exception:
                 r = {}
             for sym, qty, avg in open_rows:
-                ltp = r.get(f"NSE_{sym}")
+                ltp = r.get(_ex_sym(sym))
                 if not isinstance(ltp, (int, float)):
                     try:
                         ltp = self.get_option_ltp(sym)
                     except Exception:
                         ltp = None
-                if isinstance(ltp, (int, float)):
+                if isinstance(ltp, (int, float)) and ltp > 0:
                     unrealised += (ltp - avg) * qty
                 else:
                     priced = False
         return {"total": round(realised + unrealised, 2), "realised": round(realised, 2),
-                "open": round(unrealised, 2), "open_count": len(open_rows), "complete": priced}
+                "open": round(unrealised, 2), "open_count": len(open_rows), "complete": priced,
+                "open_rows": [[s, q, a] for s, q, a in open_rows]}
 
     def _today_fills(self):
         """Today's executed F&O orders by contract: [(time, 'BUY'/'SELL', qty, price), ...]."""
@@ -994,12 +1014,12 @@ class GrowwDataProvider(BaseDataProvider):
     def get_option_ltp(self, trading_symbol):
         quote = self._call(
             "get_quote",
-            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            exchange=self._const(f"EXCHANGE_{_exchange(trading_symbol)}", _exchange(trading_symbol)),
             segment=self._const("SEGMENT_FNO", "FNO"),
             trading_symbol=trading_symbol,
         ) or {}
         ltp = quote.get("last_price")
-        return float(ltp) if isinstance(ltp, (int, float)) else None
+        return float(ltp) if isinstance(ltp, (int, float)) and ltp > 0 else None
 
     def get_nearest_expiry(self, symbol_key):
         return self.get_upcoming_expiries(symbol_key, need=1)[0]
@@ -1014,7 +1034,7 @@ class GrowwDataProvider(BaseDataProvider):
     def get_option_quote(self, trading_symbol):
         quote = self._call(
             "get_quote",
-            exchange=self._const("EXCHANGE_NSE", "NSE"),
+            exchange=self._const(f"EXCHANGE_{_exchange(trading_symbol)}", _exchange(trading_symbol)),
             segment=self._const("SEGMENT_FNO", "FNO"),
             trading_symbol=trading_symbol,
         ) or {}
@@ -1113,9 +1133,9 @@ class GrowwDataProvider(BaseDataProvider):
         if option_symbols:
             try:
                 r = self._call("get_ltp", segment=self._const("SEGMENT_FNO", "FNO"),
-                               exchange_trading_symbols=tuple(f"NSE_{s}" for s in option_symbols)) or {}
+                               exchange_trading_symbols=tuple(_ex_sym(s) for s in option_symbols)) or {}
                 for s in option_symbols:
-                    v = r.get(f"NSE_{s}")
+                    v = r.get(_ex_sym(s))
                     if isinstance(v, (int, float)) and v > 0:
                         out["options"][s] = float(v)
             except Exception:

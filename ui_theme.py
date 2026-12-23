@@ -1547,6 +1547,7 @@ def fno_pnl_strip(pnl):
             f'<div class="parts"><span><small>Booked</small>{sign(pnl["realised"])}</span>'
             f'<span><small>Open ({pnl["open_count"]})</small>{sign(pnl["open"])}</span></div>'
             '<div class="note">Before brokerage and taxes. Same as Overall P&amp;L in Groww\'s F&amp;O positions.'
+            + (f' Live · {pnl["live_at"]}.' if pnl.get("live_at") else "")
             + ("" if pnl.get("complete", True) else " One open price is missing, so this may be off.")
             + "</div></div>")
 
