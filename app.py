@@ -1121,13 +1121,24 @@ with link_col:
     st.markdown(ui.AI_LINK_ARROW, unsafe_allow_html=True)
 
 with ai_col:
-    with st.expander("Full analysis in simple words", icon=":material/auto_awesome:"):
-        st.caption("The AI explains the rules' answer. It does not make the call.")
-        if st.button("Write explanation", width="stretch"):
-            with st.spinner("Writing..."):
+    with st.container(key="ai_summary_box"):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            clicked = st.button(
+                "Summarise in simple words (AI)" if ai_key not in st.session_state else "Summarise again",
+                icon=":material/auto_awesome:", key=f"ai_btn_{symbol}",
+                help="The AI explains the Full analysis in plain words. It does not make the call.",
+            )
+            if ai_key in st.session_state and st.button("", icon=":material/close:", key=f"ai_clear_{symbol}",
+                                                         help="Hide the summary"):
+                st.session_state.pop(ai_key, None)
+                st.rerun()
+        if clicked:
+            with st.spinner("Reading the analysis..."):
                 st.session_state[ai_key] = generate_ai_explanation(result)
         if ai_key in st.session_state:
-            st.markdown(llm.safe_markdown(st.session_state[ai_key]))
+            with st.container(border=True, key="ai_summary_card"):
+                st.caption("AI summary of the Full analysis. It explains the rules' answer; it does not make the call.")
+                st.markdown(llm.safe_markdown(st.session_state[ai_key]))
 
 
 # ============================================================
