@@ -331,3 +331,40 @@ def add_lot_suggestion(p, result, lot, balance, now_hm):
     return {"lots": 1, "qty": lot, "cost": round(cost, 2), "new_avg": round(new_avg, 2), "stop": round(stop, 2),
             "why": f"up {(ltp / avg - 1) * 100:.1f}% and {' and '.join(agree)} {'both say' if len(agree) > 1 else 'says'} "
                    f"buy {'call' if want == 'BUY_CALL' else 'put'} again"}
+
+
+def back_with_setups(items, setups):
+    """
+    A lead's setup (second dip, marubozu) firing in a bought position's direction counts for it:
+    it's added as a reason to hold, and a 'Caution' that comes only from short reads leaning the
+    other way becomes 'Hold' while the setup is fresh (a stop hit still says exit).
+    """
+    setups = setups or {}
+    for it in items or []:
+        if (it.get("quantity") or 0) <= 0 or it.get("side") not in ("CE", "PE"):
+            continue
+        side = "BULLISH" if it["side"] == "CE" else "BEARISH"
+        backing = []
+        sd = setups.get("second_dip")
+        if sd and sd.get("state") == "triggered" and sd.get("side") == side:
+            t = str(sd.get("at") or "")
+            till = ""
+            try:
+                h, m = (int(x) for x in t[:5].split(":"))
+                till = f", counts till {(h * 60 + m + 15) // 60:02d}:{(h * 60 + m + 15) % 60:02d}"
+            except ValueError:
+                pass
+            backing.append(f"Second-dip entry at {t} is in your favour{till}.")
+        for key, tf in (("marubozu_5m", "5-min"), ("marubozu_15m", "15-min")):
+            mz = setups.get(key)
+            if mz and mz.get("side") == side and (mz.get("ago") or 0) <= 1:
+                backing.append(f"{tf} marubozu ({mz.get('at')}) is in your favour.")
+        if not backing:
+            continue
+        base = it.setdefault("_base", {"verdict": it.get("verdict"), "notes": list(it.get("notes") or [])})
+        if base.get("verdict") == "WATCH" and not it.get("stop_hit"):
+            base["verdict"] = "HOLD"
+        base["notes"] = backing + [n for n in base.get("notes") or [] if not n.startswith("Nothing against")]
+        if it.get("verdict") == "WATCH" and not it.get("stop_hit") and not (it.get("exit_pct") or 0):
+            it["verdict"] = "HOLD"
+        it["notes"] = backing + [n for n in it.get("notes") or [] if not n.startswith("Nothing against")]
