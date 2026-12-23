@@ -2206,8 +2206,17 @@ VERDICT_STYLE = {
 
 def short_exit(text):
     """First sentence of the exit advice, without the bracketed reasoning."""
-    import re
-    t = re.sub(r"\s*\([^)]*\)", "", str(text)).strip()
+    t = str(text).strip()
+    # drop every bracketed part, nested ones included ("... (keeps the share the odds justify (Kelly +0.2)).")
+    out, depth = [], 0
+    for ch in t:
+        if ch == "(":
+            depth += 1
+        elif ch == ")" and depth:
+            depth -= 1
+        elif not depth:
+            out.append(ch)
+    t = " ".join("".join(out).split()).replace(" .", ".").replace(" ,", ",")
     return t if len(t) <= 110 else t[:107].rsplit(" ", 1)[0] + "…"
 
 

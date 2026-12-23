@@ -329,10 +329,12 @@ def orders_blocked_reason(market_open):
 
 
 def _fast_on(result, market_open):
-    """The quick position check runs only when it can help: auto-refresh on, live data, market open, positions held."""
-    return bool(auto and market_open and config.DATA_MODE == "groww"
-                and any((p.get("quantity") or 0) != 0 for p in result.get("positions") or []))
+    """The quick position loop: auto-refresh on, live data, market open. With no positions it only checks
+    (every few seconds, Groww's order/position limit) for a new trade, so a fresh buy shows within seconds."""
+    return bool(auto and market_open and config.DATA_MODE == "groww")
 
+
+NEW_TRADE_CHECK_SECONDS = 4   # how often the 3-second loop asks Groww for your positions
 
 @st.cache_data(ttl=max(config.FAST_REFRESH_SECONDS - 1, 1), show_spinner=False)
 def _live_prices(option_symbols, index_key):
@@ -365,8 +367,41 @@ def positions_with_exits(result, market_open):
     _live()
 
 
+@st.cache_data(ttl=NEW_TRADE_CHECK_SECONDS, show_spinner=False)
+def _positions_raw(index_key):
+    """Your positions on this index from Groww (shared by every open tab; Groww's order/position limit,
+    not the live-price one). Used to spot a new trade or exit within seconds."""
+    return provider.get_positions(index_key)
+
+
+def _held(rows, avg_key):
+    return sorted((str(r.get("trading_symbol")), round(float(r.get("quantity") or 0)), round(float(r.get(avg_key) or 0), 2))
+                  for r in rows or [] if float(r.get("quantity") or 0) != 0)
+
+
+def _pick_up_new_trades(result):
+    """A trade or exit made since the last full read: re-analyse the positions now, not in up to a minute."""
+    try:
+        raw = _positions_raw(symbol)
+    except Exception:
+        return
+    if raw is None or _held(raw, "net_price") == _held(result.get("positions"), "avg_price"):
+        return
+    try:
+        result["positions"] = positions_mod.analyse_positions(
+            raw, symbol, result, [result.get("chain"), result.get("next_chain")], quote_fn=provider.get_option_ltp)
+        result["positions_error"] = None
+        pnl = provider.fno_pnl_today()          # from the same positions read, so the P&L box matches at once
+        if pnl:
+            result["fno_pnl"] = pnl
+    except Exception:
+        pass
+
+
 def _positions_now(result, market_open, live):
     """Each position card with its own Exit / stop-loss buttons inside it."""
+    if live and config.SHOW_POSITIONS:
+        _pick_up_new_trades(result)
     positions = result.get("positions") or []
     error = result.get("positions_error")
     blocked = orders_blocked_reason(market_open)
