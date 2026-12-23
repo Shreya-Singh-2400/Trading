@@ -84,9 +84,14 @@ def commodity(provider, key, now):
     chart = 1 if (ltp > e21 and e9 > e21 and ltp > o) else -1 if (ltp < e21 and e9 < e21 and ltp < o) else 0
     heads, news_err = topic_news.commodity(key)
     nside, nup, ndown = topic_news.mood(heads)
+    try:
+        nxt, live_ev, _ = topic_news.events_for(key, now)
+    except Exception:
+        nxt, live_ev = None, None
     out.update(ltp=ltp, open=o, high=float(today["high"].max()), low=float(today["low"].min()), prev_close=pc,
                chg_pct=(ltp / pc - 1) * 100 if pc else None, ema9=e9, ema21=e21, atr=atr,
                chart=chart, news_side=nside, news_up=nup, news_down=ndown, headlines=heads[:8], news_error=news_err,
+               next_event=nxt, live_event=live_ev,
                spark=[float(x) for x in close.tail(60)], asof=str(c5["timestamp"].iloc[-1] + pd.Timedelta(minutes=5))[11:16])
 
     last6 = c5.tail(6)
@@ -98,7 +103,13 @@ def commodity(provider, key, now):
         target = ltp - REWARD_RISK * (stop - ltp)
     else:
         action, stop, target = "NO_TRADE", None, None
-    out.update(action=action, stop=stop, target=target, why=_commodity_why(chart, nside, nup, ndown))
+    why = _commodity_why(chart, nside, nup, ndown)
+    if live_ev and action != "NO_TRADE":     # prices jump both ways around big scheduled data
+        action, stop, target = "NO_TRADE", None, None
+        why = (f"Sitting out: {live_ev['currency']} {live_ev['title']} at {live_ev['time']:%H:%M} "
+               f"({'in' if live_ev['minutes'] > 0 else 'was'} {abs(live_ev['minutes']):.0f} min"
+               f"{'' if live_ev['minutes'] > 0 else ' ago'}). " + why)
+    out.update(action=action, stop=stop, target=target, why=why)
     if action != "NO_TRADE" and opts is not None and len(opts):
         side = "CE" if action == "BUY_CALL" else "PE"
         o2 = opts[opts["instrument_type"].str.upper() == side].copy()
@@ -189,6 +200,11 @@ def stocks(provider, now):
     today = now.strftime("%Y-%m-%d")
     prevs = _prev_closes(provider, syms, today)
     heads, news_err = topic_news.stocks()
+    try:
+        filings, filings_err = topic_news.nse_filings()
+    except Exception as exc:
+        filings, filings_err = [], str(exc)[:120]
+    heads = heads + filings
     mentions = {}
     for s in syms:
         pats = _patterns(s, names.get(s, s))
@@ -232,4 +248,5 @@ def stocks(provider, now):
     watch = sorted([r for r in rows if r["headlines"] and not r.get("action")], key=lambda r: -abs(r["from_open"]))
     movers = sorted(rows, key=lambda r: -abs(r["from_open"]))[:10]
     return {"trades": trades[:12], "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
-            "news_count": len(heads), "news_error": news_err, "asof": now.strftime("%H:%M")}
+            "news_count": len(heads) - len(filings), "filings_count": len(filings), "filings_error": filings_err,
+            "news_error": news_err, "asof": now.strftime("%H:%M")}

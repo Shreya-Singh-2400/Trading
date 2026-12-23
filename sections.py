@@ -74,6 +74,14 @@ def _pct(v):
     return f'<span style="color:{col}">{"+" if v >= 0 else "−"}{abs(v):.2f}%</span>'
 
 
+def _event_line(c):
+    e = c.get("next_event")
+    if not e:
+        return ""
+    return (f'<div class="facts"><span><small>Next big event (Forex Factory)</small>{escape(e["currency"])} '
+            f'{escape(e["title"])} at {e["time"]:%a %H:%M}</span></div>')
+
+
 def commodity_card(c):
     if c.get("error"):
         return html(f'<div class="cmd" style="--tone:var(--muted)"><div class="top"><span class="nm">{escape(c["name"])}</span>'
@@ -100,6 +108,7 @@ def commodity_card(c):
         f'<div class="top"><span class="px">₹{fmt(c["ltp"])}</span><span class="chg">{_pct(c.get("chg_pct"))} vs yesterday</span></div>',
         f'<div class="facts"><span><small>Open</small>{fmt(c["open"])}</span><span><small>High</small>{fmt(c["high"])}</span>'
         f'<span><small>Low</small>{fmt(c["low"])}</span><span><small>21-EMA (5 min)</small>{fmt(c["ema21"])}</span></div>',
+        _event_line(c),
         f'<div class="verdict">{word}</div>',
         f'<div class="why">{escape(c["why"])}</div>',
         lv, opt,
@@ -143,7 +152,9 @@ def _stocks_read(_provider, minute):
 def commodities_page(provider, now):
     st.markdown(CSS, unsafe_allow_html=True)
     open_ = markets.mcx_open(now)
-    st.markdown(f'<p class="sec-note">MCX, nearest futures contract. A trade is suggested only when the news and the '
+    st.markdown(f'<p class="sec-note">MCX, nearest futures contract. News: Google News per commodity (crude also gets '
+                f'world news: Trump, Iran, Gulf shipping, sanctions) and Forex Factory\'s calendar (no trade 15 min before to '
+                f'10 min after a big US release). A trade is suggested only when the news and the '
                 f'chart point the same way. {"Market open (9:00–23:30)." if open_ else "MCX is closed now; this is the last session."} '
                 "Updates every minute. Place orders in the Groww app.</p>", unsafe_allow_html=True)
 
@@ -179,9 +190,11 @@ def stocks_page(provider, now):
         if r.get("error"):
             st.markdown(f'<div class="sec-empty">{escape(r["error"])}</div>', unsafe_allow_html=True)
             return
-        st.markdown(f'<p class="sec-note">Scanned {r["scanned"]} of {r["listed"]} F&amp;O stocks and {r["news_count"]} '
-                    f'headlines at {escape(r["asof"])}.'
-                    + (f' News: {escape(r["news_error"])}' if r.get("news_error") else "") + "</p>", unsafe_allow_html=True)
+        st.markdown(f'<p class="sec-note">Scanned {r["scanned"]} of {r["listed"]} F&amp;O stocks, {r["news_count"]} '
+                    f'news headlines (ET, Moneycontrol, Google News) and {r.get("filings_count", 0)} NSE company filings '
+                    f'at {escape(r["asof"])}.'
+                    + (f' News: {escape(r["news_error"])}.' if r.get("news_error") else "")
+                    + (f' NSE: {escape(r["filings_error"])}.' if r.get("filings_error") else "") + "</p>", unsafe_allow_html=True)
         left, right = st.columns([1.2, 1], gap="medium")
         with left:
             st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
