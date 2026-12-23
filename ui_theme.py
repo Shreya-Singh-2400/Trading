@@ -316,7 +316,10 @@ CSS = """
 .projnote { color: var(--muted); font-size: .78rem; margin-top: .3rem; }
 .fc { border: 1px solid rgba(255,255,255,.09); border-radius: 18px; padding: 1rem 1.1rem; margin: .4rem 0 1rem;
   background: linear-gradient(160deg, rgba(90,169,255,.10), rgba(255,255,255,.02)); }
-.fc-k { font-size: .9rem; color: var(--text); font-weight: 600; margin-bottom: .55rem; }
+.fc-k { font-size: .9rem; color: var(--text); font-weight: 600; margin-bottom: .55rem; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.fc-k .fc-tag { font-size: .74rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; padding: 3px 9px;
+  border-radius: 999px; color: rgb(var(--acc-rgb, 96,165,250)); border: 1.5px solid rgba(var(--acc-rgb, 96,165,250), .7);
+  background: rgba(var(--acc-rgb, 96,165,250), .12); }
 .fc-row { display: grid; grid-template-columns: 6.5rem 4.6rem 1fr; align-items: center; gap: .6rem; margin: .3rem 0; }
 .fc-l { color: var(--muted); font-size: .88rem; }
 .fc-head { font-size: 1rem; margin: -.15rem 0 .55rem; }
@@ -459,6 +462,13 @@ CSS = """
 .signal { container-type: inline-size; }
 .stApp .signal .verdict.long { font-size: min(5.2rem, 13.5cqi); white-space: nowrap; }
 .signal .scope-note { color: var(--muted); font-size: .82rem; margin: -.2rem 0 .6rem; }
+/* ---- trade style tabs (Scalp / Up to 30 min / BTST): the page's main control ---- */
+.st-key-trade_style button { border-width: 2px !important; border-style: solid !important; border-color: rgba(var(--acc-rgb, 96,165,250), .6) !important;
+  min-height: 2.75rem; font-weight: 700; }
+.st-key-trade_style button p { font-size: 1rem; font-weight: 700; }
+.st-key-trade_style button[kind="segmented_controlActive"], .st-key-trade_style button[aria-checked="true"] {
+  border-color: rgb(var(--acc-rgb, 96,165,250)) !important; background: rgba(var(--acc-rgb, 96,165,250), .2) !important;
+  box-shadow: 0 0 0 1px rgba(var(--acc-rgb, 96,165,250), .35), 0 4px 16px rgba(var(--acc-rgb, 96,165,250), .25); }
 /* ---- three-column layout ---- */
 .col-head { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 .9rem; padding: .55rem .8rem;
   border-radius: 14px; background: linear-gradient(90deg, rgba(var(--acc-rgb, 96,165,250), .14), rgba(255,255,255,0));
@@ -1698,7 +1708,8 @@ def forecast_card(symbol, fc, status, live=None):
     if neutral:
         return html(
             '<div class="fc">',
-            f'<div class="fc-k">Forecast for {escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
+            f'<div class="fc-k"><span class="fc-tag" title="A model estimate of the next 15-30 minutes, not a trade call">Forecast</span>'
+            f'{escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
             f'<div class="fc-head">Likely 30-minute move: <b>{fc["q20"]:+.0f}</b> to <b>{fc["q80"]:+.0f}</b> points, '
             f'about {fc["spot"] + fc["q20"]:,.0f} to {fc["spot"] + fc["q80"]:,.0f}.</div>',
             f'<div class="fc-range muted">Direction: no call. Up/down odds are hidden until the model proves on '
@@ -1718,7 +1729,8 @@ def forecast_card(symbol, fc, status, live=None):
 
     return html(
         '<div class="fc">',
-        f'<div class="fc-k">Forecast for {escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
+        f'<div class="fc-k"><span class="fc-tag" title="A model estimate of the next 15-30 minutes, not a trade call">Forecast</span>'
+            f'{escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
         f'<div class="fc-head">{headline}</div>',
         bar(fc["up_15"], "Next 15 min"),
         bar(fc["up_30"], "Next 30 min"),
