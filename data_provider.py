@@ -968,7 +968,7 @@ class GrowwDataProvider(BaseDataProvider):
                         fills = self._today_fills()
                     avg = _fifo_open_avg(row, fills.get(sym) or [], qty, num) or avg
                 open_rows.append((sym, qty, avg))
-        unrealised, priced = 0.0, True
+        unrealised, priced, ltps = 0.0, True, {}
         if open_rows:
             try:
                 r = self._call("get_ltp", segment=self._const("SEGMENT_FNO", "FNO"),
@@ -984,11 +984,13 @@ class GrowwDataProvider(BaseDataProvider):
                         ltp = None
                 if isinstance(ltp, (int, float)) and ltp > 0:
                     unrealised += (ltp - avg) * qty
+                    ltps[sym] = float(ltp)
                 else:
                     priced = False
         return {"total": round(realised + unrealised, 2), "realised": round(realised, 2),
                 "open": round(unrealised, 2), "open_count": len(open_rows), "complete": priced,
-                "open_rows": [[s, q, a] for s, q, a in open_rows]}
+                "open_rows": [[s, q, a] for s, q, a in open_rows], "open_ltp": ltps,
+                "products": {str(r.get("trading_symbol")): r.get("product") for r in rows}}
 
     def _today_fills(self):
         """Today's executed F&O orders by contract: [(time, 'BUY'/'SELL', qty, price), ...]."""
