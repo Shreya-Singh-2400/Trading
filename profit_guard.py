@@ -333,6 +333,8 @@ def apply(item, result, spot, now_label, lot=1):
         item["trail_keep_pct"] = int(keep * 100)
 
     gain = (ltp / avg - 1) * 100
+    if item["verdict"] == "MOSTLY_LOST":
+        return   # judgement call, explained on the card: no sell plan
     if item["verdict"] == "EXIT":
         exit_plan(item, lot, 100, "stop or signal against you: protect the capital")
         return   # a stop or a flipped signal already says exit

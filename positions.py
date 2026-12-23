@@ -162,6 +162,18 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         else:
             item["verdict"], item["notes"] = "HOLD", reasons_hold or ["Nothing against the position right now."]
 
+        # Mostly lost (premium down 85%+): a stop no longer protects much. What's left is small, so
+        # exit vs hold is a judgement call, not a rule: show both sides instead of "Exit".
+        if ltp is not None and avg and ltp <= MOSTLY_LOST * avg:
+            left = ltp * qty
+            exit_cost = config.BROKERAGE_PER_ORDER * 1.18 + 0.0019 * left
+            item["verdict"] = "MOSTLY_LOST"
+            item["mostly_lost"] = {"left": round(left), "net": round(left - exit_cost)}
+            item["notes"] = [
+                f"Down {abs(pnl_pct or 0):.0f}%: about ₹{left:,.0f} is left (≈ ₹{max(left - exit_cost, 0):,.0f} after exit charges).",
+                "Exit: you get that back for sure. Hold: the most you can still lose is that amount, for a small "
+                "chance the index moves far enough your way before expiry. It is your choice; the rules can't add much here.",
+            ] + [n for n in reasons_exit + reasons_watch if n]
         # The signals' verdict before the profit check: the 3-second loop re-runs that check from here
         item["_base"] = {"verdict": item["verdict"], "notes": list(item["notes"])}
         # Profit: trailing exit from the best premium, and pullback signs
@@ -177,6 +189,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
     return out
 
 
+MOSTLY_LOST = 0.15   # premium at or below 15% of the buy price
 _SHOWN = {}          # trading symbol -> {"snap": the verdict shown, "cand": a new one, "n": checks in a row}
 _EXIT_KEYS = ("exit_qty", "exit_lots", "lots_held", "exit_pct", "exit_text", "hold_value")
 CONFIRM_CHECKS = 3   # a new Hold / Book profit / Tighten verdict must hold for 3 checks (~9 s) before it shows
@@ -264,6 +277,8 @@ def refresh_live(item, ltp, spot, symbol, now_label="", result=None):
                f"below the trailing exit ₹{trail:,.2f}" + (" — the profit is gone." if ltp <= avg else ": book it."))
     if not hit and result is not None:
         p = _recheck(p, result, spot if isinstance(spot, (int, float)) else p.get("spot"), symbol, now_label)
+    if hit and p.get("verdict") == "MOSTLY_LOST":
+        hit = None                     # a stop on what's left isn't worth an alarm; the card explains both sides
     if hit:
         if p.get("verdict") != "EXIT":
             p["verdict"] = "EXIT"
