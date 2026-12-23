@@ -293,6 +293,9 @@ def hold_value(item, result, spot, signs, lot):
     }
 
 
+EV_MARGIN = 40.0   # rupees per 75 qty: holding must be expected to lose at least this much to say "consider exit"
+
+
 def exit_plan(item, lot, pct, why):
     """How many lots to sell: pct of the lots held, in whole lots, keeping at least one when pct < 100."""
     qty = int(item["quantity"])
@@ -390,11 +393,15 @@ def apply(item, result, spot, now_label, lot=1):
 
     # Losing positions: if holding is expected to lose more (often time decay near expiry), say so.
     # Exit charges are paid whenever you sell, now or later, so they don't change hold-vs-sell.
-    if gain <= 0:
+    # "In profit" means after charges: a gain smaller than the charges is still a small loss, so it is
+    # judged like one (hold vs cut), not as profit booking. That stops Hold <-> Exit flipping at breakeven.
+    net = item.get("net_pnl")
+    in_profit = gain > 0 and (net is None or net > 0)
+    if not in_profit:
         hv = hold_value(item, result, spot, [], lot)
         if hv:
             item["hold_value"] = hv
-            if hv["ev"] < 0:
+            if hv["ev"] < -EV_MARGIN * max(int(lot), 1) / 75:   # clearly negative, not a coin flip
                 days_left = None
                 if item.get("expiry") and result.get("asof") is not None:
                     import pandas as pd
@@ -411,7 +418,7 @@ def apply(item, result, spot, now_label, lot=1):
         return
 
     # Expected value of holding decides how much to keep, whenever you're in profit
-    if gain > 0:
+    if in_profit:
         signs_now = pullback_signs(bullish, result, spot, item.get("product")) if gain >= SIGNS_FROM_PCT else []
         hv = hold_value(item, result, spot, signs_now, lot)
         if hv:
