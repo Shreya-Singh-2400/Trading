@@ -2314,42 +2314,21 @@ def config_pct():
     return config.POSITION_PREMIUM_STOP_PCT
 
 
-# Arrow between "Full analysis" and its AI explanation: points from the rules to the plain-words version
+# Quiet connector between "Full analysis" and its AI explanation: a hairline through a small chevron disc
 AI_LINK_ARROW = """
 <div class="ai-link" title="The AI explains the Full analysis in simple words">
-  <svg viewBox="0 0 120 48" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-    <defs>
-      <linearGradient id="aiLinkGrad" x1="0" x2="1">
-        <stop offset="0" stop-color="#3B82F6"/><stop offset=".55" stop-color="#8B5CF6"/><stop offset="1" stop-color="#D946EF"/>
-      </linearGradient>
-      <linearGradient id="aiLinkShine" x1="0" x2="1">
-        <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".75"/>
-        <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-      </linearGradient>
-      <clipPath id="aiLinkClip"><path d="M6 10 H68 V0 L119 24 L68 48 V38 H6 Q2 38 2 34 V14 Q2 10 6 10 Z"/></clipPath>
-    </defs>
-    <path class="body" d="M6 10 H68 V0 L119 24 L68 48 V38 H6 Q2 38 2 34 V14 Q2 10 6 10 Z"/>
-    <g clip-path="url(#aiLinkClip)"><rect class="shine" x="-40" y="0" width="34" height="48" fill="url(#aiLinkShine)"/></g>
-    <text x="37" y="29.5" text-anchor="middle">AI</text>
-  </svg>
-  <span class="spark">✦</span>
+  <span class="disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
 </div>
 """
 
 CSS += """
 <style>
 .ai-link { position: relative; height: 46px; display: flex; align-items: center; justify-content: center; }
-.ai-link svg { width: 100%; height: 44px; overflow: visible; animation: aiGlow 2.4s ease-in-out infinite; }
-.ai-link .body { fill: url(#aiLinkGrad); stroke: rgba(255,255,255,.35); stroke-width: 1.2; stroke-linejoin: round; }
-.ai-link .shine { animation: aiShine 2.4s ease-in-out infinite; }
-.ai-link text { fill: #fff; font: 900 16px system-ui, sans-serif; letter-spacing: .08em; }
-.ai-link .spark { position: absolute; top: -8px; right: 6%; color: #F5D0FE; font-size: .95rem;
-  text-shadow: 0 0 8px #D946EF; animation: aiSpark 2.4s ease-in-out infinite; }
-@keyframes aiGlow { 0%,100% { filter: drop-shadow(0 0 4px rgba(139,92,246,.45)); transform: translateX(0); }
-  50% { filter: drop-shadow(0 0 12px rgba(217,70,239,.8)); transform: translateX(3px); } }
-@keyframes aiShine { 0% { transform: translateX(0); } 70%,100% { transform: translateX(170px); } }
-@keyframes aiSpark { 0%,100% { opacity: .3; transform: scale(.7) rotate(0); } 50% { opacity: 1; transform: scale(1.2) rotate(30deg); } }
-@media (prefers-reduced-motion: reduce) { .ai-link svg, .ai-link .shine, .ai-link .spark { animation: none; } }
-@media (max-width: 640px) { .ai-link { transform: rotate(90deg); width: 60px; margin: 0 auto; } }
+.ai-link::before { content: ""; position: absolute; left: -10px; right: -10px; top: 50%; height: 1px;
+  background: linear-gradient(90deg, rgba(148,163,184,.15), rgba(96,165,250,.55), rgba(148,163,184,.15)); }
+.ai-link .disc { position: relative; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel, #111a30); border: 1px solid rgba(96,165,250,.5); box-shadow: 0 0 0 4px rgba(96,165,250,.06); }
+.ai-link svg { width: 15px; height: 15px; fill: none; stroke: #93C5FD; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 640px) { .ai-link { transform: rotate(90deg); width: 46px; margin: 0 auto; } }
 </style>
 """
