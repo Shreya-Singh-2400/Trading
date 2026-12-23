@@ -1240,6 +1240,68 @@ class GrowwDataProvider(BaseDataProvider):
                                   reference[:-1] + "R")
             raise
 
+    def external_stops(self):
+        """
+        Stop-losses at Groww that weren't placed from this dashboard (e.g. a TSL or SL set in the
+        Groww app): {trading_symbol: {"stop", "kind", "quantity", "external": True}}. Read from
+        today's open SELL stop orders and the active GTT / OCO smart orders. Cached for 15 s.
+        """
+        hit = self.__dict__.get("_ext_stops")
+        if hit and time.time() - hit[0] < 15:
+            return hit[1]
+        out, raw = {}, {}
+        fno = self._const("SEGMENT_FNO", "FNO")
+        live = {"OPEN", "PENDING", "TRIGGER_PENDING", "ACKED", "NEW", "MODIFICATION_REQUESTED", "APPROVED"}
+
+        def num(v):
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return None
+        try:
+            r = self._call("get_order_list", segment=fno, page=0, page_size=100) or {}
+            orders = r.get("order_list") if isinstance(r, dict) else r
+            raw["orders"] = [o for o in orders or [] if str(o.get("order_type") or "").upper().startswith("SL")]
+            for o in raw["orders"]:
+                status = str(o.get("order_status") or "").upper()
+                if str(o.get("transaction_type") or "").upper() != "SELL" or status not in live:
+                    continue
+                trig = num(o.get("trigger_price"))
+                if trig:
+                    out[str(o.get("trading_symbol"))] = {
+                        "stop": trig, "kind": str(o.get("order_type")).upper(), "external": True,
+                        "quantity": o.get("quantity"), "id": o.get("groww_order_id")}
+        except Exception:
+            pass
+        for kind in ("GTT", "OCO"):
+            try:
+                r = self._call("get_smart_order_list", segment=fno,
+                               smart_order_type=self._const(f"SMART_ORDER_TYPE_{kind}", kind),
+                               status="ACTIVE", page=0, page_size=50) or {}
+                orders = r.get("orders") if isinstance(r, dict) else r
+                raw[kind] = orders or []
+                for o in orders or []:
+                    sym = str(o.get("trading_symbol") or "")
+                    if not sym or sym in out:
+                        continue
+                    if kind == "OCO":
+                        trig = num((o.get("stop_loss") or {}).get("trigger_price"))
+                    else:
+                        leg = o.get("order") or {}
+                        if str(leg.get("transaction_type") or "").upper() != "SELL":
+                            continue
+                        if str(o.get("trigger_direction") or "DOWN").upper() not in ("DOWN", "BELOW", "LESS_THAN"):
+                            continue
+                        trig = num(o.get("trigger_price"))
+                    if trig:
+                        out[sym] = {"stop": trig, "kind": kind, "external": True, "quantity": o.get("quantity"),
+                                    "id": o.get("smart_order_id")}
+            except Exception:
+                pass
+        _save_raw("stops_raw.json", raw)        # to check against the Groww app if one is missed
+        self._ext_stops = (time.time(), out)
+        return out
+
     def protection_status(self, prot):
         """Groww's status for a protection order ('ACTIVE', 'OPEN', 'TRIGGERED', 'COMPLETED', ...) or None."""
         try:

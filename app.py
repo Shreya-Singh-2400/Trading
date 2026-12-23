@@ -408,9 +408,13 @@ def _positions_now(result, market_open, live):
                     "stop-loss, target and exit buttons, checked every few seconds.</div>", unsafe_allow_html=True)
         return
     longs = {p["trading_symbol"] for p in positions if (p.get("quantity") or 0) > 0}
+    try:    # stop-losses placed in the Groww app (TSL / SL / GTT), not from here
+        external = provider.external_stops() if longs and hasattr(provider, "external_stops") else {}
+    except Exception:
+        external = {}
     for p in positions:
         if p["trading_symbol"] in longs:
-            p["protection"] = protection.get(p["trading_symbol"])
+            p["protection"] = protection.get(p["trading_symbol"]) or external.get(p["trading_symbol"])
             p["prot_suggest"] = protection.suggest(p)
     title = "Your open positions"
     if live:
@@ -506,6 +510,11 @@ def stoploss_controls(p, blocked, row):
     draft = st.session_state.get(key)
 
     with row:
+        if prot and prot.get("external"):
+            st.button(f"SL ₹{prot['stop']:,.2f} in Groww", key=f"sl_ext_{sym}", disabled=True, width="stretch",
+                      icon=":material/verified_user:",
+                      help="Placed in the Groww app. Change or cancel it there; this page only shows it.")
+            return
         if prot:
             trailing = st.toggle("Trail SL", value=bool(prot.get("trailing")), key=f"sl_trail_{sym}",
                                  help="Moves the stop-loss at Groww up (never down) as the trailing stop rises.")
