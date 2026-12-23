@@ -202,8 +202,8 @@ with st.container(key="index_row"):
 # A different background per index, so it's obvious which one you're looking at
 st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
 
-st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)
-st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump   # sound / notifications on at the first click
+st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
+st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump
 pause_box = st.container()   # always there, so the live sections below keep their place
 if not auto:
     pause_box.warning("Live updates are paused: positions, stops and alerts aren't being checked. "
