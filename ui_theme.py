@@ -421,6 +421,10 @@ CSS = """
 .setups li { display: grid; grid-template-columns: auto 1fr; gap: .7rem; align-items: start; padding: .45rem 0;
   border-top: 1px solid rgba(255,255,255,.05); font-size: .93rem; line-height: 1.45; }
 .setups .tag { border: 1px solid; border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; white-space: nowrap; }
+.setups .tagcol { display: flex; flex-direction: column; align-items: center; gap: .15rem; min-width: 5.2rem; }
+.setups .tagcol .when { font-weight: 700; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.setups .tagcol .valid { color: var(--muted); font-size: .74rem; }
+.setups .fine { color: var(--muted); font-size: .76rem; margin-top: .4rem; }
 @media (max-width: 640px) { .movers .mv-all { grid-template-columns: 1fr 1fr 1fr; }
   .mv-pres { grid-template-columns: 1fr; }
   .movers .mv-cols { grid-template-columns: 1fr; gap: .6rem; }
@@ -1581,33 +1585,54 @@ def col_head(icon, title, sub=""):
             f'<div><b>{escape(title)}</b><small>{escape(sub)}</small></div></div>')
 
 
-def setups_card(symbol, setups, empty_note=False):
-    """Marubozu and second-dip setups the lead trades on."""
+def _hm_plus(hm, minutes):
+    try:
+        h, m = (int(x) for x in str(hm)[:5].split(":"))
+    except ValueError:
+        return ""
+    t = h * 60 + m + minutes
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+def setups_card(symbol, setups, empty_note=False, asof=None):
+    """Marubozu and second-dip setups the lead trades on, each with when it formed and how long it counts."""
     rows = []
+
+    def tag(col, word, when, note=""):
+        return (f'<div class="tagcol"><span class="tag" style="border-color:{col};color:{col}">{word}</span>'
+                f'<span class="when">{escape(when)}</span>' + (f'<span class="valid">{escape(note)}</span>' if note else "")
+                + "</div>")
     sd = (setups or {}).get("second_dip")
     if sd:
         col = "var(--call)" if sd["side"] == "BULLISH" else "var(--put)"
-        tag = "Entry now" if sd["state"] == "triggered" else "Wait"
-        rows.append(f'<li><span class="tag" style="border-color:{col};color:{col}">{tag}</span>'
-                    f'<div><b>Second dip</b> (1-min): {escape(sd["text"])}</div></li>')
-    for key, tf in (("marubozu_5m", "5-min"), ("marubozu_15m", "15-min")):
+        if sd["state"] == "triggered":
+            head = tag(col, "Entry now", sd.get("at") or "", f"till {_hm_plus(sd['at'], 15)}" if sd.get("at") else "")
+        else:
+            head = tag(col, "Wait", "forming")
+        rows.append(f'<li>{head}<div><b>Second dip</b> (1-min): {escape(sd["text"])}</div></li>')
+    for key, tf, mins in (("marubozu_5m", "5-min", 5), ("marubozu_15m", "15-min", 15)):
         m = (setups or {}).get(key)
         if not m:
             continue
         col = "var(--call)" if m["side"] == "BULLISH" else "var(--put)"
         side = "Bullish" if m["side"] == "BULLISH" else "Bearish"
+        closed = _hm_plus(m["at"], mins) if m.get("at") else ""
         when = "the last candle" if m["ago"] == 0 else f"{m['ago']} candle{'s' if m['ago'] > 1 else ''} ago"
-        rows.append(f'<li><span class="tag" style="border-color:{col};color:{col}">{side}</span>'
-                    f'<div><b>Marubozu</b> on {tf}, {when} ({escape(m["at"])}): body {m["body_pct"]}% of the candle, '
+        rows.append(f'<li>{tag(col, side, closed and f"at {closed}")}'
+                    f'<div><b>Marubozu</b> on {tf}, {when} ({escape(m["at"])}–{escape(closed)}): body {m["body_pct"]}% of the candle, '
                     f'{m["size_x"]}× a normal {tf} candle ({fmt(m["low"])} → {fmt(m["high"])}). '
                     f'{"Buyers" if m["side"] == "BULLISH" else "Sellers"} ran it from open to close; the move often carries on. '
                     f'A break back {"below" if m["side"] == "BULLISH" else "above"} {fmt(m["low"] if m["side"] == "BULLISH" else m["high"])} cancels it.</div></li>')
+    stamp = f" · as of {asof:%H:%M}" if asof is not None else ""
     if not rows:
-        return ('<div class="setups"><div class="mv-head"><b>Setups</b><span>Lead\'s patterns on the index</span></div>'
+        return ('<div class="setups"><div class="mv-head"><b>Setups</b>'
+                f'<span>Lead\'s patterns on the index{stamp}</span></div>'
                 '<div class="empty-note">No marubozu or second-dip setup right now. They appear here (with a sound '
                 'alert) as soon as one forms.</div></div>') if empty_note else ""
     return ('<div class="setups"><div class="mv-head"><b>Setups</b>'
-            '<span>Lead\'s patterns on the index</span></div><ul>' + "".join(rows) + "</ul></div>")
+            f'<span>Lead\'s patterns on the index{stamp}</span></div><ul>' + "".join(rows) + "</ul>"
+            '<div class="fine">For new entries. A position you already hold follows its own card (its stop / exit), '
+            "even when a setup here points the same way.</div></div>")
 
 
 def market_movers(symbol, m, broad=None, pre=None, bt=None):

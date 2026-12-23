@@ -947,7 +947,7 @@ def live_view():
             st.html(ui.col_head("account_balance_wallet", "Your trades", "Positions, stops and exits"))
             with st.container(key="positions_box"):
                 positions_with_exits(result, market_open)
-            st.markdown(ui.setups_card(symbol, result.get("setups"), empty_note=True), unsafe_allow_html=True)
+            st.markdown(ui.setups_card(symbol, result.get("setups"), empty_note=True, asof=result.get("asof")), unsafe_allow_html=True)
             st.markdown(ui.levels_card(symbol, result.get("levels_to_watch")), unsafe_allow_html=True)
 
     with col_r:
