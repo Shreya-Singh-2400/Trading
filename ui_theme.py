@@ -1502,7 +1502,10 @@ def preopen_line(symbol, pre, bt=None):
         col = {"improving": "var(--call)", "worsening": "var(--put)"}.get(bt["word"], "var(--muted)")
         bits.append(
             f'<div class="mv-pre"><small>Breadth since {escape(bt["since"])}</small>'
-            f'<div><b style="color:{col}">{arrow} {bt["word"]}</b>: stocks up {bt["from"]} → {bt["to"]}</div>'
+            f'<div><b style="color:{col}">{arrow} {bt["word"]}</b>: '
+            + (f'stocks in the green fell from {bt["from"]} to {bt["to"]}' if bt["to"] < bt["from"]
+               else f'stocks in the green rose from {bt["from"]} to {bt["to"]}' if bt["to"] > bt["from"]
+               else f'stocks in the green steady at {bt["to"]}') + '</div>'
             f'{_spark(bt["points"])}</div>')
     return '<div class="mv-pres">' + "".join(bits) + "</div>" if bits else ""
 
