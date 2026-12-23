@@ -619,7 +619,13 @@ if __name__ == "__main__":
     # Train now from the command line:  python forecast.py
     from data_provider import get_provider
     prov = get_provider()
+    import sys
+    force = "--force" in sys.argv
     for sym in config.SYMBOLS:
+        if not force and not needs_training(sym):
+            print(f"{sym}: already trained after the last close (the dashboard did it), skipping. "
+                  "Use python forecast.py --force to retrain anyway.")
+            continue
         print(f"Training {sym}...")
         train_symbol(prov, sym)
         print(STATUS[sym])
