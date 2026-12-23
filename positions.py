@@ -172,7 +172,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             item["notes"] = [
                 f"Down {abs(pnl_pct or 0):.0f}%: about ₹{left:,.0f} is left (≈ ₹{max(left - exit_cost, 0):,.0f} after exit charges).",
                 "Exit: you get that back for sure. Hold: the most you can still lose is that amount, for a small "
-                "chance the index moves far enough your way before expiry. Your call; the rules can't add much here.",
+                "chance the index moves far enough your way before expiry. It is your choice; the rules can't add much here.",
             ] + [n for n in reasons_exit + reasons_watch if n]
         # The signals' verdict before the profit check: the 3-second loop re-runs that check from here
         item["_base"] = {"verdict": item["verdict"], "notes": list(item["notes"])}
