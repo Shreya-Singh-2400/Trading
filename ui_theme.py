@@ -436,7 +436,11 @@ CSS = """
 /* "Start Trading": a bold gradient trend arrow (drawn here, so it can be thick and coloured) */
 .st-key-signin_box [data-testid="stFormSubmitButton"] [data-testid="stIconMaterial"],
 .st-key-signin_box [data-testid="stFormSubmitButton"] button span:has(> [data-testid="stIconMaterial"]) { display: none !important; }
-.st-key-signin_box [data-testid="stFormSubmitButton"] button p { display: inline-flex; align-items: center; gap: .55rem; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button { display: flex; align-items: center; justify-content: center; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button > div, .st-key-signin_box [data-testid="stFormSubmitButton"] button span,
+.st-key-signin_box [data-testid="stFormSubmitButton"] [data-testid="stMarkdownContainer"] { display: flex; align-items: center; margin: 0; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button p { display: inline-flex; align-items: center; gap: .55rem;
+  line-height: 1.55em; margin: 0; }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button p::before { content: ""; width: 1.55em; height: 1.55em;
   background: linear-gradient(120deg, #38BDF8 0%, #818CF8 55%, #E879F9 100%);
   -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 17.5l6.5-6.5 4 4 8-8'/><path d='M14.5 7h6.5v6.5'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 17.5l6.5-6.5 4 4 8-8'/><path d='M14.5 7h6.5v6.5'/></svg>") center / contain no-repeat;
