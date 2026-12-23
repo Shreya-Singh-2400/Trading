@@ -2187,6 +2187,7 @@ VERDICT_HELP = {
     "HOLD": "Signals still support this position. Keep it, with the stop in place.",
     "WATCH": "Some signals are turning against it. Not an exit yet: keep the stop tight and look again soon.",
     "CONSIDER_EXIT": "No stop hit, but the odds now favour getting out: holding is expected to lose more than exiting.",
+    "MOSTLY_LOST": "Down 85% or more: little is left to protect. Exit or hold is your call; the card shows both sides.",
     "EXIT": "A stop is hit or a signal has flipped against it: exit.",
     "BOOK_PROFIT": "In profit and the odds no longer pay for holding: book most of it.",
     "TIGHTEN": "In profit: take a little off and keep the rest with the trailing exit.",
@@ -2196,6 +2197,7 @@ VERDICT_STYLE = {
     "HOLD": ("Hold", "var(--call)"),
     "WATCH": ("Caution", "var(--wait)"),
     "CONSIDER_EXIT": ("Consider exit", "var(--wait)"),
+    "MOSTLY_LOST": ("Your call", "var(--muted)"),
     "EXIT": ("Exit", "var(--put)"),
     "BOOK_PROFIT": ("Book profit", "#F5C451"),
     "TIGHTEN": ("Tighten", "var(--wait)"),
@@ -2313,7 +2315,12 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
         # ---- the short version: one action line + key-number chips; everything else goes to Details ----
         key = []
         side_word = "below" if p["side"] == "CE" else "above"
-        if p.get("stop_hit"):
+        if vkey == "MOSTLY_LOST":
+            ml = p.get("mostly_lost") or {}
+            key.append(f'<div class="act"><b style="color:var(--wait)">Mostly lost:</b> ₹{ml.get("left", 0):,.0f} left '
+                       f'(≈ ₹{max(ml.get("net", 0), 0):,.0f} after exit charges). Exit gets that back; holding risks only '
+                       "that much for a small chance of a big move your way.</div>")
+        elif p.get("stop_hit"):
             key.append(f'<div class="act" style="color:var(--put)"><b>Stop hit:</b> {escape(symbol)} went {side_word} '
                        f'{fmt(p["stop"]["level"])}. Exit.</div>')
         elif p.get("exit_text"):
