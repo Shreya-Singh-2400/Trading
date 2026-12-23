@@ -280,7 +280,7 @@ A fresh access token is made on every start, so no daily approval is needed. Key
 | What | Command |
 | --- | --- |
 | Dashboard | `streamlit run app.py`, then open http://localhost:8501 |
-| Dashboard, double-click | `start_dashboard.bat` |
+| Dashboard, double-click | `start_dashboard.bat` (also fetches the latest merged code and packages first) |
 | Start with Windows | `Win + R` → `shell:startup` → put a shortcut to `start_dashboard.bat` there |
 | Train the forecast model now | `python forecast.py` (otherwise it trains itself in the background) |
 | Retrain every weekday at 15:45, dashboard open or not | Once, in PowerShell in this folder: `$a = New-ScheduledTaskAction -Execute "$PWD\retrain.bat" -WorkingDirectory "$PWD"; $t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 15:45; Register-ScheduledTask -TaskName "Trading retrain" -Action $a -Trigger $t` |
