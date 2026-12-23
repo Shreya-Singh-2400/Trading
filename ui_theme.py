@@ -2298,3 +2298,23 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
 def config_pct():
     import config
     return config.POSITION_PREMIUM_STOP_PCT
+
+
+# Quiet connector between "Full analysis" and its AI explanation: a hairline through a small chevron disc
+AI_LINK_ARROW = """
+<div class="ai-link" title="The AI explains the Full analysis in simple words">
+  <span class="disc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
+</div>
+"""
+
+CSS += """
+<style>
+.ai-link { position: relative; height: 46px; display: flex; align-items: center; justify-content: center; }
+.ai-link::before { content: ""; position: absolute; left: -10px; right: -10px; top: 50%; height: 1px;
+  background: linear-gradient(90deg, rgba(148,163,184,.15), rgba(96,165,250,.55), rgba(148,163,184,.15)); }
+.ai-link .disc { position: relative; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel, #111a30); border: 1px solid rgba(96,165,250,.5); box-shadow: 0 0 0 4px rgba(96,165,250,.06); }
+.ai-link svg { width: 15px; height: 15px; fill: none; stroke: #93C5FD; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 640px) { .ai-link { transform: rotate(90deg); width: 46px; margin: 0 auto; } }
+</style>
+"""
