@@ -2312,3 +2312,41 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
 def config_pct():
     import config
     return config.POSITION_PREMIUM_STOP_PCT
+
+
+# Arrow between "Full analysis" and its AI explanation: points from the rules to the plain-words version
+AI_LINK_ARROW = """
+<div class="ai-link" title="The AI explains the Full analysis in simple words">
+  <svg viewBox="0 0 120 44" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="aiLinkGrad" x1="0" x2="1">
+        <stop offset="0" stop-color="#60A5FA"/><stop offset="1" stop-color="#C084FC"/>
+      </linearGradient>
+    </defs>
+    <path class="trail" d="M4 22 C 34 4, 70 40, 104 22" />
+    <path class="flow" d="M4 22 C 34 4, 70 40, 104 22" />
+    <path class="head" d="M96 13 L110 22 L96 31" />
+  </svg>
+  <span class="spark">✦</span>
+  <small>AI</small>
+</div>
+"""
+
+CSS += """
+<style>
+.ai-link { position: relative; height: 46px; display: flex; align-items: center; justify-content: center; }
+.ai-link svg { width: 100%; height: 34px; overflow: visible; filter: drop-shadow(0 0 6px rgba(140,130,255,.55)); }
+.ai-link path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ai-link .trail { stroke: rgba(150,160,255,.18); stroke-width: 6; }
+.ai-link .flow { stroke: url(#aiLinkGrad); stroke-width: 3.2; stroke-dasharray: 10 9; animation: aiFlow 1.1s linear infinite; }
+.ai-link .head { stroke: #C084FC; stroke-width: 3.4; }
+.ai-link .spark { position: absolute; top: -4px; right: 12%; color: #E9D5FF; font-size: .8rem;
+  animation: aiSpark 2.2s ease-in-out infinite; }
+.ai-link small { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); font-size: .62rem;
+  font-weight: 700; letter-spacing: .04em; color: #C4B5FD; }
+@keyframes aiFlow { to { stroke-dashoffset: -19; } }
+@keyframes aiSpark { 0%,100% { opacity: .25; transform: scale(.7) rotate(0); } 50% { opacity: 1; transform: scale(1.15) rotate(25deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-link .flow, .ai-link .spark { animation: none; } }
+@media (max-width: 640px) { .ai-link { height: 30px; transform: rotate(90deg); width: 46px; margin: 0 auto; } }
+</style>
+"""

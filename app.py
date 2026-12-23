@@ -1110,15 +1110,18 @@ def generate_ai_explanation(result):
 ai_key = f"ai_{symbol}"
 
 
-full_col, ai_col = st.columns(2)
+full_col, link_col, ai_col = st.columns([1, 0.11, 1], gap="small")
 
 with full_col:
     with st.expander("Full analysis", icon=":material/insights:"):
         st.markdown(ui.full_analysis(overall, timeframe_analysis), unsafe_allow_html=True)
 
 
+with link_col:
+    st.markdown(ui.AI_LINK_ARROW, unsafe_allow_html=True)
+
 with ai_col:
-    with st.expander("Explain \"Full analysis\" in simple terms (AI)", icon=":material/auto_awesome:"):
+    with st.expander("Full analysis in simple words", icon=":material/auto_awesome:"):
         st.caption("The AI explains the rules' answer. It does not make the call.")
         if st.button("Write explanation", width="stretch"):
             with st.spinner("Writing..."):
