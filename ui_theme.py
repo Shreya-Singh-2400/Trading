@@ -2317,36 +2317,39 @@ def config_pct():
 # Arrow between "Full analysis" and its AI explanation: points from the rules to the plain-words version
 AI_LINK_ARROW = """
 <div class="ai-link" title="The AI explains the Full analysis in simple words">
-  <svg viewBox="0 0 120 44" preserveAspectRatio="none" aria-hidden="true">
+  <svg viewBox="0 0 120 48" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
     <defs>
       <linearGradient id="aiLinkGrad" x1="0" x2="1">
-        <stop offset="0" stop-color="#60A5FA"/><stop offset="1" stop-color="#C084FC"/>
+        <stop offset="0" stop-color="#3B82F6"/><stop offset=".55" stop-color="#8B5CF6"/><stop offset="1" stop-color="#D946EF"/>
       </linearGradient>
+      <linearGradient id="aiLinkShine" x1="0" x2="1">
+        <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".75"/>
+        <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+      </linearGradient>
+      <clipPath id="aiLinkClip"><path d="M6 10 H68 V0 L119 24 L68 48 V38 H6 Q2 38 2 34 V14 Q2 10 6 10 Z"/></clipPath>
     </defs>
-    <path class="trail" d="M4 22 C 34 4, 70 40, 104 22" />
-    <path class="flow" d="M4 22 C 34 4, 70 40, 104 22" />
-    <path class="head" d="M96 13 L110 22 L96 31" />
+    <path class="body" d="M6 10 H68 V0 L119 24 L68 48 V38 H6 Q2 38 2 34 V14 Q2 10 6 10 Z"/>
+    <g clip-path="url(#aiLinkClip)"><rect class="shine" x="-40" y="0" width="34" height="48" fill="url(#aiLinkShine)"/></g>
+    <text x="37" y="29.5" text-anchor="middle">AI</text>
   </svg>
   <span class="spark">✦</span>
-  <small>AI</small>
 </div>
 """
 
 CSS += """
 <style>
 .ai-link { position: relative; height: 46px; display: flex; align-items: center; justify-content: center; }
-.ai-link svg { width: 100%; height: 34px; overflow: visible; filter: drop-shadow(0 0 6px rgba(140,130,255,.55)); }
-.ai-link path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.ai-link .trail { stroke: rgba(150,160,255,.18); stroke-width: 6; }
-.ai-link .flow { stroke: url(#aiLinkGrad); stroke-width: 3.2; stroke-dasharray: 10 9; animation: aiFlow 1.1s linear infinite; }
-.ai-link .head { stroke: #C084FC; stroke-width: 3.4; }
-.ai-link .spark { position: absolute; top: -4px; right: 12%; color: #E9D5FF; font-size: .8rem;
-  animation: aiSpark 2.2s ease-in-out infinite; }
-.ai-link small { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); font-size: .62rem;
-  font-weight: 700; letter-spacing: .04em; color: #C4B5FD; }
-@keyframes aiFlow { to { stroke-dashoffset: -19; } }
-@keyframes aiSpark { 0%,100% { opacity: .25; transform: scale(.7) rotate(0); } 50% { opacity: 1; transform: scale(1.15) rotate(25deg); } }
-@media (prefers-reduced-motion: reduce) { .ai-link .flow, .ai-link .spark { animation: none; } }
-@media (max-width: 640px) { .ai-link { height: 30px; transform: rotate(90deg); width: 46px; margin: 0 auto; } }
+.ai-link svg { width: 100%; height: 44px; overflow: visible; animation: aiGlow 2.4s ease-in-out infinite; }
+.ai-link .body { fill: url(#aiLinkGrad); stroke: rgba(255,255,255,.35); stroke-width: 1.2; stroke-linejoin: round; }
+.ai-link .shine { animation: aiShine 2.4s ease-in-out infinite; }
+.ai-link text { fill: #fff; font: 900 16px system-ui, sans-serif; letter-spacing: .08em; }
+.ai-link .spark { position: absolute; top: -8px; right: 6%; color: #F5D0FE; font-size: .95rem;
+  text-shadow: 0 0 8px #D946EF; animation: aiSpark 2.4s ease-in-out infinite; }
+@keyframes aiGlow { 0%,100% { filter: drop-shadow(0 0 4px rgba(139,92,246,.45)); transform: translateX(0); }
+  50% { filter: drop-shadow(0 0 12px rgba(217,70,239,.8)); transform: translateX(3px); } }
+@keyframes aiShine { 0% { transform: translateX(0); } 70%,100% { transform: translateX(170px); } }
+@keyframes aiSpark { 0%,100% { opacity: .3; transform: scale(.7) rotate(0); } 50% { opacity: 1; transform: scale(1.2) rotate(30deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-link svg, .ai-link .shine, .ai-link .spark { animation: none; } }
+@media (max-width: 640px) { .ai-link { transform: rotate(90deg); width: 60px; margin: 0 auto; } }
 </style>
 """
