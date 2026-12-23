@@ -430,6 +430,14 @@ CSS = """
 .btst-note.info { background: rgba(148,170,210,.08); border-color: var(--line); color: var(--muted); }
 /* sign-in: a narrow card in the middle, not the full page width */
 .st-key-signin_box { max-width: 440px; margin: 8vh auto 0; }
+/* "Start Trading": a bold gradient trend arrow (drawn here, so it can be thick and coloured) */
+.st-key-signin_box [data-testid="stFormSubmitButton"] [data-testid="stIconMaterial"] { display: none; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button p { display: inline-flex; align-items: center; gap: .55rem; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button p::before { content: ""; width: 1.55em; height: 1.55em;
+  background: linear-gradient(120deg, #38BDF8 0%, #818CF8 55%, #E879F9 100%);
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 17.5l6.5-6.5 4 4 8-8'/><path d='M14.5 7h6.5v6.5'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 17.5l6.5-6.5 4 4 8-8'/><path d='M14.5 7h6.5v6.5'/></svg>") center / contain no-repeat;
+  filter: drop-shadow(0 0 6px rgba(129,140,248,.65)); }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button p { font-weight: 700; letter-spacing: .01em; }
 .fno-pnl { display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; align-items: end; padding: .8rem 1rem;
   margin: 0 0 1rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
 .fno-pnl small { display: block; color: var(--muted); font-size: .74rem; }
