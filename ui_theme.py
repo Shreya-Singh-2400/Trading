@@ -437,7 +437,19 @@ CSS = """
   background: linear-gradient(120deg, #38BDF8 0%, #818CF8 55%, #E879F9 100%);
   -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 17.5l6.5-6.5 4 4 8-8'/><path d='M14.5 7h6.5v6.5'/></svg>") center / contain no-repeat; mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='M2.5 17.5l6.5-6.5 4 4 8-8'/><path d='M14.5 7h6.5v6.5'/></svg>") center / contain no-repeat;
   filter: drop-shadow(0 0 6px rgba(129,140,248,.65)); }
-.st-key-signin_box [data-testid="stFormSubmitButton"] button p { font-weight: 700; letter-spacing: .01em; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button {
+  min-height: 3.4rem; border-radius: 14px; border: 1px solid transparent;
+  background: linear-gradient(#141d33, #141d33) padding-box,
+              linear-gradient(120deg, #38BDF8, #818CF8 55%, #E879F9) border-box;
+  box-shadow: 0 6px 22px rgba(129,140,248,.22); transition: transform .15s ease, box-shadow .15s ease; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button:hover {
+  transform: translateY(-1px); box-shadow: 0 10px 30px rgba(129,140,248,.38); }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button:active { transform: translateY(0); }
+.st-key-signin_box [data-testid="stFormSubmitButton"] button p {
+  font-size: 1.3rem !important; font-weight: 800; letter-spacing: -.005em;
+  background: linear-gradient(90deg, #F8FAFC, #E0E7FF 60%, #F5D0FE); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+@media (prefers-reduced-motion: reduce) { .st-key-signin_box [data-testid="stFormSubmitButton"] button { transition: none; } }
 .fno-pnl { display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; align-items: end; padding: .8rem 1rem;
   margin: 0 0 1rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
 .fno-pnl small { display: block; color: var(--muted); font-size: .74rem; }
