@@ -81,7 +81,9 @@ def require_password():
     if not expected or st.session_state.get("signed_in"):
         return
 
-    box = st.container(key="signin_box")   # a narrow card in the middle of the page
+    # A narrow card in the middle of the page: a centre column, so it's centred whatever the page layout
+    _, mid, _ = st.columns([1, 2.2, 1])
+    box = mid.container(key="signin_box")
     box.markdown(ui.brand(config.DATA_MODE), unsafe_allow_html=True)
 
     locked_until = st.session_state.get("locked_until", 0)
