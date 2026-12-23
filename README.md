@@ -182,7 +182,8 @@ Training (automatic: first run, then daily after 15:35; or `python forecast.py` 
 
 Live
    latest completed 5-min candle ─► same features ─► probabilities and range
-     ─► Forecast card + Forecast tab (trades only with a proven edge, above the threshold)
+     ─► Forecast card; its trade appears under the card only with a proven edge, above the threshold;
+        it is also a second opinion on the Scalp / Up to 30 min reads ("model agrees" / "leans the other way")
      ─► profit_guard (odds for exits) ─► forecast_log.csv (scored after 15 / 30 min)
      ─► live correction: after ~2 weeks of scored forecasts, the percentages are scaled to how
         often the model was actually right over the last month (never made more confident)
@@ -215,7 +216,7 @@ Buy / Exit button ─► fresh quote ─► LIMIT price (ask / bid, or last ± 1
 ├── trend_analyzer.py          # trend on one timeframe
 ├── multi_timeframe_analyzer.py# weighted day trend
 ├── forecast.py                # ML forecast: features, training, testing, prediction, logs
-├── forecast_signal.py         # Forecast tab: turns the forecast into a trade read
+├── forecast_signal.py         # turns the forecast into a trade read (shown under the forecast card)
 ├── short_term.py              # Scalp and Up-to-30-min reads
 ├── opening_advisor.py         # 09:15–09:30 opening-range read
 ├── btst.py                    # overnight (BTST) read

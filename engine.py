@@ -507,15 +507,34 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         result["preopen"] = result.get("preopen")
     try:
         seen = set()
-        for rec in [recommendation] + list(result["styles"].values()):
+        for key, rec in [("swing30", recommendation)] + list(result["styles"].items()):
             if rec and id(rec) not in seen:
                 seen.add(id(rec))
                 patterns.apply(rec, result["setups"])
+                if key in ("scalp", "swing30"):
+                    _forecast_check(rec, result.get("forecast"), "15" if key == "scalp" else "30")
                 preopen.apply(rec, result["preopen"], hm)
     except Exception:
         pass
 
     return result
+
+
+def _forecast_check(rec, fc, horizon):
+    """The forecast model as a second opinion on a rule-based buy: agrees -> reason, disagrees -> caution."""
+    if not rec or not fc or rec.get("action") not in ("BUY_CALL", "BUY_PUT"):
+        return
+    p_up = fc.get(f"up_{horizon}")
+    if not isinstance(p_up, (int, float)) or abs(p_up - 0.5) < 0.03:      # 47-53%: no opinion worth adding
+        return
+    want_up = rec["action"] == "BUY_CALL"
+    agrees = (p_up > 0.5) == want_up
+    pct = round((p_up if p_up > 0.5 else 1 - p_up) * 100)
+    move = "up" if p_up > 0.5 else "down"
+    if agrees:
+        rec.setdefault("reasons", []).append(f"Forecast model agrees: {pct}% chance of {move} in {horizon} min.")
+    else:
+        rec.setdefault("warnings", []).append(f"Forecast model leans the other way: {pct}% chance of {move} in {horizon} min.")
 
 
 # ============================================================

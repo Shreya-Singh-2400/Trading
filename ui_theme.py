@@ -2341,3 +2341,18 @@ CSS += """
 @media (max-width: 640px) { .ai-link { transform: rotate(90deg); width: 46px; margin: 0 auto; } }
 </style>
 """
+
+
+def forecast_trade_head(rec):
+    """Banner over the forecast's own trade (only shown when the model clears its confidence bar)."""
+    call = rec.get("action") == "BUY_CALL"
+    tone = "var(--call)" if call else "var(--put)"
+    hold = rec.get("hold") if isinstance(rec.get("hold"), str) else "up to 30 minutes"
+    return (f'<div class="fc-trade" style="--tone:{tone}"><b>Forecast trade: {"Buy call" if call else "Buy put"}</b>'
+            f'<span>The model cleared its confidence bar'
+            + f" · hold {escape(hold)}" + "</span></div>"
+            "<style>.fc-trade { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.3rem .8rem; "
+            "align-items:baseline; padding:12px 16px; margin:.2rem 0 .4rem; border-radius:14px; "
+            "border:1px solid color-mix(in srgb, var(--tone) 45%, transparent); "
+            "background:color-mix(in srgb, var(--tone) 9%, transparent); }"
+            ".fc-trade b { color:var(--tone); font-size:1.05rem; } .fc-trade span { color:var(--muted); font-size:.86rem; }</style>")
