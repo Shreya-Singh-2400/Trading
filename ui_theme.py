@@ -2446,7 +2446,7 @@ def other_positions(rows, symbol):
         '<div class="other-pos">',
         f'<div class="op-head"><b>Other F&amp;O positions</b><span>not {escape(symbol)} · exit or stop-loss in the Groww app</span></div>',
         "".join(items), "</div>",
-        "<style>.other-pos { margin: 0 0 1.2rem; padding: .75rem 1rem; border-radius: 16px; border: 1px solid var(--line); "
+        "<style>.other-pos { margin: .4rem 0 1.2rem; padding: .75rem 1rem; border-radius: 16px; border: 1px solid var(--line); "
         "background: var(--surface); } .other-pos .op-head { display: flex; justify-content: space-between; flex-wrap: wrap; "
         "gap: .2rem .8rem; align-items: baseline; margin-bottom: .35rem; } .other-pos .op-head span { color: var(--muted); "
         "font-size: .76rem; } .other-pos .op-row { display: flex; justify-content: space-between; gap: .8rem; padding: .55rem 0; "
