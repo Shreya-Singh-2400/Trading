@@ -429,7 +429,7 @@ CSS = """
 .btst-note.go { background: rgba(96,165,250,.12); border-color: rgba(96,165,250,.5); color: #BFDBFE; }
 .btst-note.info { background: rgba(148,170,210,.08); border-color: var(--line); color: var(--muted); }
 /* sign-in: a narrow card in the middle, not the full page width */
-.st-key-signin_box { max-width: 440px; margin: 8vh auto 0; }
+.st-key-signin_box { max-width: 440px; margin: max(6vh, calc(50vh - 230px)) auto 0; }
 /* "Start Trading": a bold gradient trend arrow (drawn here, so it can be thick and coloured) */
 .st-key-signin_box [data-testid="stFormSubmitButton"] [data-testid="stIconMaterial"] { display: none; }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button p { display: inline-flex; align-items: center; gap: .55rem; }
