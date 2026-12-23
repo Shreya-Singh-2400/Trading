@@ -389,14 +389,16 @@ def _positions_now(result, market_open, live):
                 pnl["total"] = round(pnl["realised"] + pnl["open"], 2)
                 pnl["live_at"] = time.strftime("%H:%M:%S")
     st.markdown(ui.fno_pnl_strip(pnl), unsafe_allow_html=True)
-    # Open F&O positions on other underlyings (SENSEX, the other index, ...): shown, managed in Groww
+    # Open F&O positions on other underlyings (SENSEX, the other index, ...): shown below this
+    # index's positions, managed in Groww
+    others_html = ""
     if pnl and pnl.get("open_rows"):
         mine = {p["trading_symbol"] for p in positions}
         opts = prices.get("options") or {}
         others = [(sym, q, a, opts.get(sym) or (pnl.get("open_ltp") or {}).get(sym))
                   for sym, q, a in pnl["open_rows"] if sym not in mine]
         if others:
-            st.markdown(ui.other_positions(others, symbol), unsafe_allow_html=True)
+            others_html = ui.other_positions(others, symbol)
 
     if live and positions and not error:
         spot = (prices.get("index") or {}).get(symbol)
@@ -417,6 +419,8 @@ def _positions_now(result, market_open, live):
         st.markdown(ui.positions_cards(symbol, positions, error) or
                     f'<div class="empty-note">No open {symbol} positions. When you buy one, it shows here with its '
                     "stop-loss, target and exit buttons, checked every few seconds.</div>", unsafe_allow_html=True)
+        if others_html:
+            st.markdown(others_html, unsafe_allow_html=True)
         return
     longs = {p["trading_symbol"] for p in positions if (p.get("quantity") or 0) > 0}
     try:    # stop-losses placed in the Groww app (TSL / SL / GTT), not from here
@@ -448,6 +452,8 @@ def _positions_now(result, market_open, live):
                 st.markdown(details[p["trading_symbol"]], unsafe_allow_html=True)
     if blocked:
         st.caption(blocked.replace("buying", "exiting and stop-loss orders").replace("Buying", "Exiting"))
+    if others_html:
+        st.markdown(others_html, unsafe_allow_html=True)
 
 
 def keep_protections(positions):
