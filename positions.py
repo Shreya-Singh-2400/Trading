@@ -162,6 +162,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         else:
             item["verdict"], item["notes"] = "HOLD", reasons_hold or ["Nothing against the position right now."]
 
+        # The signals' verdict before the profit check: the 3-second loop re-runs that check from here
+        item["_base"] = {"verdict": item["verdict"], "notes": list(item["notes"])}
         # Profit: trailing exit from the best premium, and pullback signs
         asof = result.get("asof")
         profit_guard.apply(item, result, spot, f"{asof:%H:%M}" if asof is not None else "",
@@ -175,11 +177,51 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
     return out
 
 
-def refresh_live(item, ltp, spot, symbol, now_label=""):
+_SHOWN = {}          # trading symbol -> {"snap": the verdict shown, "cand": a new one, "n": checks in a row}
+_EXIT_KEYS = ("exit_qty", "exit_lots", "lots_held", "exit_pct", "exit_text", "hold_value")
+CONFIRM_CHECKS = 3   # a new Hold / Book profit / Tighten verdict must hold for 3 checks (~9 s) before it shows
+
+
+def _recheck(p, result, spot, symbol, now_label):
+    """Re-run the profit check (book / tighten / hold, odds of holding) at the live price."""
+    base = p.get("_base")
+    if not base or not result:
+        return p
+    q = dict(p)
+    for k in _EXIT_KEYS:
+        q.pop(k, None)
+    q["verdict"], q["notes"] = base["verdict"], list(base["notes"])
+    profit_guard.apply(q, result, spot, now_label, lot=config.SYMBOLS.get(symbol, {}).get("lot_size", 1))
+    snap = lambda x: {k: x.get(k) for k in ("verdict", "notes") + _EXIT_KEYS}
+    st = _SHOWN.get(p["trading_symbol"])
+    if st is None:
+        st = _SHOWN[p["trading_symbol"]] = {"snap": snap(p), "cand": None, "n": 0}
+    new = q["verdict"]
+    if new == st["snap"]["verdict"]:
+        st["snap"], st["cand"], st["n"] = snap(q), None, 0
+        return q                       # same verdict, fresh numbers and reasons
+    st["n"] = st["n"] + 1 if st["cand"] == new else 1
+    st["cand"] = new
+    if new == "EXIT" or st["n"] >= CONFIRM_CHECKS:
+        st["snap"], st["cand"], st["n"] = snap(q), None, 0
+        return q
+    # Not confirmed yet: fresh prices, but keep showing the last verdict so a close call doesn't flicker
+    held = dict(q)
+    for k, v in st["snap"].items():
+        if v is None:
+            held.pop(k, None)
+        else:
+            held[k] = v
+    return held
+
+
+def refresh_live(item, ltp, spot, symbol, now_label="", result=None):
     """
     Fast-loop update of one analysed position with a fresh premium (and index) price:
     P&L, best price, trailing exit, premium at the index stop, and exit checks.
-    It can raise the verdict to EXIT but never softens what the full analysis said.
+    With `result` (the latest full analysis) it also re-runs the profit check at the live price, so
+    Hold / Book profit / Tighten follow the price within seconds (a change must last ~9 s to show).
+    A hit stop or trailing exit always shows at once.
     Returns a short alert text when a stop or the trailing exit is hit, else None.
     """
     p = dict(item)
@@ -220,6 +262,8 @@ def refresh_live(item, ltp, spot, symbol, now_label=""):
     elif trail and ltp <= trail:
         hit = (f"EXIT: {name} fell from its best ₹{peak['peak']:,.2f} to ₹{ltp:,.2f}, "
                f"below the trailing exit ₹{trail:,.2f}" + (" — the profit is gone." if ltp <= avg else ": book it."))
+    if not hit and result is not None:
+        p = _recheck(p, result, spot if isinstance(spot, (int, float)) else p.get("spot"), symbol, now_label)
     if hit:
         if p.get("verdict") != "EXIT":
             p["verdict"] = "EXIT"

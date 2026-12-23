@@ -405,7 +405,7 @@ def _positions_now(result, market_open, live):
         fresh = []
         for p in positions:
             q, hit = positions_mod.refresh_live(p, (prices.get("options") or {}).get(p["trading_symbol"]),
-                                                spot, symbol, time.strftime("%H:%M"))
+                                                spot, symbol, time.strftime("%H:%M"), result=result)
             fresh.append(q)
             if hit:
                 _fast_alert(hit, key=f"{p['trading_symbol']}|{hit.split(':')[0]}")
