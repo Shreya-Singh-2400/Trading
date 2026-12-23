@@ -429,7 +429,7 @@ CSS = """
 .btst-note.go { background: rgba(96,165,250,.12); border-color: rgba(96,165,250,.5); color: #BFDBFE; }
 .btst-note.info { background: rgba(148,170,210,.08); border-color: var(--line); color: var(--muted); }
 /* sign-in: a narrow card in the middle, not the full page width */
-.st-key-signin_box { max-width: 440px; margin: 8vh auto 0; }
+.st-key-signin_box { max-width: 440px; margin: max(6vh, calc(50vh - 230px)) auto 0; }
 /* "Start Trading": a bold gradient trend arrow (drawn here, so it can be thick and coloured) */
 .st-key-signin_box [data-testid="stFormSubmitButton"] [data-testid="stIconMaterial"] { display: none; }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button p { display: inline-flex; align-items: center; gap: .55rem; }
@@ -446,7 +446,7 @@ CSS = """
   transform: translateY(-1px); box-shadow: 0 10px 30px rgba(129,140,248,.38); }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button:active { transform: translateY(0); }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button p {
-  font-size: 1.3rem !important; font-weight: 800; letter-spacing: -.005em;
+  font-weight: 700; letter-spacing: .01em;
   background: linear-gradient(90deg, #F8FAFC, #E0E7FF 60%, #F5D0FE); -webkit-background-clip: text;
   background-clip: text; color: transparent; }
 @media (prefers-reduced-motion: reduce) { .st-key-signin_box [data-testid="stFormSubmitButton"] button { transition: none; } }
