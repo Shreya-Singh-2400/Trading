@@ -282,7 +282,7 @@ A fresh access token is made on every start, so no daily approval is needed. Key
 | Dashboard, double-click | `start_dashboard.bat` |
 | Start with Windows | `Win + R` → `shell:startup` → put a shortcut to `start_dashboard.bat` there |
 | Train the forecast model now | `python forecast.py` (otherwise it trains itself in the background) |
-| Retrain every weekday at 16:05, dashboard open or not | Once, in PowerShell in this folder: `$a = New-ScheduledTaskAction -Execute "$PWD\retrain.bat" -WorkingDirectory "$PWD"; $t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 16:05; Register-ScheduledTask -TaskName "Trading retrain" -Action $a -Trigger $t` |
+| Retrain every weekday at 15:45, dashboard open or not | Once, in PowerShell in this folder: `$a = New-ScheduledTaskAction -Execute "$PWD\retrain.bat" -WorkingDirectory "$PWD"; $t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 15:45; Register-ScheduledTask -TaskName "Trading retrain" -Action $a -Trigger $t` |
 | Quick terminal suggestion | `python options_advisor.py` |
 | After pulling new code | `Ctrl + C`, `git pull`, `pip install -r requirements.txt`, `streamlit run app.py` |
 
