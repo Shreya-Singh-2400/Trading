@@ -899,19 +899,19 @@ CHART_WINDOWS = {"scalp": (30, 10), "forecast": (90, 30), "swing30": (90, 30), "
 
 
 def btst_timing_note(now):
-    """When to look at BTST: the call firms up only in the last 15 minutes of the session."""
+    """When to look at BTST: the suggestion firms up only in the last 15 minutes of the session."""
     import config
     hm = (now.hour, now.minute)
     start = tuple(int(x) for x in config.BTST_START.split(":"))
     stop = tuple(int(x) for x in config.BTST_STOP.split(":"))
     weekday = now.weekday() < 5
     if weekday and (9, 0) <= hm < start:
-        icon, tone, text = "⏰", "wait", (f"<b>Come back at {config.BTST_START} for the BTST call.</b> "
+        icon, tone, text = "⏰", "wait", (f"<b>Come back at {config.BTST_START} for the BTST suggestion.</b> "
                                          "BTST depends on how the day closes, so until then this is only a lean "
                                          f"and a late move can change it. Best window: {config.BTST_START}–{config.BTST_STOP}.")
     elif weekday and start <= hm <= stop:
         icon, tone, text = "✅", "go", (f"<b>BTST window is open ({config.BTST_START}–{config.BTST_STOP}).</b> "
-                                        "This is the time to decide; the call below is firm.")
+                                        "This is the time to decide; the suggestion below is final for today.")
     elif weekday and stop < hm < (15, 30):
         icon, tone, text = "⌛", "wait", ("<b>BTST window has passed.</b> Buying now leaves little time to get a "
                                          "fair price before the close.")
@@ -1721,7 +1721,7 @@ def forecast_card(symbol, fc, status, live=None):
         f"sure, it was right {hz['hit_when_confident'] * 100:.0f}% of the time ({hz['share_confident'] * 100:.0f}% of candles)."
         if hz.get("has_edge") else
         f"No proven direction edge on the last {rep.get('test_days')} unseen days (AUC {rep['up_' + h].get('auc')}; "
-        "0.50 is a coin flip), so it makes no trade calls."
+        "0.50 is a coin flip), so it doesn't suggest trades."
     )
     live_txt = ""
     if live and live["n"] < 20:
@@ -1742,11 +1742,11 @@ def forecast_card(symbol, fc, status, live=None):
     if neutral:
         return html(
             '<div class="fc">',
-            f'<div class="fc-k"><span class="fc-tag" title="A model estimate of the next 15-30 minutes, not a trade call">Forecast</span>'
+            f'<div class="fc-k"><span class="fc-tag" title="A model estimate of the next 15-30 minutes, not a trade suggestion">Forecast</span>'
             f'{escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
             f'<div class="fc-head">Likely 30-minute move: <b>{fc["q20"]:+.0f}</b> to <b>{fc["q80"]:+.0f}</b> points, '
             f'about {fc["spot"] + fc["q20"]:,.0f} to {fc["spot"] + fc["q80"]:,.0f}.</div>',
-            f'<div class="fc-range muted">Direction: no call. Up/down odds are hidden until the model proves on '
+            f'<div class="fc-range muted">Direction: none shown. Up/down odds are hidden until the model proves on '
             f'unseen days that it can call it.</div>',
             pull,
             f'<div class="fc-note">{edge_txt} {live_txt}</div>',
@@ -1763,7 +1763,7 @@ def forecast_card(symbol, fc, status, live=None):
 
     return html(
         '<div class="fc">',
-        f'<div class="fc-k"><span class="fc-tag" title="A model estimate of the next 15-30 minutes, not a trade call">Forecast</span>'
+        f'<div class="fc-k"><span class="fc-tag" title="A model estimate of the next 15-30 minutes, not a trade suggestion">Forecast</span>'
             f'{escape(symbol)} <span class="muted">from {escape(fc["asof"][11:16])}</span></div>',
         f'<div class="fc-head">{headline}</div>',
         bar(fc["up_15"], "Next 15 min"),
