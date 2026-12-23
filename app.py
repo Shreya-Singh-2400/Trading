@@ -393,6 +393,7 @@ def _pick_up_new_trades(result):
         result["positions"] = positions_mod.analyse_positions(
             raw, symbol, result, [result.get("chain"), result.get("next_chain")], quote_fn=provider.get_option_ltp)
         result["positions_error"] = None
+        positions_mod.back_with_setups(result["positions"], result.get("setups"))
         pnl = provider.fno_pnl_today()          # from the same positions read, so the P&L box matches at once
         if pnl:
             result["fno_pnl"] = pnl
