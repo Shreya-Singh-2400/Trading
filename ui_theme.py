@@ -434,7 +434,8 @@ CSS = """
 /* sign-in: a narrow card in the middle, not the full page width */
 .st-key-signin_box { max-width: 440px; margin: max(6vh, calc(50vh - 230px)) auto 0; }
 /* "Start Trading": a bold gradient trend arrow (drawn here, so it can be thick and coloured) */
-.st-key-signin_box [data-testid="stFormSubmitButton"] [data-testid="stIconMaterial"] { display: none; }
+.st-key-signin_box [data-testid="stFormSubmitButton"] [data-testid="stIconMaterial"],
+.st-key-signin_box [data-testid="stFormSubmitButton"] button span:has(> [data-testid="stIconMaterial"]) { display: none !important; }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button p { display: inline-flex; align-items: center; gap: .55rem; }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button p::before { content: ""; width: 1.55em; height: 1.55em;
   background: linear-gradient(120deg, #38BDF8 0%, #818CF8 55%, #E879F9 100%);
