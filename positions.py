@@ -14,6 +14,7 @@ Long (bought) options only get a full plan; sold options are shown with a
 note, because their risk works the other way round.
 """
 
+import math
 import re
 
 import budget
@@ -286,3 +287,47 @@ def refresh_live(item, ltp, spot, symbol, now_label="", result=None):
             lot = config.SYMBOLS.get(symbol, {}).get("lot_size", 1)
             profit_guard.exit_plan(p, lot, 100, "live check: stop or trailing exit hit")
     return p, hit
+
+
+# ============================================================
+# Adding to a winner ("pyramiding"): only in profit, only when the trend is confirmed again
+# ============================================================
+
+ADD_MIN_GAIN_PCT = 4.0     # the position must already be up this much
+ADD_LAST_TIME = (14, 30)   # no adding after 14:30
+ADD_MAX_LOTS = 4           # never more than 4 lots in one contract
+
+
+def add_lot_suggestion(p, result, lot, balance, now_hm):
+    """
+    {"lots": 1, "cost", "new_avg", "stop", "why"} when adding one lot makes sense, else None.
+    Rules: already in profit (4%+); the position's own verdict is Hold / Tighten (never when it says
+    book, exit or caution); a fresh buy in the same direction from the Scalp or Up to 30 min read;
+    before 14:30; under 4 lots; the lot fits the balance. The stop then moves to the new average,
+    so the whole position can't end in a loss.
+    """
+    qty, avg, ltp = p.get("quantity") or 0, p.get("avg_price"), p.get("ltp")
+    if qty <= 0 or not avg or not isinstance(ltp, (int, float)) or ltp <= avg:
+        return None
+    if p.get("verdict") not in ("HOLD", "TIGHTEN") or (p.get("exit_pct") or 0) > 0:
+        return None
+    if (ltp / avg - 1) * 100 < ADD_MIN_GAIN_PCT or tuple(now_hm) >= ADD_LAST_TIME:
+        return None
+    lot = int(lot or 1)
+    if qty // lot >= ADD_MAX_LOTS:
+        return None
+    want = "BUY_CALL" if p.get("side") == "CE" else "BUY_PUT"
+    names = {"scalp": "Scalp", "swing30": "Up to 30 min"}
+    agree = [names[k] for k in ("swing30", "scalp") if ((result.get("styles") or {}).get(k) or {}).get("action") == want]
+    if not agree:
+        return None
+    cost = ltp * lot
+    if not isinstance(balance, (int, float)) or balance < cost:
+        return None
+    new_avg = (avg * qty + ltp * lot) / (qty + lot)
+    stop = math.floor(new_avg * 20) / 20         # down to the 0.05 tick
+    if stop >= ltp * 0.98:          # too close to the price to hold as a stop
+        return None
+    return {"lots": 1, "qty": lot, "cost": round(cost, 2), "new_avg": round(new_avg, 2), "stop": round(stop, 2),
+            "why": f"up {(ltp / avg - 1) * 100:.1f}% and {' and '.join(agree)} {'both say' if len(agree) > 1 else 'says'} "
+                   f"buy {'call' if want == 'BUY_CALL' else 'put'} again"}

@@ -297,7 +297,9 @@ def fetch(force=False):
 
     # Alerts: compare with the previous read of this index
     snap_key = f"snap_{symbol}"
-    messages = alerts.changes(symbol, st.session_state.get(snap_key), alerts.snapshot(result))
+    messages = alerts.changes(symbol, st.session_state.get(snap_key), alerts.snapshot(result),
+                              positions=not _fast_on(result, provider.uses_real_clock and result["asof"].weekday() < 5
+                                                     and config.MARKET_OPEN <= f"{result['asof']:%H:%M}" < config.MARKET_CLOSE))
     st.session_state[snap_key] = alerts.snapshot(result)
     if messages:
         log = st.session_state.setdefault("alert_log", [])
@@ -344,6 +346,31 @@ def _live_prices(option_symbols, index_key):
     return provider.get_live_prices(list(option_symbols), [index_key])
 
 
+def _verdict_alert(p):
+    """Alert when the verdict on a card changes (Hold / Book profit / Exit ...), from the same check the card shows."""
+    if (p.get("quantity") or 0) <= 0:
+        return
+    shown = st.session_state.setdefault("shown_verdicts", {})
+    sym = p["trading_symbol"]
+    now, was = p.get("verdict"), shown.get(sym)
+    shown[sym] = now
+    if not was or was == now:
+        return
+    name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else sym
+    note = (p.get("notes") or [""])[0]
+    act = ui.short_exit(p["exit_text"]) if p.get("exit_text") else ""
+    text = {
+        "EXIT": (f"EXIT your {name}: {note} {act}".strip(), True),
+        "BOOK_PROFIT": (f"BOOK PROFIT on your {name}: {act or note}", True),
+        "TIGHTEN": (f"Your {name} is in profit with a pullback sign: {note}", False),
+        "WATCH": (f"Caution on your {name}: {note}", False),
+        "HOLD": (f"Your {name} is back to hold.", False),
+        "MOSTLY_LOST": (f"Your {name} is mostly lost: exit or hold is your choice.", False),
+    }.get(now)
+    if text:
+        _fast_alert(text[0], urgent=text[1], key=f"{sym}|verdict|{now}")
+
+
 def _fast_alert(text, urgent=True, key=None):
     """Toast + sound + bell entry, once per key every 5 minutes."""
     seen = st.session_state.setdefault("fast_alerted", {})
@@ -360,7 +387,7 @@ def _fast_alert(text, urgent=True, key=None):
 
 def positions_with_exits(result, market_open):
     """Positions on their own quick loop: every few seconds while the market is open."""
-    drafting = any(k.startswith(("sl_draft_", "exit_draft_")) and v for k, v in st.session_state.items())
+    drafting = any(k.startswith(("sl_draft_", "exit_draft_", "add_draft_")) and v for k, v in st.session_state.items())
     every = config.FAST_REFRESH_SECONDS if _fast_on(result, market_open) and not drafting else None
 
     @st.fragment(run_every=every)
@@ -446,6 +473,8 @@ def _positions_now(result, market_open, live):
             fresh.append(q)
             if hit:
                 _fast_alert(hit, key=f"{p['trading_symbol']}|{hit.split(':')[0]}")
+            else:
+                _verdict_alert(q)
         positions = fresh
         st.session_state[f"live_at_{symbol}"] = time.strftime("%H:%M:%S")
 
@@ -464,10 +493,13 @@ def _positions_now(result, market_open, live):
         external = provider.external_stops() if longs and hasattr(provider, "external_stops") else {}
     except Exception:
         external = {}
+    now_hm = (now_ist().hour, now_ist().minute)
+    lot = config.SYMBOLS[symbol].get("lot_size", 1)
     for p in positions:
         if p["trading_symbol"] in longs:
             p["protection"] = protection.get(p["trading_symbol"]) or external.get(p["trading_symbol"])
             p["prot_suggest"] = protection.suggest(p)
+            p["add"] = positions_mod.add_lot_suggestion(p, result, lot, result.get("balance"), now_hm) if market_open else None
     title = "Your open positions"
     if live:
         title += f' <span class="live-tag">● live · {st.session_state.get(f"live_at_{symbol}", "")}</span>'
@@ -482,6 +514,7 @@ def _positions_now(result, market_open, live):
                 with st.popover("", icon=":material/info:", key=f"posinfo_{p['trading_symbol']}", width="stretch",
                                 help="Details: odds of holding, best price so far, premium stop and the reasons"):
                     st.markdown(details.get(p["trading_symbol"], ""), unsafe_allow_html=True)
+            add_controls(p, blocked, row)
             exit_controls(p, blocked, row)
             stoploss_controls(p, blocked, row)
         elif details.get(p["trading_symbol"]):
@@ -647,6 +680,61 @@ def stoploss_controls(p, blocked, row):
         st.session_state.setdefault("orders_today", []).insert(0, (time.strftime("%H:%M"), msg))
         st.toast(msg, icon=":material/shield:", duration="long")
         st.rerun(scope="fragment")
+
+
+def add_controls(p, blocked, row):
+    """'Add 1 lot' on a winning position (only when the rules allow it) -> confirm -> one BUY LIMIT."""
+    add = p.get("add")
+    key = f"add_draft_{symbol}"
+    draft = st.session_state.get(key)
+    sym = p["trading_symbol"]
+    if add and not (draft and draft["trading_symbol"] != sym):
+        with row:
+            if st.button("Add 1 lot", key=f"add_{sym}", disabled=bool(blocked) or bool(draft), width="stretch",
+                         icon=":material/add_circle:",
+                         help=f"{add['why']}. Then move the stop to ₹{add['stop']:,.2f} so the whole position can't end in a loss."):
+                try:
+                    quote = provider.get_option_quote(sym)
+                except Exception as exc:
+                    st.error(f"Couldn't get a fresh price: {exc}")
+                    return
+                price = budget.limit_price(quote, expected=p.get("ltp"))
+                if not price:
+                    st.error("No sensible live price for this contract right now. Press Refresh and try again.")
+                    return
+                st.session_state[key] = {"trading_symbol": sym, "qty": add["qty"], "price": price,
+                                         "product": p.get("product"), "stop": add["stop"], "created": time.time()}
+                st.rerun()   # whole page, so the 3-second loop pauses while you confirm
+    if not draft or draft["trading_symbol"] != sym:
+        return
+    with st.container(border=True):
+        cost = draft["qty"] * draft["price"]
+        st.markdown(f"**Confirm: ADD 1 lot of {sym}** ({draft['qty']} qty at limit **₹{draft['price']:,.2f}** ≈ "
+                    f"**₹{cost:,.0f}** + charges, {draft['product']}).")
+        st.caption(f"After it fills, move your stop-loss to ₹{draft['stop']:,.2f} (the new average) so the whole "
+                   "position can't turn into a loss.")
+        stale = time.time() - draft["created"] > 60
+        if stale:
+            st.warning("This price is over a minute old. Cancel and press Add again.")
+        c1, c2 = st.columns(2)
+        confirm = c1.button("Confirm add", type="primary", width="stretch", disabled=stale or bool(blocked),
+                            key=f"confirm_add_{sym}")
+        if c2.button("Cancel", width="stretch", key=f"cancel_add_{sym}"):
+            st.session_state.pop(key, None)
+            st.rerun()
+    if confirm:
+        st.session_state.pop(key, None)   # one click = at most one order
+        reference = "TA" + time.strftime("%y%m%d%H%M%S") + f"{int(time.time() * 1000) % 100:02d}"
+        try:
+            r = provider.place_option_buy(sym, draft["qty"], draft["price"], draft["product"], reference)
+        except Exception as exc:
+            st.error(f"Order not placed: {exc}")
+            return
+        msg = (f"Add sent: BUY {draft['qty']} {sym} @ ₹{draft['price']:,.2f}. "
+               f"Status: {r.get('order_status') or 'unknown'} (id {r.get('groww_order_id')}).")
+        st.session_state.setdefault("orders_today", []).insert(0, (time.strftime("%H:%M"), msg))
+        st.success(msg + f" Then set the stop-loss to ₹{draft['stop']:,.2f}.")
+        st.toast(msg, icon=":material/check_circle:", duration="long")
 
 
 def exit_controls(p, blocked, row):

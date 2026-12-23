@@ -59,7 +59,7 @@ def snapshot(result):
     }
 
 
-def changes(symbol, before, after):
+def changes(symbol, before, after, positions=True):
     """Alert messages (most urgent first) between two snapshots."""
 
     losses = loss_alerts(before, after)
@@ -106,7 +106,8 @@ def changes(symbol, before, after):
             side = "buy (call)" if now[0] == "BULLISH" else "sell (put)"
             info.append(f"{symbol}: new {names.get(key, key)}, {side} side, at {now[2]}.")
 
-    for sym, now in (after.get("positions") or {}).items():
+    # positions=False: the 3-second loop alerts on the verdict the card actually shows (see app.py)
+    for sym, now in ((after.get("positions") or {}).items() if positions else ()):
         was = (before.get("positions") or {}).get(sym)
         if not was or was["verdict"] == now["verdict"]:
             continue
@@ -117,7 +118,7 @@ def changes(symbol, before, after):
         elif now["verdict"] == "TIGHTEN":
             info.append(f"Your {now['label']} is in profit with a pullback sign: {now['note']}")
         elif now["verdict"] == "WATCH":
-            info.append(f"Watch your {now['label']}: {now['note']}")
+            info.append(f"Caution on your {now['label']}: {now['note']}")
         elif now["verdict"] == "HOLD" and was["verdict"] != "HOLD":
             info.append(f"Your {now['label']} is back to hold.")
 
