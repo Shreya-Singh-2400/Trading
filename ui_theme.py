@@ -2397,3 +2397,48 @@ SCROLL_KEEP = """
 })();
 </script>
 """
+
+
+_MONTHS = {"JAN": "Jan", "FEB": "Feb", "MAR": "Mar", "APR": "Apr", "MAY": "May", "JUN": "Jun", "JUL": "Jul",
+           "AUG": "Aug", "SEP": "Sep", "OCT": "Oct", "NOV": "Nov", "DEC": "Dec"}
+_WEEK_MONTH = {"1": "Jan", "2": "Feb", "3": "Mar", "4": "Apr", "5": "May", "6": "Jun", "7": "Jul", "8": "Aug",
+               "9": "Sep", "O": "Oct", "N": "Nov", "D": "Dec"}
+
+
+def contract_name(sym):
+    """'SENSEX26D2483900CE' -> 'SENSEX 24 Dec 83900 CE'; 'BANKNIFTY26DEC66300CE' -> 'BANKNIFTY Dec 66300 CE'."""
+    import re
+    m = re.match(r"^([A-Z]+?)(\d{2})(?:([A-Z]{3})|([1-9OND])(\d{2}))(\d+(?:\.\d+)?)(CE|PE)$", str(sym))
+    if not m:
+        return str(sym)
+    u, _, mon, wk_m, wk_d, strike, side = m.groups()
+    when = _MONTHS.get(mon, mon) if mon else f"{int(wk_d)} {_WEEK_MONTH.get(wk_m, wk_m)}"
+    return f"{u} {when} {strike} {side}"
+
+
+def other_positions(rows, symbol):
+    """Open F&O positions that aren't on this tab's index: live P&L only (exit / stop-loss in Groww)."""
+    items = []
+    for sym, qty, avg, ltp in rows:
+        if isinstance(ltp, (int, float)):
+            pl = (ltp - avg) * qty
+            pct = (ltp / avg - 1) * 100 if avg else 0
+            col = "var(--call)" if pl >= 0 else "var(--put)"
+            now = f"₹{ltp:,.2f}"
+            plt = f'<b style="color:{col}">{"+" if pl >= 0 else "−"}₹{abs(pl):,.0f}</b><small>{pct:+.1f}%</small>'
+        else:
+            now, plt = "–", '<b class="muted">price n/a</b>'
+        items.append(f'<div class="op-row"><div><b>{escape(contract_name(sym))}</b>'
+                     f'<small>{qty:+.0f} qty · avg ₹{avg:,.2f} · now {now}</small></div><div class="op-pl">{plt}</div></div>')
+    return html(
+        '<div class="other-pos">',
+        f'<div class="op-head"><b>Other F&amp;O positions</b><span>not {escape(symbol)} · exit or stop-loss in the Groww app</span></div>',
+        "".join(items), "</div>",
+        "<style>.other-pos { margin: 0 0 1.2rem; padding: .75rem 1rem; border-radius: 16px; border: 1px solid var(--line); "
+        "background: var(--surface); } .other-pos .op-head { display: flex; justify-content: space-between; flex-wrap: wrap; "
+        "gap: .2rem .8rem; align-items: baseline; margin-bottom: .35rem; } .other-pos .op-head span { color: var(--muted); "
+        "font-size: .76rem; } .other-pos .op-row { display: flex; justify-content: space-between; gap: .8rem; padding: .55rem 0; "
+        "border-top: 1px solid var(--line); } .other-pos .op-row small { display: block; color: var(--muted); font-size: .78rem; "
+        "font-variant-numeric: tabular-nums; } .other-pos .op-pl { text-align: right; font-variant-numeric: tabular-nums; "
+        "white-space: nowrap; }</style>",
+    )

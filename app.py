@@ -389,6 +389,14 @@ def _positions_now(result, market_open, live):
                 pnl["total"] = round(pnl["realised"] + pnl["open"], 2)
                 pnl["live_at"] = time.strftime("%H:%M:%S")
     st.markdown(ui.fno_pnl_strip(pnl), unsafe_allow_html=True)
+    # Open F&O positions on other underlyings (SENSEX, the other index, ...): shown, managed in Groww
+    if pnl and pnl.get("open_rows"):
+        mine = {p["trading_symbol"] for p in positions}
+        opts = prices.get("options") or {}
+        others = [(sym, q, a, opts.get(sym) or (pnl.get("open_ltp") or {}).get(sym))
+                  for sym, q, a in pnl["open_rows"] if sym not in mine]
+        if others:
+            st.markdown(ui.other_positions(others, symbol), unsafe_allow_html=True)
 
     if live and positions and not error:
         spot = (prices.get("index") or {}).get(symbol)
