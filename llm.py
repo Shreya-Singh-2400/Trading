@@ -42,10 +42,16 @@ def _no_thinking(model):
     return None
 
 
+WORDING = ("\n\nWording: use 'call' and 'put' only for the option types (a call option, a put option, "
+           "buy call, buy put). Never use 'call' to mean a decision, prediction or judgement ('the call', "
+           "'trade call', 'your call', 'no call', 'close call'): say 'suggestion', 'decision' or 'choice' instead.")
+
+
 def chat_stream(system: str, messages: list, max_tokens: int = 2500):
     """Yield the reply piece by piece, so the first words show within a second or two
     instead of after the whole answer is written."""
 
+    system = (system or "") + WORDING
     messages = _clean(messages)
 
     if os.getenv("ANTHROPIC_API_KEY"):

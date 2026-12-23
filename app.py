@@ -1186,7 +1186,7 @@ def live_view():
             show_all = st.toggle("Show all calendar events", key=f"all_events_{symbol}")
             st.markdown(ui.news_block(news_data, show_all=show_all), unsafe_allow_html=True)
             st.caption("Signals sit out from 15 min before to 10 min after a high-impact event; BTST warns about "
-                       "overnight events and holidays. Headlines don't change the call.")
+                       "overnight events and holidays. Headlines don't change the suggestion.")
 
 
 live_view()
@@ -1331,7 +1331,7 @@ with link_col:
 
 with ai_col:
     with st.expander("Full analysis in simple words", icon=":material/auto_awesome:"):
-        st.caption("The AI explains the rules' answer. It does not make the call.")
+        st.caption("The AI explains the rules' answer. It does not make the decision.")
         if st.button("Write explanation", width="stretch"):
             with st.spinner("Writing..."):
                 st.session_state[ai_key] = generate_ai_explanation(result)
