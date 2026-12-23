@@ -1746,6 +1746,7 @@ def model_report(fc, status):
                 + (f", trade at {v['threshold'] * 100:.0f}%+ (right {v['hit_when_confident'] * 100:.0f}% on "
                    f"{v['share_confident'] * 100:.0f}% of candles)" if v.get("threshold") else "") + "</p>"
                 for h, v in hz.items()),
+        _history_note(rep.get("history"), (fc or {}).get("live_correction")),
         '<p class="muted">Retrains itself every day after the close. Inputs: EMAs, RSI, MACD, ADX, Bollinger, '
         "VWAP, momentum, volatility, yesterday's high / low / open / close, the first 5-minute candle's "
         "high / low / middle, the gap, range used, time of day and weekday"
@@ -1756,6 +1757,25 @@ def model_report(fc, status):
         + ("" if "vix" in (rep.get("inputs") or ["vix"]) else
            '<p class="muted">India VIX history couldn\'t be loaded from Groww, so it was left out.</p>'),
     )
+
+
+def _history_note(h, corr):
+    out = ""
+    if h:
+        sc = h.get("test_auc_30") or {}
+        name = {"recent": "the last year only", "all_years": f"all {h.get('years_stored')} years, recent days counting most"}
+        out += (f'<p>History: {h.get("years_stored")} years stored. Learning from {name.get(h.get("used"), h.get("used"))} '
+                f'tested best on unseen days' + (" (30-min AUC: " + ", ".join(
+                    f'{"last year" if k == "recent" else "all years"} {v:.3f}' for k, v in sc.items()) + ")" if sc else "")
+                + ".</p>")
+    if corr:
+        out += "<p>Live check: " + "; ".join(
+            f'{h}-min forecasts were {c["factor"] * 100:.0f}% as sure as they should have been over the last '
+            f'{c["n"]} scored ones, so the percentages shown are scaled to match' for h, c in corr.items()) + ".</p>"
+    else:
+        out += ('<p class="muted">Live check: after about 2 weeks of scored forecasts, the percentages will be '
+                "scaled to match how often the model was actually right.</p>")
+    return out
 
 
 def full_analysis(overall, timeframes):

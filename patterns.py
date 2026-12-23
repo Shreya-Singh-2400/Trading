@@ -157,8 +157,16 @@ def apply(rec, setups):
             continue
         name = {"second_dip": "Second-dip setup", "marubozu_5m": "5-min marubozu",
                 "marubozu_15m": "15-min marubozu"}.get(key, key)
-        if s["side"] == want:
-            rec.setdefault("reasons", []).append(f"{name} agrees ({s['side'].lower()}).")
+        try:
+            import rules_log
+            weight, note = rules_log.weigh(rec.get("symbol") or "", key)
+        except Exception:
+            weight, note = None, ""
+        if s["side"] == want and weight == "weak":
+            rec.setdefault("warnings", []).append(f"{name} agrees, but it hasn't been working ({note}).")
+        elif s["side"] == want:
+            rec.setdefault("reasons", []).append(
+                f"{name} agrees ({s['side'].lower()})" + (f"; {note}" if note else "") + ".")
         else:
             rec.setdefault("warnings", []).append(
                 f"{name} points the other way ({s['side'].lower()}); be careful with this entry.")

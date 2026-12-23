@@ -152,6 +152,7 @@ def build_features(df5, daily=None, extra=None):
     days = _daily_from_intraday(df) if daily is None or len(daily) == 0 else (
         daily.assign(date=pd.to_datetime(daily["timestamp"]).dt.date).set_index("date")[["open", "high", "low", "close"]]
     )
+    days = days[~days.index.duplicated(keep="last")].sort_index()     # one row per date, or the join adds rows
     prev = days.shift(1).rename(columns=lambda k: f"pd_{k}")
     avg_range = (days["high"] - days["low"]).rolling(20, min_periods=5).mean().shift(1).rename("avg_range")
     df = df.join(prev, on="date").join(avg_range, on="date")
@@ -229,34 +230,68 @@ def _candidates():
     return {"logistic": logistic, "trees": trees, "blend": None}
 
 
-def _make(kind, X, y):
-    cands = _candidates()
+def _fit(kind, X, y, w=None):
+    m = _candidates()[kind]()
+    if w is None:
+        return m.fit(X, y)
+    if kind == "logistic":
+        return m.fit(X, y, logisticregression__sample_weight=w)
+    return m.fit(X, y, sample_weight=w)
+
+
+def _make(kind, X, y, w=None):
     if kind == "blend":
-        return Blend([cands["logistic"]().fit(X, y), cands["trees"]().fit(X, y)])
-    return cands[kind]().fit(X, y)
+        return Blend([_fit("logistic", X, y, w), _fit("trees", X, y, w)])
+    return _fit(kind, X, y, w)
 
 
-def walk_forward(X, y, dates, n_folds=4):
+def _ages(dates, ref):
+    """Age in days of each row's date, counted back from ref."""
+    d = pd.to_datetime(pd.Series(dates)).to_numpy()
+    return (np.datetime64(pd.Timestamp(ref)) - d) / np.timedelta64(1, "D")
+
+
+def recency_weights(dates, ref, half_life):
+    """1 for today, 0.5 for a day half_life days old, 0.25 for twice that... (recent market counts most)."""
+    if not half_life:
+        return None
+    return np.power(0.5, np.clip(_ages(dates, ref), 0, None) / half_life)
+
+
+# How much history each training run may use: "recent" = only the last year, equally weighted;
+# "all_years" = everything since 2020, older days fading (half-life HALF_LIFE_DAYS).
+# Both are tested on the same unseen days and the better one is kept.
+HISTORY_CHOICES = {"recent": {"lookback": 365, "half_life": None},
+                   "all_years": {"lookback": None, "half_life": 365}}
+
+
+def walk_forward(X, y, dates, n_folds=4, lookback=None, half_life=None, kinds=("logistic", "trees")):
     """
     Out-of-sample predictions for the newest days: the days are split into
     blocks; each block is predicted by models trained only on the days before
-    it. Returns {kind: predictions}, the mask of predicted rows.
+    it (optionally only the last `lookback` days, optionally weighted toward
+    recent days). Returns {kind: predictions}, the mask of predicted rows.
+    The test blocks depend only on the dates, so different history choices are
+    scored on exactly the same unseen days.
     """
     days = sorted(set(dates))
-    block = max(5, len(days) // 10)
+    block = max(5, min(60, len(days) // 10))
     starts = [days[-block * k] for k in range(n_folds, 0, -1) if block * k < len(days) - 10]
     mask = np.zeros(len(y), bool)
-    preds = {k: np.full(len(y), np.nan) for k in ("logistic", "trees", "blend")}
+    preds = {k: np.full(len(y), np.nan) for k in (*kinds, "blend")}
     for i, start in enumerate(starts):
         end = starts[i + 1] if i + 1 < len(starts) else None
         tr = dates < start
+        if lookback:
+            tr &= _ages(dates, start) <= lookback
         te = (dates >= start) & ((dates < end) if end is not None else True)
         if tr.sum() < 500 or te.sum() == 0:
             continue
-        fitted = {k: _make(k, X[tr], y[tr]) for k in ("logistic", "trees")}
-        for k, m in fitted.items():
-            preds[k][te] = m.predict_proba(X[te])[:, 1]
-        preds["blend"][te] = (preds["logistic"][te] + preds["trees"][te]) / 2
+        w = recency_weights(dates[tr], start, half_life)
+        for k in kinds:
+            preds[k][te] = _fit(k, X[tr], y[tr], w).predict_proba(X[te])[:, 1]
+        if len(kinds) > 1:
+            preds["blend"][te] = np.mean([preds[k][te] for k in kinds], axis=0)
         mask |= te
     return preds, mask
 
@@ -321,13 +356,33 @@ def train(symbol, df5, daily=None, extra=None):
     report = {"symbol": symbol, "inputs": used, "trained_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
               "days": len(days), "first_day": str(days[0]), "last_day": str(days[-1]), "rows": int(len(data))}
 
+    # 0) How much history to learn from: last year only, or all years with older days fading.
+    #    Decided on the 30-minute question, on the same unseen days, with the steady (logistic) model.
+    from sklearn.metrics import roc_auc_score
+    hist_scores = {}
+    y30 = data["up_30"].to_numpy()
+    for name, cfg in HISTORY_CHOICES.items():
+        if cfg["lookback"] is None and (days[-1] - days[0]).days < 500:
+            continue        # not much more than a year stored: nothing extra to weigh
+        p, m = walk_forward(X, y30, dates, lookback=cfg["lookback"], half_life=cfg["half_life"], kinds=("logistic",))
+        if m.any():
+            hist_scores[name] = round(float(roc_auc_score(y30[m], p["logistic"][m])), 4)
+    history = max(hist_scores, key=hist_scores.get) if hist_scores else "recent"
+    cfg = HISTORY_CHOICES[history]
+    keep = np.ones(len(data), bool) if not cfg["lookback"] else _ages(dates, days[-1]) <= cfg["lookback"]
+    report["history"] = {"used": history, "test_auc_30": hist_scores, "years_stored": round((days[-1] - days[0]).days / 365, 1),
+                         "half_life_days": cfg["half_life"]}
+    data, X, dates = data[keep].reset_index(drop=True), X[keep], dates[keep]
+    days = sorted(set(dates))
+    report.update({"days": len(days), "first_day": str(days[0]), "rows": int(len(data))})
+    lb, hl = None, cfg["half_life"]
+
     # 1) Walk-forward test: every number below comes from days the model had not seen
     chosen, oos = {}, {}
     mask = None
     for target in ("up_15", "up_30", "drop_10", "rise_10"):
         y = data[target].to_numpy()
-        preds, mask = walk_forward(X, y, dates)
-        from sklearn.metrics import roc_auc_score
+        preds, mask = walk_forward(X, y, dates, lookback=lb, half_life=hl)
         aucs = {k: round(float(roc_auc_score(y[mask], v[mask])), 3) for k, v in preds.items()}
         kind = max(aucs, key=aucs.get)
         chosen[target], oos[target] = kind, preds[kind]
@@ -341,7 +396,8 @@ def train(symbol, df5, daily=None, extra=None):
     cut = days_m[len(days_m) // 2] if days_m else days[-10]
     tr, te = dates < cut, dates >= cut
     y30 = data["fwd_30"].to_numpy()
-    pr = {a: _quantile(a).fit(X[tr], y30[tr]).predict(X[te]) for a in (0.2, 0.5, 0.8)}
+    wq = recency_weights(dates[tr], cut, hl)
+    pr = {a: _quantile(a).fit(X[tr], y30[tr], sample_weight=wq).predict(X[te]) for a in (0.2, 0.5, 0.8)}
     report["range_30"] = {
         "inside_20_80": round(float(((y30[te] >= pr[0.2]) & (y30[te] <= pr[0.8])).mean()), 3),
         "median_abs_error": round(float(np.median(np.abs(y30[te] - pr[0.5]))), 2),
@@ -374,11 +430,12 @@ def train(symbol, df5, daily=None, extra=None):
 
     # 2) Final models on all days (used live)
     X_all = X
+    w_all = recency_weights(dates, days[-1], hl)
     bundle = {"features": feats, "report": report}
     for target in ("up_15", "up_30", "drop_10", "rise_10"):
-        bundle[target] = _make(chosen[target], X_all, data[target].to_numpy())
+        bundle[target] = _make(chosen[target], X_all, data[target].to_numpy(), w_all)
     for a in (0.2, 0.5, 0.8):
-        bundle[f"q{int(a * 100)}"] = _quantile(a).fit(X_all, data["fwd_30"].to_numpy())
+        bundle[f"q{int(a * 100)}"] = _quantile(a).fit(X_all, data["fwd_30"].to_numpy(), sample_weight=w_all)
     return bundle, report
 
 
@@ -472,16 +529,48 @@ def needs_training(symbol, now=None):
     return trained < last_close
 
 
+HIST_DIR = Path(__file__).resolve().parent / "history"
+HISTORY_START = datetime(2020, 1, 1)     # Groww serves index candles back to about 2020
+
+
+def stored_history(provider, key, minutes):
+    """
+    Candles since 2020 kept on disk (history/<key>_<minutes>m.csv.gz). The first run downloads
+    everything Groww has (a few minutes, after the close); later runs fetch only the new days.
+    """
+    HIST_DIR.mkdir(exist_ok=True)
+    path = HIST_DIR / f"{key}_{minutes}m.csv.gz"
+    old = None
+    if path.exists():
+        try:
+            old = pd.read_csv(path, parse_dates=["timestamp"])
+        except Exception:
+            old = None
+    if old is not None and len(old):
+        days = max(2, (datetime.now() - old["timestamp"].max().to_pydatetime()).days + 2)
+    else:
+        days = (datetime.now() - HISTORY_START).days
+    new = provider.get_training_history(key, minutes, days)
+    parts = [d for d in (old, new) if d is not None and len(d)]
+    if not parts:
+        return new
+    df = pd.concat(parts, ignore_index=True)
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    df = df.drop_duplicates("timestamp", keep="last").sort_values("timestamp").reset_index(drop=True)
+    df.to_csv(path, index=False)
+    return df
+
+
 def train_symbol(provider, symbol):
-    STATUS[symbol] = {"state": "training", "message": "Fetching history and training (1-3 minutes)...",
+    STATUS[symbol] = {"state": "training", "message": "Fetching history and training (first time up to ~10 minutes, then 2-4)...",
                       "since": time.time()}
     try:
-        df5 = provider.get_training_history(symbol, 5, TRAIN_DAYS)
+        df5 = stored_history(provider, symbol, 5)
         try:
-            daily = provider.get_training_history(symbol, 1440, TRAIN_DAYS + 40)
+            daily = stored_history(provider, symbol, 1440)
         except Exception:
             daily = None
-        bundle, report = train(symbol, df5, daily, fetch_extra(provider, symbol, TRAIN_DAYS))
+        bundle, report = train(symbol, df5, daily, fetch_extra(provider, symbol, stored=True))
         save(symbol, bundle)
         STATUS[symbol] = {"state": "ready", "message": f"Trained on {report['days']} days.", "since": time.time()}
     except ModuleNotFoundError as exc:
@@ -492,14 +581,14 @@ def train_symbol(provider, symbol):
         STATUS[symbol] = {"state": "error", "message": str(exc)[:300], "since": time.time()}
 
 
-def fetch_extra(provider, symbol, days=None):
+def fetch_extra(provider, symbol, stored=False):
     """The other index and India VIX, 5-minute candles. Missing ones are simply left out."""
     out = {}
     for name, key in (("other", OTHER.get(symbol)), ("vix", "INDIAVIX")):
         if not key:
             continue
         try:
-            df = (provider.get_training_history(key, 5, days) if days else provider.get_recent_5m(key))
+            df = stored_history(provider, key, 5) if stored else provider.get_recent_5m(key)
             if df is not None and len(df):
                 out[name] = df
         except Exception:
@@ -565,7 +654,8 @@ def log_forecast(symbol, fc):
     if ((log["asof"] == fc["asof"]) & (log["symbol"] == symbol)).any():
         return
     row = {"asof": fc["asof"], "symbol": symbol, "spot": round(fc["spot"], 2),
-           "p_up_15": round(fc["up_15"], 4), "p_up_30": round(fc["up_30"], 4), "q50": round(fc["q50"], 2),
+           "p_up_15": round(fc.get("raw_up_15", fc["up_15"]), 4),
+           "p_up_30": round(fc.get("raw_up_30", fc["up_30"]), 4), "q50": round(fc["q50"], 2),
            "out_15": "", "out_30": ""}
     pd.concat([log, pd.DataFrame([row])], ignore_index=True).to_csv(LOG, index=False)
 
@@ -617,3 +707,51 @@ def live_record(symbol, horizon="30", threshold=None):
             out["n_confident"] = int(sure.sum())
             out["hit_confident"] = round(float(((p[sure] >= 0.5) == (y[sure] == 1)).mean()), 3)
     return out
+
+
+# ============================================================
+# Self-correcting confidence: the live track record tunes how sure the forecast says it is
+# ============================================================
+
+LIVE_MIN_SCORED = 150      # about 2 weeks of 5-minute forecasts for one index
+LIVE_MIN_DAYS = 8
+LIVE_WINDOW_DAYS = 30      # judge on the last month only
+
+
+def live_correction(symbol, horizon):
+    """
+    How much of the model's lean survived live trading: 1.0 = its percentages matched what
+    happened, 0.5 = it was only half as sure as it claimed should have been, 0 = no live edge.
+    None until there are enough scored forecasts (then the model's own numbers are shown).
+    """
+    log = _read_log()
+    col = f"out_{horizon}"
+    log = log[(log["symbol"] == symbol) & (~log[col].astype(str).isin(["", "nan", "skip"]))]
+    if log.empty:
+        return None
+    t = pd.to_datetime(log["asof"])
+    log = log[t >= t.max() - pd.Timedelta(days=LIVE_WINDOW_DAYS)]
+    if len(log) < LIVE_MIN_SCORED or pd.to_datetime(log["asof"]).dt.date.nunique() < LIVE_MIN_DAYS:
+        return None
+    p = log[f"p_up_{horizon}"].astype(float).to_numpy()
+    y = log[col].astype(float).to_numpy()
+    lean = np.sign(p - 0.5)
+    claimed = np.abs(p - 0.5).mean()                 # how far from 50/50 it said it was, on average
+    got = (lean * (y - 0.5)).mean()                  # how far from 50/50 it actually was, in its direction
+    if claimed <= 0:
+        return None
+    return {"factor": round(float(np.clip(got / claimed, 0.0, 1.0)), 2), "n": int(len(y))}
+
+
+def apply_live_correction(symbol, fc):
+    """Pull the percentages toward 50% by the live factor. Keeps the raw numbers for the log."""
+    if not fc:
+        return fc
+    for h in ("15", "30"):
+        k = f"up_{h}"
+        fc[f"raw_{k}"] = fc[k]
+        corr = live_correction(symbol, h)
+        if corr:
+            fc[k] = 0.5 + corr["factor"] * (fc[k] - 0.5)
+            fc.setdefault("live_correction", {})[h] = corr
+    return fc
