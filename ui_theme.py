@@ -138,28 +138,28 @@ CSS = """
 .daytrend .lt-detail { color: var(--muted); font-size: 0.86rem; }
 
 /* ---------- your positions ---------- */
-.pos { padding: 14px 18px; border-radius: 20px; margin-bottom: 1rem; background: var(--surface);
+.pos { padding: 16px 18px; border-radius: 20px; margin-bottom: 1.25rem; background: var(--surface);
   border: 1px solid var(--line); border-left: 4px solid var(--tone); }
 .pos .head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .pos .name { font-weight: 800; font-size: 1.3rem; letter-spacing: -0.01em; }
 .pos .verdict { font-weight: 800; font-size: 0.85rem; padding: 4px 10px; border-radius: 999px;
   color: var(--tone); border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent); }
-.pos .meta { color: var(--muted); font-size: 0.84rem; margin: 2px 0 8px; }
-.pos .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.pos .meta { color: var(--muted); font-size: 0.84rem; margin: 2px 0 12px; }
+.pos .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
 .pos .row small { display: block; color: var(--muted); font-size: 0.74rem; }
 .pos .row strong { font-variant-numeric: tabular-nums; }
 .pos .plan, .pos-details .plan { font-size: 0.92rem; line-height: 1.5; margin: 6px 0; }
-.pos .act { font-size: .98rem; margin: 4px 0 8px; }
+.pos .act { font-size: .98rem; margin: 10px 0 4px; }
 .pos { container-type: inline-size; }
-.pos .chips { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-flow: row dense; gap: 8px; margin: 6px 0 4px; }
+.pos .chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 8px; }
 .pos .chip.full { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; }
 .pos .chip.full small { display: inline; }
-@container (max-width: 380px) { .pos .chips { grid-template-columns: repeat(2, 1fr); } }
-.pos .chip { border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; font-size: .9rem; min-width: 0;
-  font-variant-numeric: tabular-nums; background: rgba(255,255,255,.025); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; }
+@container (max-width: 300px) { .pos .chips { grid-template-columns: 1fr; } }
+.pos .chip { border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; font-size: .9rem; min-width: 0;
+  font-variant-numeric: tabular-nums; background: rgba(255,255,255,.025); line-height: 1.35; overflow-wrap: anywhere; }
 .pos .chip.wide { grid-column: span 2; }
-.pos .chip small { display: block; color: var(--muted); font-size: .7rem; }
+.pos .chip small { display: block; color: var(--muted); font-size: .72rem; margin-bottom: 2px; }
+.pos .chip .sub { display: block; color: var(--muted); font-size: .78rem; }
 .pos .chip.bad { border-color: rgba(255,107,129,.35); }
 .pos .chip.good { border-color: rgba(61,220,151,.35); }
 .pos .chip.on { border-color: rgba(61,220,151,.5); }
@@ -476,7 +476,7 @@ CSS = """
 [class*="st-key-buyin_"] button:hover { background: rgba(46,204,143,.24); }
 /* Exit / stop-loss buttons: a footer that continues the position card (grows if the buttons wrap) */
 .pos.has-exit { border-bottom: none; border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0;
-  padding-bottom: 4px; }
+  padding-bottom: 8px; }
 [class*="st-key-posbtns_"] > div { flex: 1 1 0 !important; min-width: 0 !important; }
 [class*="st-key-posbtns_"] > div:has([class*="st-key-posinfo_"]), [class*="st-key-posbtns_"] > [class*="st-key-posinfo_"] {
   flex: 0 0 42px !important; }
@@ -485,7 +485,7 @@ CSS = """
 [class*="st-key-posbtns_"] button > div { justify-content: center; width: 100%; }
 .st-key-col_left [class*="st-key-exit_"] [data-testid="stIconMaterial"],
 .st-key-col_left [class*="st-key-sl_"] [data-testid="stIconMaterial"] { display: none; }
-[class*="st-key-posbtns_"] { margin: -1rem 0 1rem; width: auto; padding: 8px 18px 14px; gap: .5rem; flex-wrap: nowrap !important;
+[class*="st-key-posbtns_"] { margin: -1rem 0 1.5rem; width: auto; padding: 10px 18px 16px; gap: .75rem; flex-wrap: nowrap !important;
   background: var(--surface); border: 1px solid var(--line); border-top: none; border-left: 4px solid var(--muted);
   border-radius: 0 0 20px 20px; align-items: center; }
 [class*="st-key-exit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
@@ -2273,14 +2273,15 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
             key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> {escape(short_exit(p["exit_text"]))}</div>')
         chips = []
         if p.get("stop") and not p.get("stop_hit"):
-            prem = f" ≈ ₹{fmt(p['premium_at_stop'])}" if p.get("premium_at_stop") else ""
-            chips.append(f'<span class="chip bad wide"><small>Stop</small>{escape(symbol)} {"<" if p["side"] == "CE" else ">"} '
+            prem = (f'<span class="sub">≈ ₹{fmt(p["premium_at_stop"])} premium</span>'
+                    if p.get("premium_at_stop") else "")
+            chips.append(f'<span class="chip bad"><small>Stop</small>{escape(symbol)} {"<" if p["side"] == "CE" else ">"} '
                          f'{fmt(p["stop"]["level"])}{prem}</span>')
+        if p.get("target"):
+            chips.append(f'<span class="chip good"><small>Target</small>{escape(symbol)} {">" if p["side"] == "CE" else "<"} '
+                         f'{fmt(p["target"]["level"])}</span>')
         if p.get("trail"):
             chips.append(f'<span class="chip"><small>Trailing exit</small>₹{fmt(p["trail"])}</span>')
-        if p.get("target"):
-            chips.append(f'<span class="chip good wide"><small>Target</small>{escape(symbol)} {">" if p["side"] == "CE" else "<"} '
-                         f'{fmt(p["target"]["level"])}</span>')
         loss = p.get("loss_at_stop")
         if isinstance(loss, (int, float)) and not p.get("stop_hit"):
             chips.append(f'<span class="chip"><small>Max loss</small>{"+" if loss >= 0 else "−"}₹{abs(loss):,.0f}</span>')
