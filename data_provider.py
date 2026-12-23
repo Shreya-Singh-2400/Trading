@@ -1214,9 +1214,9 @@ class GrowwDataProvider(BaseDataProvider):
                 "stop": float(stop_s), "target": None, "quantity": int(quantity), "product": product}
 
     def cancel_protection(self, prot):
-        if prot["kind"] == "OCO":
+        if prot["kind"] in ("OCO", "GTT"):      # GTT: a stop-loss set in the Groww app
             return self._call("cancel_smart_order", segment=self._const("SEGMENT_FNO", "FNO"),
-                              smart_order_type=self._const("SMART_ORDER_TYPE_OCO", "OCO"),
+                              smart_order_type=self._const(f"SMART_ORDER_TYPE_{prot['kind']}", prot["kind"]),
                               smart_order_id=prot["id"]) or {}
         return self._call("cancel_order", segment=self._const("SEGMENT_FNO", "FNO"),
                           groww_order_id=prot["id"]) or {}

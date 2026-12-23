@@ -636,6 +636,8 @@ def exit_controls(p, blocked, row):
                 "trading_symbol": sym, "label": name, "held": int(p["quantity"]),
                 "price": price, "avg": p.get("avg_price"), "product": p.get("product"), "created": time.time(),
                 "suggested": int(p.get("exit_qty") or p["quantity"]),
+                # a stop-loss set in the Groww app: cancelled first, so it can't sell again after the exit
+                "ext_prot": p["protection"] if (p.get("protection") or {}).get("external") else None,
             }
             st.rerun()   # whole page, so the 3-second loop pauses while you confirm
 
@@ -657,6 +659,9 @@ def exit_controls(p, blocked, row):
             + (f", P&L about **₹{pnl:,.0f}**" if pnl is not None else "")
             + " (before charges)."
         )
+        if draft.get("ext_prot"):
+            st.caption(f"Your stop-loss at ₹{draft['ext_prot']['stop']:,.2f} (set in the Groww app) is cancelled "
+                       "first, so it can't sell again after this exit and open a short.")
         stale = time.time() - draft["created"] > 60
         if stale:
             st.warning("This price is over a minute old. Cancel and press Exit again.")
@@ -669,7 +674,8 @@ def exit_controls(p, blocked, row):
 
     if confirm:
         st.session_state.pop(key, None)   # one click = at most one order
-        prot = protection.get(draft["trading_symbol"])
+        prot = protection.get(draft["trading_symbol"]) or (
+            draft.get("ext_prot") if (draft.get("ext_prot") or {}).get("id") else None)
         if prot:   # a stop-loss left at Groww could sell again after this exit and open a short
             try:
                 provider.cancel_protection(prot)
