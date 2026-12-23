@@ -522,11 +522,15 @@ CSS = """
 [class*="st-key-posbtns_"] button { width: 100%; white-space: nowrap; padding-left: .4rem; padding-right: .4rem; }
 [class*="st-key-posbtns_"] button p { font-size: .88rem; }
 [class*="st-key-posbtns_"] button > div { justify-content: center; width: 100%; }
+.st-key-col_left [class*="st-key-add_"] [data-testid="stIconMaterial"],
 .st-key-col_left [class*="st-key-exit_"] [data-testid="stIconMaterial"],
 .st-key-col_left [class*="st-key-sl_"] [data-testid="stIconMaterial"] { display: none; }
 [class*="st-key-posbtns_"] { margin: -1rem 0 1.5rem; width: auto; padding: 10px 18px 16px; gap: .75rem; flex-wrap: nowrap !important;
   background: var(--surface); border: 1px solid var(--line); border-top: none; border-left: 4px solid var(--muted);
   border-radius: 0 0 20px 20px; align-items: center; }
+[class*="st-key-add_"] button { border-color: #60A5FA; color: var(--text); background: rgba(96,165,250,.10); }
+[class*="st-key-add_"] button:hover { background: rgba(96,165,250,.22); }
+.pos .add-line { font-size: .9rem; color: var(--muted); }
 [class*="st-key-exit_"] button { border-color: var(--put); color: var(--text); background: rgba(255,107,127,.10); }
 [class*="st-key-exit_"] button:hover { background: rgba(255,107,127,.22); }
 [class*="st-key-sl_"] button { border-color: var(--call); color: var(--text); background: rgba(46,204,143,.10); }
@@ -2367,6 +2371,11 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
         elif vkey == "WATCH" and p.get("notes"):
             key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> '
                        f'{escape(short_exit(plain(p["notes"][0])))} Not an exit yet; keep the stop in place.</div>')
+        if p.get("add"):
+            a = p["add"]
+            key.append(f'<div class="act add-line"><b style="color:var(--call)">Add 1 lot?</b> {escape(a["why"])}. '
+                       f'≈ ₹{a["cost"]:,.0f}; then move the stop to ₹{fmt(a["stop"])} (new average) so the whole '
+                       "position can't end in a loss.</div>")
         chips = []
         if p.get("stop") and not p.get("stop_hit"):
             prem = (f'<span class="sub">≈ ₹{fmt(p["premium_at_stop"])} premium</span>'
