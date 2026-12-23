@@ -2198,7 +2198,7 @@ VERDICT_STYLE = {
     "HOLD": ("Hold", "var(--call)"),
     "WATCH": ("Caution", "var(--wait)"),
     "CONSIDER_EXIT": ("Consider exit", "var(--wait)"),
-    "MOSTLY_LOST": ("Your choice", "var(--muted)"),
+    "MOSTLY_LOST": ("Your choice", "var(--put)"),
     "EXIT": ("Exit", "var(--put)"),
     "BOOK_PROFIT": ("Book profit", "#F5C451"),
     "TIGHTEN": ("Tighten", "var(--wait)"),
@@ -2327,7 +2327,7 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
         side_word = "below" if p["side"] == "CE" else "above"
         if vkey == "MOSTLY_LOST":
             ml = p.get("mostly_lost") or {}
-            key.append(f'<div class="act"><b style="color:var(--wait)">Mostly lost:</b> ₹{ml.get("left", 0):,.0f} left '
+            key.append(f'<div class="act"><b style="color:var(--put)">Mostly lost:</b> ₹{ml.get("left", 0):,.0f} left '
                        f'(≈ ₹{max(ml.get("net", 0), 0):,.0f} after exit charges). Exit gets that back; holding risks only '
                        "that much for a small chance of a big move your way.</div>")
         elif p.get("stop_hit"):
