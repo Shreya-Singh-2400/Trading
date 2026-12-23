@@ -482,6 +482,11 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         }
     except Exception:
         result["setups"] = {}
+    try:   # a setup in your position's direction backs it (Hold, not Caution, while it's fresh)
+        from positions import back_with_setups
+        back_with_setups(result.get("positions"), result["setups"])
+    except Exception:
+        pass
     try:   # track record of each setup (live data, market hours only)
         import rules_log
         if provider.uses_real_clock and (9, 15) <= hm <= (15, 30):
