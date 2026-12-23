@@ -2248,7 +2248,8 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
         if prot:
             bits = f"stop ₹{fmt(prot['stop'])}" + (f", target ₹{fmt(prot['target'])}" if prot.get("target") else "")
             plan.insert(0, f'<span class="guard on">🛡 <b>Stop-loss at Groww:</b> {bits} '
-                           f'({"OCO" if prot["kind"] == "OCO" else "SL-M"}, {prot.get("quantity")} qty)'
+                           f'({escape(str(prot["kind"]))}{", set in the Groww app" if prot.get("external") else ""}, '
+                           f'{prot.get("quantity")} qty)'
                            f'{" · trailing" if prot.get("trailing") else ""}. It fires even if this page is closed.</span>')
         elif sug and not sug.get("stop") and p["trading_symbol"] in exit_room:
             plan.insert(0, f'<span class="guard off"><b>No stop-loss to place.</b> {escape(sug["note"].strip())}</span>')
@@ -2287,7 +2288,8 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
             chips.append(f'<span class="chip"><small>Max loss</small>{"+" if loss >= 0 else "−"}₹{abs(loss):,.0f}</span>')
         if prot:
             chips.append(f'<span class="chip on full"><small>Groww stop-loss</small>🛡 ₹{fmt(prot["stop"])}'
-                         f'{" · trailing" if prot.get("trailing") else ""}</span>')
+                         f'{" · trailing" if prot.get("trailing") else ""}'
+                         f'{" · set in Groww app" if prot.get("external") else ""}</span>')
         elif p["trading_symbol"] in exit_room:
             chips.append('<span class="chip off full"><small>Groww stop-loss</small>not placed</span>')
         if chips:
