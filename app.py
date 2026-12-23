@@ -62,7 +62,7 @@ st.html(
         };
         add("link", {rel: "apple-touch-icon", href: "app/static/apple-touch-icon.png"});
         add("link", {rel: "icon", type: "image/png", sizes: "180x180", href: "app/static/apple-touch-icon.png"});
-        add("meta", {name: "apple-mobile-web-app-title", content: "Trading"});
+        add("meta", {name: "apple-mobile-web-app-title", content: "Trading Agent"});
     })();
     </script>
     """,

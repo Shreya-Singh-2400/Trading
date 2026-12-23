@@ -617,7 +617,7 @@ def brand(provider_name):
     return html(
         '<div class="brand">',
         '<img src="app/static/apple-touch-icon.png" alt="">',
-        '<span class="name">Trading</span>',
+        '<span class="name">Trading Agent</span>',
         pill,
         "</div>",
     )
@@ -2048,7 +2048,7 @@ ALERT_JS = """
   try { if (soundOn && navigator.vibrate) navigator.vibrate(%s); } catch (e) {}
   try {
     if (notifyOn && msg && window.Notification && Notification.permission === "granted") {
-      new Notification("Trading", { body: msg, icon: "app/static/apple-touch-icon.png", tag: "trading-alert" });
+      new Notification("Trading Agent", { body: msg, icon: "app/static/apple-touch-icon.png", tag: "trading-alert" });
     }
   } catch (e) {}
 })();
