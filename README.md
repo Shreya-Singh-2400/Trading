@@ -165,13 +165,16 @@ one result dict ──► dashboard cards and charts
 ### 2. Forecast model (machine learning)
 
 ```
-Training (automatic: first run, then daily after 15:35; or `python forecast.py`)
-   Groww: ~180 days of 5-min candles + daily candles, per index
+Training (automatic: first run, then daily after 15:35; or `python forecast.py` / retrain.bat)
+   Groww: 5-min + daily candles since 2020, per index, plus the other index and India VIX,
+          kept in history/ (first run downloads everything, later runs only the new days)
+     ─► history choice: "last year only" vs "all years, older days fading (half-life 1 year)",
+        both tested on the same unseen days; the better one is used
      ─► 32 features per candle (EMA gaps / slope, RSI, MACD, ADX, DI, Bollinger, VWAP,
         returns 5 min–3 h, volatility, yesterday's levels, first 5-min candle levels,
         gap, range used, time of day, weekday)
      ─► labels: up in 15 / 30 min, 30-min move, dip / pop ≥ ½ ATR within 10 min
-     ─► walk-forward test: newest ~10 weeks in 4 blocks, each predicted by models
+     ─► walk-forward test: newest days (up to ~48 weeks) in 4 blocks, each predicted by models
         trained only on earlier days; pick logistic / trees / blend per question
      ─► day-level bootstrap of AUC; "edge" only if AUC ≥ 0.52, the unlucky-case AUC
         is > 0.50, and a confidence level exists that was right ≥ 56% on ≥ 10% of candles
@@ -181,6 +184,12 @@ Live
    latest completed 5-min candle ─► same features ─► probabilities and range
      ─► Forecast card + Forecast tab (trades only with a proven edge, above the threshold)
      ─► profit_guard (odds for exits) ─► forecast_log.csv (scored after 15 / 30 min)
+     ─► live correction: after ~2 weeks of scored forecasts, the percentages are scaled to how
+        often the model was actually right over the last month (never made more confident)
+
+Lead's setups (marubozu, second dip)
+   each live firing ─► rules_log.csv ─► index move 15 min later ─► after 20 results in
+   45 days, a setup that's been working shows as a stronger reason, a failing one as a caution
 ```
 
 ### 3. Orders (only with `ALLOW_ORDERS=1` and `APP_PASSWORD` set)
@@ -273,13 +282,15 @@ A fresh access token is made on every start, so no daily approval is needed. Key
 | Dashboard, double-click | `start_dashboard.bat` |
 | Start with Windows | `Win + R` → `shell:startup` → put a shortcut to `start_dashboard.bat` there |
 | Train the forecast model now | `python forecast.py` (otherwise it trains itself in the background) |
+| Retrain every weekday at 16:05, dashboard open or not | Once, in PowerShell in this folder: `$a = New-ScheduledTaskAction -Execute "$PWD\retrain.bat" -WorkingDirectory "$PWD"; $t = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday,Tuesday,Wednesday,Thursday,Friday -At 16:05; Register-ScheduledTask -TaskName "Trading retrain" -Action $a -Trigger $t` |
 | Quick terminal suggestion | `python options_advisor.py` |
 | After pulling new code | `Ctrl + C`, `git pull`, `pip install -r requirements.txt`, `streamlit run app.py` |
 
 Run only **one** copy. If the address shows `localhost:8502`, an older copy is still holding
 8501: close all Streamlit windows and start one.
 
-The first start trains the forecast model (a few minutes per index). The Forecast card says
+The first start downloads candles since 2020 and trains the forecast model (up to ~10 minutes
+per index the first time, then 2–4 minutes a day). The Forecast card says
 "Training…" until then; everything else works meanwhile.
 
 ---

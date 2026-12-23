@@ -36,3 +36,6 @@ models/
 forecast_log.csv
 .protections.json
 breadth_log/
+history/
+rules_log.csv
+retrain_last.log

@@ -322,7 +322,8 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         import forecast_signal
         fc_status = fmod.STATUS.get(symbol_key)
         if real and provider.name != "dummy":
-            fc = fmod.predict(symbol_key, last_5m, daily, fmod.fetch_extra(provider, symbol_key))
+            fc = fmod.apply_live_correction(
+                symbol_key, fmod.predict(symbol_key, last_5m, daily, fmod.fetch_extra(provider, symbol_key)))
             if fc:
                 fmod.log_forecast(symbol_key, fc)
                 fmod.score_log(symbol_key, one_min)
@@ -481,6 +482,14 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         }
     except Exception:
         result["setups"] = {}
+    try:   # track record of each setup (live data, market hours only)
+        import rules_log
+        if provider.uses_real_clock and (9, 15) <= hm <= (15, 30):
+            spot = float(one_min["close"].iloc[-1]) if one_min is not None and len(one_min) else None
+            rules_log.record(symbol_key, result["setups"], spot, asof)
+            rules_log.evaluate(symbol_key, one_min)
+    except Exception:
+        pass
     try:
         import preopen
         open_chg = None
