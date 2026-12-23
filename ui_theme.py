@@ -2341,3 +2341,33 @@ CSS += """
 @media (max-width: 640px) { .ai-link { transform: rotate(90deg); width: 46px; margin: 0 auto; } }
 </style>
 """
+
+
+# Keeps the page where it is when a tab (NIFTY / BANKNIFTY, Forecast / Scalp / ...) is clicked:
+# the tab's content is rebuilt, and while it is, the browser can jump the page. For 2.5 s after
+# the click the scroll position is held, unless you scroll yourself.
+SCROLL_KEEP = """
+<script>
+(() => {
+  if (window.__tradingScrollKeep) return;
+  window.__tradingScrollKeep = true;
+  const scroller = () => document.querySelector('[data-testid="stMain"]') || document.scrollingElement;
+  const TABS = '.st-key-trade_style, .st-key-index_pick, [data-testid="stButtonGroup"]';
+  let hold = null;
+  const stop = () => { hold = null; };
+  ["wheel", "touchmove", "keydown"].forEach(ev => document.addEventListener(ev, stop, {capture: true, passive: true}));
+  document.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest || !e.target.closest(TABS)) return;
+    const el = scroller();
+    if (!el) return;
+    hold = {el, top: el.scrollTop, until: performance.now() + 2500};
+    const tick = () => {
+      if (!hold || performance.now() > hold.until) { hold = null; return; }
+      if (Math.abs(hold.el.scrollTop - hold.top) > 4) hold.el.scrollTop = hold.top;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, true);
+})();
+</script>
+"""
