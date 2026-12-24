@@ -266,14 +266,17 @@ def _refresh_row(keys, label):
     import time as _t
     j = _jobs()
     got = [j["res"][k][0] for k in keys if k in j["res"]]
-    busy = any(k in j["futs"] for k in keys)
+    busy = any(k in j["futs"] or k in j["force"] for k in keys)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"secrefresh_{label}"):
         if st.button("", icon=":material/refresh:", key=f"refresh_btn_{label}", help="Refresh now"):
             j["force"].update(keys)        # fresh reads start now; the current results stay on screen meanwhile
             st.rerun(scope="fragment")
         st.markdown(f'<p class="sec-note" style="margin:0">'
                     + (f"Updated {_t.strftime('%d %b, %H:%M:%S', _t.localtime(min(got)))} IST" if got else "Not read yet")
-                    + (" · refreshing…" if busy else "") + ". Refreshes every minute.</p>", unsafe_allow_html=True)
+                    + (" · refreshing…" if busy else "") + ". Refreshes every minute.</p>"
+                    # the arrow goes round while the read runs (inside this always-there element, so nothing shifts)
+                    + (__import__("ui_theme").SPIN_CSS.replace("KEY", f"refresh_btn_{label}") if busy else ""),
+                    unsafe_allow_html=True)
 
 
 def commodities_page(provider, now, bell=None):
