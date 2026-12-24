@@ -17,6 +17,9 @@ ACTION = {"BUY_CALL": ("Buy call", "var(--call)"), "BUY_PUT": ("Buy put", "var(-
 CSS = """
 <style>
 .stApp::before { content: none !important; }   /* no index watermark on these pages */
+/* leftovers from Index F&O while this page draws */
+[data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-col_head, .pos, .ticket, .fc),
+.st-key-main_grid[data-stale="true"], .st-key-index_row[data-stale="true"] { display: none !important; }
 .sec-note { color: var(--muted); font-size: .86rem; margin: -.2rem 0 1rem; }
 .cmd { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; margin-bottom: 1rem;
   border-top: 3px solid var(--tone); container-type: inline-size; }
