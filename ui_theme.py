@@ -113,6 +113,7 @@ CSS = """
 /* Small round refresh button, unlike the index switch */
 .st-key-asof_row p.asof { margin: 0 !important; padding: 0 !important; }
 .st-key-asof_row [data-testid="stMarkdownContainer"] { margin: 0; }
+.st-key-page_css { display: none !important; }   /* styles and scripts only: no gaps in the layout */
 [class*="st-key-refresh_btn"] { display: flex; justify-content: flex-end; }
 [class*="st-key-refresh_btn"] button {
   width: 2.6rem; height: 2.6rem; min-height: 0; padding: 0; border-radius: 50%;
@@ -2595,9 +2596,14 @@ def _decay_note(p):
 
 # The refresh button's arrow goes round while a read is running (KEY = the button's key)
 SPIN_CSS = """<style>
-.st-key-KEY [data-testid="stIconMaterial"] { animation: tr-spin .9s linear infinite; display: inline-block; }
-@keyframes tr-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .st-key-KEY [data-testid="stIconMaterial"] { animation-duration: 2.5s; } }
+/* Like a browser tab loading: the arrow is hidden and a thin arc goes round, in the button's colour */
+.st-key-KEY button span[data-testid="stIconMaterial"] { -webkit-text-fill-color: transparent; position: relative; }
+.st-key-KEY button span[data-testid="stIconMaterial"]::after { content: ""; position: absolute; inset: -1px;
+  border-radius: 50%; border: 2.5px solid currentColor; border-left-color: transparent;
+  animation: tr-arc .8s linear infinite; }
+.st-key-KEY button:hover, .st-key-KEY button:active { transform: none; }
+@keyframes tr-arc { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .st-key-KEY button span[data-testid="stIconMaterial"]::after { animation-duration: 2.5s; } }
 </style>"""
 
 
