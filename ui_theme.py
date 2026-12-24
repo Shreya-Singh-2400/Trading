@@ -111,6 +111,8 @@ CSS = """
 .st-key-index_row [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; }
 .st-key-index_row [data-testid="stColumn"]:last-child { flex: 0 0 2.6rem !important; min-width: 2.6rem !important; width: 2.6rem !important; }
 /* Small round refresh button, unlike the index switch */
+.st-key-asof_row p.asof { margin: 0 !important; padding: 0 !important; }
+.st-key-asof_row [data-testid="stMarkdownContainer"] { margin: 0; }
 [class*="st-key-refresh_btn"] { display: flex; justify-content: flex-end; }
 [class*="st-key-refresh_btn"] button {
   width: 2.6rem; height: 2.6rem; min-height: 0; padding: 0; border-radius: 50%;
@@ -1882,14 +1884,14 @@ INDEX_THEMES = {
     # Commodities: copper (oil, metals); Stocks: orchid (pink-purple). Not green / red (profit / loss) and not NIFTY's blue
     "COMMODITIES": {
         "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(251, 146, 60, 0.22), transparent 62%),"
-               "radial-gradient(900px 520px at 108% 6%, rgba(234, 179, 8, 0.14), transparent 60%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(245, 158, 11, 0.24), transparent 60%),"   # warm glow by the bell
                "radial-gradient(800px 600px at 50% 115%, rgba(194, 65, 12, 0.10), transparent 60%),"
                "linear-gradient(180deg, #1A120C 0%, #110C09 100%)"),
         "accent": "#FB923C", "rgb": "251,146,60",
     },
     "STOCKS": {
         "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(217, 70, 239, 0.24), transparent 62%),"
-               "radial-gradient(900px 520px at 108% 6%, rgba(244, 114, 182, 0.14), transparent 60%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(245, 158, 11, 0.20), transparent 60%),"   # warm glow by the bell
                "radial-gradient(800px 600px at 50% 115%, rgba(192, 38, 211, 0.10), transparent 60%),"
                "linear-gradient(180deg, #1C0F22 0%, #130A18 100%)"),
         "accent": "#E879F9", "rgb": "232,121,249",

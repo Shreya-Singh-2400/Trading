@@ -182,6 +182,25 @@ st.sidebar.caption(
 
 st.markdown(ui.brand(provider.name), unsafe_allow_html=True)
 
+def alerts_bell():
+    """Bell in the top-right corner: today's alerts and orders sent from here (on every tab)."""
+    log = st.session_state.get("alert_log") or []
+    placed = st.session_state.get("orders_today") or []
+    with st.container(key="alerts_bell"):
+        with st.popover(f"{len(log)}" if log else "", icon=":material/notifications:",
+                        help="Today's alerts and orders"):
+            st.markdown(f"**Alerts today ({len(log)})**")
+            if log:
+                st.markdown('<div class="bell-list">' + "".join(
+                    f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in log) + "</div>", unsafe_allow_html=True)
+            else:
+                st.caption("None yet. Keep Live updates on (left pane) to get alerts for signal changes, stop-loss, target and losses.")
+            if placed:
+                st.markdown(f"**Orders sent from here ({len(placed)})**")
+                st.markdown('<div class="bell-list">' + "".join(
+                    f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in placed) + "</div>", unsafe_allow_html=True)
+
+
 # Sections, like Groww's tabs: index options, MCX commodities, F&O stocks
 SECTIONS = ["Index F&O", "Commodities", "Stocks"]
 if st.session_state.get("section") not in SECTIONS:
@@ -195,13 +214,13 @@ if section != "Index F&O":
     if provider.name == "dummy":
         st.info("Commodities and Stocks need live Groww data (DATA_MODE=groww).")
     elif section == "Commodities":
-        sections.commodities_page(provider, now_ist())
+        sections.commodities_page(provider, now_ist(), bell=alerts_bell)
     else:
-        sections.stocks_page(provider, now_ist())
+        sections.stocks_page(provider, now_ist(), bell=alerts_bell)
     st.stop()
 
 with st.container(key="index_row"):
-    pick, again = st.columns([10, 1], vertical_alignment="center")
+    pick = st.container()
 
     with pick:
         # The choice is remembered separately: the switch isn't drawn while Commodities / Stocks are open,
@@ -220,12 +239,6 @@ with st.container(key="index_row"):
         ) or remembered
         st.session_state["index_choice"] = symbol
 
-    with again:
-        if st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now"):
-            # A flag, not an argument: the live section re-runs on its own every few seconds and
-            # Streamlit re-uses the arguments of the last full run, so passing "refresh=True" made
-            # every later re-run read Groww again in the foreground (slow, and the tabs lagged).
-            st.session_state["force_refresh"] = True
 
 # A different background per index, so it's obvious which one you're looking at
 st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
@@ -1046,27 +1059,21 @@ def live_view():
         and asof.weekday() < 5
         and config.MARKET_OPEN <= f"{asof:%H:%M}" < config.MARKET_CLOSE
     )
-    st.markdown(
-        ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open),
-        unsafe_allow_html=True,
-    )
+    line = ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open)
+    cut = line.index("</p>") + 4
+    # Refresh sits at the end of the "Updated …" line, the same as on Commodities and Stocks
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="asof_row"):
+        st.markdown(line[:cut].replace('<p class="asof">', '<p class="asof" style="margin:0">'), unsafe_allow_html=True)
+        if st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now"):
+            # A flag, not an argument: the live section re-runs on its own every few seconds and
+            # Streamlit re-uses the arguments of the last full run, so passing "refresh=True" made
+            # every later re-run read Groww again in the foreground (slow, and the tabs lagged).
+            st.session_state["force_refresh"] = True
+            st.rerun(scope="fragment")
+    if line[cut:]:
+        st.markdown(line[cut:], unsafe_allow_html=True)
 
-    # Bell in the top-right corner: today's alerts and orders sent from here
-    log = st.session_state.get("alert_log") or []
-    placed = st.session_state.get("orders_today") or []
-    with st.container(key="alerts_bell"):
-        with st.popover(f"{len(log)}" if log else "", icon=":material/notifications:",
-                        help="Today's alerts and orders"):
-            st.markdown(f"**Alerts today ({len(log)})**")
-            if log:
-                st.markdown('<div class="bell-list">' + "".join(
-                    f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in log) + "</div>", unsafe_allow_html=True)
-            else:
-                st.caption("None yet. Keep Live updates on (left pane) to get alerts for signal changes, stop-loss, target and losses.")
-            if placed:
-                st.markdown(f"**Orders sent from here ({len(placed)})**")
-                st.markdown('<div class="bell-list">' + "".join(
-                    f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in placed) + "</div>", unsafe_allow_html=True)
+    alerts_bell()
 
     shutdown_box = st.container()
     if not st.session_state.get("_daily_task_checked"):
