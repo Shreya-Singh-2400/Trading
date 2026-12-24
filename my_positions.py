@@ -261,7 +261,12 @@ def read(provider, kind, now):
             why = (f"Book half when the {kind_} reaches about ₹{prem['t1']:,.2f} ({name} {'above' if side > 0 else 'below'} "
                    f"{lv['t1']:,.2f}); exit if it drops to about ₹{prem['stop']:,.2f} ({name} "
                    f"{'below' if side > 0 else 'above'} {stop:,.2f}).")
-        if dnote and v != "EXIT":
+        if dnote and v == "HOLD":
+            # Not "all fine": the plan is to be out by the cut-off, not to carry it
+            v = "EXIT_BY_CLOSE"
+            why = why.replace("Book half", "Until then: book half", 1) + \
+                f" Be out by {'15:15' if kind == 'stocks' else '23:15'} today either way."
+        elif dnote and v != "EXIT":
             why += f" Plan to be out by {'15:15' if kind == 'stocks' else '23:15'} today."
         pos.update(verdict=v, why=why, prem=prem, decay=dnote if v != "EXIT" else "", entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
                    ref_note=(None if it["type"] in ("EQ", "FUT") else
@@ -273,6 +278,6 @@ def read(provider, kind, now):
             path.write_text(json.dumps(refs))
         except OSError:
             pass
-    order = {"EXIT": 0, "BOOK_PROFIT": 1, "CONSIDER_EXIT": 2, "TIGHTEN": 3, "HOLD": 4}
+    order = {"EXIT": 0, "BOOK_PROFIT": 1, "EXIT_BY_CLOSE": 2, "CONSIDER_EXIT": 2, "TIGHTEN": 3, "HOLD": 4}
     out.sort(key=lambda p: order.get(p["verdict"], 5))
     return {"positions": out, "error": err}

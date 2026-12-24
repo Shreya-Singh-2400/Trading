@@ -418,6 +418,8 @@ def _my_positions(provider, kind):
     for i, p in enumerate(pos):
         v = p.get("verdict") or "HOLD"
         word, tone = VERDICT_STYLE.get(v, ("Hold", "var(--muted)"))
+        if v == "EXIT_BY_CLOSE" and kind == "commodities":
+            word = "Exit by 23:15"
         pnl = p.get("pnl")
         pc = "var(--call)" if (pnl or 0) > 0 else "var(--put)" if (pnl or 0) < 0 else "var(--muted)"
         qty = p["quantity"]

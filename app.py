@@ -209,6 +209,7 @@ section = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], key="se
                                label_visibility="collapsed", width="stretch") or SECTIONS[0]
 if section != "Index F&O":
     import sections
+    st.session_state.pop("index_pick", None)     # re-seeded from index_choice when Index F&O opens again
     st.markdown(ui.index_theme("COMMODITIES" if section == "Commodities" else "STOCKS"), unsafe_allow_html=True)
     st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)
     if provider.name == "dummy":
@@ -229,10 +230,13 @@ with st.container(key="index_row"):
         remembered = st.session_state.get("index_choice")
         if remembered not in choices:
             remembered = choices[0]
+        # The switch's value lives in session state (no default), set from the remembered choice whenever
+        # Streamlit has dropped it, so the switch and the data always show the same index
+        if st.session_state.get("index_pick") not in choices:
+            st.session_state["index_pick"] = remembered
         symbol = st.segmented_control(
             "Index",
             choices,
-            default=remembered,
             key="index_pick",
             label_visibility="collapsed",
             width="stretch",
