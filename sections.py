@@ -329,12 +329,12 @@ def prefetch(provider):
 
 def _alert(text, urgent=False):
     import time as _t
-    from ui_theme import alert_script
+    from ui_theme import alert_script, SECTION_CHIME
     log = st.session_state.setdefault("alert_log", [])
     log.insert(0, (_t.strftime("%H:%M:%S"), text))
     del log[20:]
     st.toast(text, icon=":material/notifications_active:", duration="long")
-    st.html(alert_script(text, urgent=urgent, nonce=_t.time()), unsafe_allow_javascript=True)
+    st.html(alert_script(text, urgent=urgent, nonce=_t.time(), sound=SECTION_CHIME), unsafe_allow_javascript=True)
 
 
 def _current_trades():
