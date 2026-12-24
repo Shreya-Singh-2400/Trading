@@ -147,7 +147,8 @@ CSS = """
 .pos .verdict { font-weight: 800; font-size: 0.85rem; padding: 4px 10px; border-radius: 999px;
   color: var(--tone); border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent); }
 .pos .vbox { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-left: auto; }
-.pos .vmean { color: var(--muted); font-size: 0.72rem; font-style: italic; text-align: right; max-width: 220px; line-height: 1.25; }
+.pos .vmean { color: var(--muted); font-size: 0.72rem; font-style: italic; text-align: right; white-space: nowrap; line-height: 1.25; }
+@media (max-width: 520px) { .pos .vmean { white-space: normal; max-width: 200px; } }   /* phones: may wrap */
 .pos .meta { color: var(--muted); font-size: 0.84rem; margin: 2px 0 12px; }
 .pos .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
 .pos .row small { display: block; color: var(--muted); font-size: 0.74rem; }
