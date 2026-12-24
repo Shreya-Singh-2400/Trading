@@ -344,8 +344,8 @@ def stocks_page(provider, now, bell=None):
             st.markdown(f'<p class="sec-note">{escape(r["ai_status"])}</p>', unsafe_allow_html=True)
         mr = r.get("model")
         st.markdown('<p class="sec-note">' + (escape(f'{mr["message"]} Trained {mr["trained"]} on {mr.get("stocks", "?")} stocks.')
-                    if mr and mr.get("message") else "Stock model: not trained yet (runs with the 15:45 retrain, or "
-                    "python stock_model.py).") + "</p>", unsafe_allow_html=True)
+                    if mr and mr.get("message") else "Stock model: first training runs after the market closes (15:45 retrain task; the laptop must be on). "
+                    "Until then the grade uses the news and the trend before today only.") + "</p>", unsafe_allow_html=True)
         left, right = st.columns([1.2, 1], gap="medium")
         with left:
             st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
