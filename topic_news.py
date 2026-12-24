@@ -77,9 +77,34 @@ def _fetch(urls):
 
 def tone(title):
     t = f" {title.lower()} "
+    if ("gainers" in t and "losers" in t) or ("top gainers" in t and "top losers" in t):
+        return 0          # a list of both winners and losers says nothing about one stock
     up = sum(1 for w in UP_WORDS if re.search(rf"\b{re.escape(w)}", t))
     down = sum(1 for w in DOWN_WORDS if re.search(rf"\b{re.escape(w)}", t))
     return 1 if up > down else -1 if down > up else 0
+
+
+def _when(ts):
+    """'10:48' today, 'yesterday 10:48', or '22 Dec 12:42' (the feed's publish time, in IST)."""
+    if not ts:
+        return ""
+    t = datetime.fromtimestamp(ts, news.IST)
+    today = datetime.now(news.IST).date()
+    if t.date() == today:
+        return t.strftime("%H:%M")
+    if (today - t.date()).days == 1:
+        return t.strftime("yesterday %H:%M")
+    return t.strftime("%d %b %H:%M")
+
+
+def since_last_close(now):
+    """Epoch of the previous session's close (15:30 on the last weekday before today): news before it
+    was already traded in that session."""
+    from datetime import timedelta
+    d = now.date() - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return datetime(d.year, d.month, d.day, 15, 30, tzinfo=news.IST).timestamp()
 
 
 def _recent(items, hours=24, limit=40):
@@ -90,7 +115,7 @@ def _recent(items, hours=24, limit=40):
         if key in seen or (h.get("ts") and h["ts"] < cutoff):
             continue
         seen.add(key)
-        out.append({**h, "time": datetime.fromtimestamp(h["ts"], news.IST).strftime("%H:%M") if h.get("ts") else "",
+        out.append({**h, "time": _when(h.get("ts")),
                     "tone": tone(h["title"])})
     return out[:limit]
 

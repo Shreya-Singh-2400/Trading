@@ -17,6 +17,9 @@ ACTION = {"BUY_CALL": ("Buy call", "var(--call)"), "BUY_PUT": ("Buy put", "var(-
 CSS = """
 <style>
 .stApp::before { content: none !important; }   /* no index watermark on these pages */
+/* leftovers from Index F&O while this page draws */
+[data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-col_head, .pos, .ticket, .fc),
+.st-key-main_grid[data-stale="true"], .st-key-index_row[data-stale="true"] { display: none !important; }
 .sec-note { color: var(--muted); font-size: .86rem; margin: -.2rem 0 1rem; }
 .cmd { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; margin-bottom: 1rem;
   border-top: 3px solid var(--tone); container-type: inline-size; }
@@ -47,10 +50,28 @@ CSS = """
 .stk .act { font-weight: 900; color: var(--tone); }
 .stk .facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .86rem; margin: .35rem 0; font-variant-numeric: tabular-nums; }
 .stk .facts b { font-weight: 700; }
+.plan { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: .6rem 0 .3rem;
+  container-type: inline-size; }
+.plan > div { border: 1px solid var(--line); border-radius: 12px; padding: 7px 10px; font-variant-numeric: tabular-nums;
+  font-weight: 700; min-width: 0; }
+.plan > div.bad { border-color: color-mix(in srgb, var(--put) 55%, transparent); }
+.plan > div.good { border-color: color-mix(in srgb, var(--call) 45%, transparent); }
+.plan small { display: block; color: var(--muted); font-size: .72rem; font-weight: 500; }
+.plan em { display: block; color: var(--muted); font-size: .72rem; font-style: normal; font-weight: 400; line-height: 1.3; }
+@media (max-width: 1100px) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
 </style>
 """
+
+
+def _spark_line(pts, w=260, h=34):
+    lo, hi = min(pts), max(pts)
+    span = (hi - lo) or 1
+    xy = " ".join(f"{i * w / (len(pts) - 1):.1f},{h - (p - lo) / span * h:.1f}" for i, p in enumerate(pts))
+    col = "var(--call)" if pts[-1] >= pts[0] else "var(--put)"
+    return (f'<svg width="100%" height="{h}" viewBox="0 0 {w} {h}" preserveAspectRatio="none">'
+            f'<polyline fill="none" stroke="{col}" stroke-width="1.8" points="{xy}"/></svg>')
 
 
 def _tone_mark(t):
@@ -82,6 +103,23 @@ def _event_line(c):
             f'{escape(e["title"])} at {e["time"]:%a %H:%M}</span></div>')
 
 
+def _plan(x, unit_note="", exit_by="15:15"):
+    """Entry, stop, two targets and the exit rule, as a small grid."""
+    side = 1 if x.get("action") in ("BUY", "BUY_CALL") else -1
+    buy = "Buy" if x.get("action") in ("BUY", "BUY_CALL") else "Sell"
+    if x.get("action") in ("BUY_CALL", "BUY_PUT"):
+        buy = "Enter"
+    word = "above" if side > 0 else "below"
+    return html(
+        '<div class="plan">',
+        f'<div><small>{buy} now{escape(unit_note)}</small>₹{fmt(x["entry"])}<em>don\'t chase {word} ₹{fmt(x["chase"])}</em></div>',
+        f'<div class="bad"><small>Stop-loss</small>₹{fmt(x["stop"])}<em>exit at once if hit</em></div>',
+        f'<div class="good"><small>Target 1</small>₹{fmt(x["t1"])}<em>book half, move stop to entry</em></div>',
+        f'<div class="good"><small>Target 2</small>₹{fmt(x["target"])}<em>exit the rest; or by {exit_by}</em></div>',
+        "</div>",
+    )
+
+
 def commodity_card(c):
     if c.get("error"):
         return html(f'<div class="cmd" style="--tone:var(--muted)"><div class="top"><span class="nm">{escape(c["name"])}</span>'
@@ -89,10 +127,9 @@ def commodity_card(c):
                     f'<p class="sec-note">{escape(c["error"])}</p></div>')
     word, tone = ACTION[c["action"]]
     lv = ""
-    if c.get("stop"):
-        risk = abs(c["ltp"] - c["stop"])
-        lv = (f'<div class="lv"><div><small>Stop ({escape(c["name"].lower())})</small>{fmt(c["stop"])}</div>'
-              f'<div><small>Target</small>{fmt(c["target"])}</div><div><small>Risk to stop</small>{fmt(risk)}</div></div>')
+    if c.get("stop") and c.get("entry"):
+        lv = (_plan(c, f" ({c['name'].lower()} futures price)", exit_by="23:00")
+              + '<p class="sec-note">Levels are on the futures price; manage the option by them.</p>')
     opt = ""
     if c.get("option"):
         o = c["option"]
@@ -105,9 +142,11 @@ def commodity_card(c):
         f'<div class="cmd" style="--tone:{tone}">',
         f'<div class="top"><span class="nm">{escape(c["name"])}</span>'
         f'<span class="ct">{escape(str(c["contract"]))} · expires {escape(c["expiry"])} · as of {escape(c.get("asof", ""))}</span></div>',
+        (f'<div>{_spark_line(c["spark"])}</div>' if len(c.get("spark") or []) > 3 else ""),
         f'<div class="top"><span class="px">₹{fmt(c["ltp"])}</span><span class="chg">{_pct(c.get("chg_pct"))} vs yesterday</span></div>',
         f'<div class="facts"><span><small>Open</small>{fmt(c["open"])}</span><span><small>High</small>{fmt(c["high"])}</span>'
-        f'<span><small>Low</small>{fmt(c["low"])}</span><span><small>21-EMA (5 min)</small>{fmt(c["ema21"])}</span></div>',
+        f'<span><small>Low</small>{fmt(c["low"])}</span><span><small>From open</small>{_pct(c.get("from_open"))}</span>'
+        f'<span><small>Last 15 min</small>{_pct(c.get("mom15")) if c.get("mom15") is not None else "building…"}</span></div>',
         _event_line(c),
         f'<div class="verdict">{word}</div>',
         f'<div class="why">{escape(c["why"])}</div>',
@@ -120,10 +159,7 @@ def commodity_card(c):
 
 def stock_card(r):
     word, tone = ACTION.get(r.get("action") or "NO_TRADE")
-    lv = ""
-    if r.get("stop"):
-        lv = (f'<div class="facts"><span>Stop <b>{fmt(r["stop"])}</b> (today\'s {"low" if r["action"] == "BUY" else "high"})</span>'
-              f'<span>Target <b>{fmt(r["target"])}</b></span><span>Risk <b>{r["risk_pct"]:.1f}%</b></span></div>')
+    lv = _plan(r) if r.get("stop") and r.get("entry") else ""
     return html(
         f'<div class="stk" style="--tone:{tone}">',
         f'<div class="top"><span><span class="nm">{escape(r["symbol"])}</span><span class="co">{escape(r["name"])}</span></span>'
@@ -242,3 +278,14 @@ def stocks_page(provider, now):
                            f'{" · in the news" if m["headlines"] else ""}</span></li>' for m in r["movers"])
             st.markdown(f'<div class="stk" style="--tone:var(--line)"><ul>{rows}</ul></div>', unsafe_allow_html=True)
     _live()
+
+
+def prefetch(provider):
+    """Keep the Commodities and Stocks reads warm while you're on Index F&O (background, shared)."""
+    from data_provider import now_ist
+    now = now_ist()
+    mcx = markets.mcx_open(now)
+    nse = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+    for key in markets.COMMODITIES:
+        _bg(f"cmd_{key}", lambda key=key: markets.commodity(provider, key, now_ist()), max_age=55 if mcx else 900)
+    _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if nse else 900)

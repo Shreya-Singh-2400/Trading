@@ -1006,6 +1006,12 @@ _BRIEFS = _brief_store()
 @st.fragment(run_every=min(10, config.AUTO_REFRESH_SECONDS) if auto else None)
 def live_view():
     force = st.session_state.pop("force_refresh", False)
+    if provider.name != "dummy":
+        try:   # keep the Commodities and Stocks reads warm in the background, so those tabs open with data
+            import sections
+            sections.prefetch(provider)
+        except Exception:
+            pass
     # Everything that appears only sometimes (warnings, alert sounds) goes inside containers that are
     # always there. The positions section re-runs on its own every few seconds and finds its place by
     # position on the page: if an element came and went above it, it would draw into the wrong spot

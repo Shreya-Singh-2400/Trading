@@ -2,10 +2,11 @@
 Reads for the Commodities and Stocks sections: news + chart, a trade only when both agree.
 
 Commodities (MCX: crude oil, natural gas, gold, silver), nearest futures contract:
-  chart  up when price > 21-EMA, 9-EMA > 21-EMA and price above today's open (5-min candles); down mirrored
+  chart  up when price is 0.2%+ above today's open, in the top 35% of today's range and not lower than
+         15 min ago (Groww has no MCX candle history, so: live OHLC + our own minute-by-minute record)
   news   net tone of the last 8 h of headlines (topic_news.mood)
   trade  both up -> buy the near-the-money CALL option; both down -> PUT; otherwise no trade
-  levels stop beyond the last 6 five-minute candles' extreme (+0.25 ATR), target 1.5x the risk
+  levels stop at today's low (high), at most 1.5% away; target 1.5x the risk
 
 Stocks (NSE F&O stocks, intraday):
   news   headlines naming the company in the last 24 h, with their tone
@@ -32,6 +33,7 @@ COMMODITIES = {
 MCX_OPEN, MCX_CLOSE = (9, 0), (23, 30)
 REWARD_RISK = 1.5
 MAX_RISK_PCT = 3.0
+MAX_COMMODITY_RISK = 1.5     # stop at most 1.5% from the price (else the day's low / high)
 CACHE = Path(__file__).resolve().parent / ".cache"
 
 
@@ -45,67 +47,112 @@ def _atr(df, n=14):
     return float(tr.tail(n).mean())
 
 
+def levels(entry, stop, side):
+    """Entry, how far to chase, two targets and the exit plan for a trade (side +1 buy, -1 sell)."""
+    risk = abs(entry - stop)
+    return {"entry": entry, "chase": entry + side * 0.25 * risk, "t1": entry + side * risk,
+            "target": entry + side * REWARD_RISK * risk}
+
+
 def mcx_open(now):
     return now.weekday() < 5 and MCX_OPEN <= (now.hour, now.minute) < MCX_CLOSE
 
 
+TICKS = {}            # key -> [(epoch, price)]: our own minute-by-minute record (Groww has no MCX candles)
+
+
+def _ticks(key, now, ltp):
+    """Record today's price about once a minute (kept on disk for the day) and return the list."""
+    import time as _t
+    day = now.strftime("%Y-%m-%d")
+    path = CACHE / f"mcx_ticks_{key}_{day}.json"
+    t = TICKS.get(key)
+    if t is None:
+        try:
+            t = json.loads(path.read_text())
+        except (OSError, ValueError):
+            t = []
+        TICKS[key] = t
+    if ltp and (not t or _t.time() - t[-1][0] >= 50):
+        t.append([_t.time(), float(ltp)])
+        CACHE.mkdir(exist_ok=True)
+        path.write_text(json.dumps(t[-900:]))
+    return t
+
+
 def commodity(provider, key, now):
-    """Everything the Commodities card needs for one commodity, or {"error": ...}."""
+    """
+    Everything the Commodities card needs for one commodity, or {"error": ...}.
+    Groww's candle history covers only stocks and F&O, not MCX, so the chart read uses today's
+    open / high / low from Groww's live OHLC plus the last 15 minutes of our own price record.
+    """
+    import time as _t
     info = COMMODITIES[key]
     df_i = instruments.load(provider)
     fut, opts = instruments.mcx_contracts(df_i, key, now.date())
     if not fut:
         return {"key": key, "name": info["name"], "error": "Couldn't find its MCX futures contract in Groww's instrument list."}
-    sym, gsym = fut.get("trading_symbol"), fut.get("groww_symbol")
+    sym = fut.get("trading_symbol")
     out = {"key": key, "name": info["name"], "unit": info["unit"], "contract": sym,
            "expiry": str(fut.get("expiry_date"))[:10], "lot": fut.get("lot_size")}
+    bar, ltp, err = {}, None, None
     try:
-        c5 = provider.candles("MCX", "COMMODITY", gsym, 5, 6)
-    except Exception as exc:
-        return {**out, "error": f"Couldn't read its candles from Groww: {str(exc)[:120]}"}
-    if c5 is None or len(c5) < 30:
-        return {**out, "error": "Not enough candles yet."}
-    c5 = c5.copy()
-    c5["timestamp"] = pd.to_datetime(c5["timestamp"])
-    c5["date"] = c5["timestamp"].dt.date
-    days = sorted(c5["date"].unique())
-    today = c5[c5["date"] == days[-1]]
-    prev = c5[c5["date"] == days[-2]] if len(days) > 1 else None
-    try:
+        bar = provider.ohlc("COMMODITY", "MCX", [sym]).get(sym) or {}
         ltp = provider.ltps("COMMODITY", "MCX", [sym]).get(sym)
-    except Exception:
-        ltp = None
-    ltp = float(ltp or c5["close"].iloc[-1])
-    close = c5["close"]
-    e9, e21 = float(_ema(close, 9).iloc[-1]), float(_ema(close, 21).iloc[-1])
-    atr = _atr(c5)
-    o = float(today["open"].iloc[0])
-    pc = float(prev["close"].iloc[-1]) if prev is not None and len(prev) else None
-    chart = 1 if (ltp > e21 and e9 > e21 and ltp > o) else -1 if (ltp < e21 and e9 < e21 and ltp < o) else 0
+    except Exception as exc:
+        err = str(exc)[:120]
+    if not bar.get("open") or not ltp:          # fall back to the full quote (also has the day's OHLC)
+        try:
+            q = provider._call("get_quote", exchange="MCX", segment="COMMODITY", trading_symbol=sym) or {}
+            qo = q.get("ohlc") or {}
+            if isinstance(qo, str):
+                import ast
+                qo = ast.literal_eval(qo)
+            bar = {k: float(qo[k]) for k in ("open", "high", "low", "close") if isinstance(qo.get(k), (int, float))} or bar
+            ltp = ltp or q.get("last_price")
+        except Exception as exc:
+            err = err or str(exc)[:120]
+    if err and not ltp:
+        return {**out, "error": f"Couldn't read its price from Groww: {err}"}
+    if not ltp or not bar.get("open"):
+        return {**out, "error": "Groww has no live price for it right now (MCX opens at 9:00)."}
+    o, hi, lo = bar["open"], max(bar.get("high") or ltp, ltp), min(bar.get("low") or ltp, ltp)
+    pc = bar.get("close")                       # Groww's OHLC close = the previous session's close
+    ticks = _ticks(key, now, ltp)
+    ago = [p for ts, p in ticks if _t.time() - ts >= 15 * 60]
+    p15 = ago[-1] if ago else None
+    rng = hi - lo
+    pos = (ltp - lo) / rng if rng > 0 else 0.5
+    from_open = (ltp / o - 1) * 100
+    mom = None if p15 is None else (ltp / p15 - 1) * 100
+    up = from_open >= 0.2 and pos >= 0.65 and (mom is None or mom >= 0)
+    down = from_open <= -0.2 and pos <= 0.35 and (mom is None or mom <= 0)
+    chart = 1 if up else -1 if down else 0
     heads, news_err = topic_news.commodity(key)
     nside, nup, ndown = topic_news.mood(heads)
     try:
         nxt, live_ev, _ = topic_news.events_for(key, now)
     except Exception:
         nxt, live_ev = None, None
-    out.update(ltp=ltp, open=o, high=float(today["high"].max()), low=float(today["low"].min()), prev_close=pc,
-               chg_pct=(ltp / pc - 1) * 100 if pc else None, ema9=e9, ema21=e21, atr=atr,
-               chart=chart, news_side=nside, news_up=nup, news_down=ndown, headlines=heads[:8], news_error=news_err,
-               next_event=nxt, live_event=live_ev,
-               spark=[float(x) for x in close.tail(60)], asof=str(c5["timestamp"].iloc[-1] + pd.Timedelta(minutes=5))[11:16])
+    out.update(ltp=ltp, open=o, high=hi, low=lo, prev_close=pc, chg_pct=(ltp / pc - 1) * 100 if pc else None,
+               from_open=from_open, pos=pos, mom15=mom, chart=chart, news_side=nside, news_up=nup, news_down=ndown,
+               headlines=heads[:8], news_error=news_err, next_event=nxt, live_event=live_ev,
+               spark=[p for _, p in ticks[-90:]], asof=now.strftime("%H:%M"))
 
-    last6 = c5.tail(6)
     if chart == 1 and nside == 1:
-        action, stop = "BUY_CALL", float(last6["low"].min()) - 0.25 * atr
-        target = ltp + REWARD_RISK * (ltp - stop)
+        action, stop = "BUY_CALL", max(lo, ltp * (1 - MAX_COMMODITY_RISK / 100))
     elif chart == -1 and nside == -1:
-        action, stop = "BUY_PUT", float(last6["high"].max()) + 0.25 * atr
-        target = ltp - REWARD_RISK * (stop - ltp)
+        action, stop = "BUY_PUT", min(hi, ltp * (1 + MAX_COMMODITY_RISK / 100))
     else:
-        action, stop, target = "NO_TRADE", None, None
+        action, stop = "NO_TRADE", None
+    lv = levels(ltp, stop, 1 if action == "BUY_CALL" else -1) if stop else {}
+    target = lv.get("target")
+    out.update(lv)
     why = _commodity_why(chart, nside, nup, ndown)
     if live_ev and action != "NO_TRADE":     # prices jump both ways around big scheduled data
         action, stop, target = "NO_TRADE", None, None
+        for k in ("entry", "chase", "t1"):
+            out.pop(k, None)
         why = (f"Sitting out: {live_ev['currency']} {live_ev['title']} at {live_ev['time']:%H:%M} "
                f"({'in' if live_ev['minutes'] > 0 else 'was'} {abs(live_ev['minutes']):.0f} min"
                f"{'' if live_ev['minutes'] > 0 else ' ago'}). " + why)
@@ -127,8 +174,9 @@ def commodity(provider, key, now):
 
 
 def _commodity_why(chart, nside, nup, ndown):
-    c = {1: "the chart is rising (above its 21-EMA and today's open)", -1: "the chart is falling (below its 21-EMA and "
-         "today's open)", 0: "the chart has no clear direction"}[chart]
+    c = {1: "the price is rising (above today's open, near the day's high, up over 15 min)",
+         -1: "the price is falling (below today's open, near the day's low, down over 15 min)",
+         0: "the price has no clear direction today"}[chart]
     n = (f"news leans up ({nup} up vs {ndown} down headlines, last 8 h)" if nside == 1 else
          f"news leans down ({ndown} down vs {nup} up headlines, last 8 h)" if nside == -1 else
          f"news is mixed ({nup} up, {ndown} down)" if (nup or ndown) else "no clear news")
@@ -145,7 +193,9 @@ def _commodity_why(chart, nside, nup, ndown):
 
 GENERIC = {"tata", "bajaj", "adani", "hindustan", "state", "bank", "indian", "bharat", "national", "united", "power",
            "the", "ultratech", "jsw", "hdfc", "icici", "axis", "kotak", "larsen", "mahindra", "bharti", "aditya",
-           "godrej", "sun", "torrent", "dr", "dr.", "max", "page", "zydus", "apollo"}
+           "godrej", "sun", "torrent", "dr", "dr.", "max", "page", "zydus", "apollo",
+           # ordinary words that are also the first word of a company name ("Asian markets" isn't Asian Paints)
+           "asian", "oil", "central", "union", "global", "life", "home", "eternal", "great", "info", "punjab"}
 STOP_WORDS = {"limited", "ltd", "ltd.", "india", "industries", "corporation", "company", "co", "enterprises", "and", "&"}
 
 
@@ -205,6 +255,9 @@ def stocks(provider, now):
     except Exception as exc:
         filings, filings_err = [], str(exc)[:120]
     heads = heads + filings
+    # Only news since the last close counts for today's trades: older news was already traded yesterday
+    cutoff = topic_news.since_last_close(now)
+    heads = [h for h in heads if not h.get("ts") or h["ts"] >= cutoff]
     mentions = {}
     for s in syms:
         pats = _patterns(s, names.get(s, s))
@@ -230,12 +283,8 @@ def stocks(provider, now):
                "from_open": from_open, "chg_pct": (ltp / pc - 1) * 100 if pc else None, "chart": chart,
                "news_side": nside, "headlines": hits[:3]}
         if chart and chart == nside:
-            if chart == 1:
-                stop = lo
-                row.update(action="BUY", stop=stop, target=ltp + REWARD_RISK * (ltp - stop))
-            else:
-                stop = hi
-                row.update(action="SELL", stop=stop, target=ltp - REWARD_RISK * (stop - ltp))
+            stop = lo if chart == 1 else hi
+            row.update(action="BUY" if chart == 1 else "SELL", stop=stop, **levels(ltp, stop, chart))
             row["risk_pct"] = abs(ltp - stop) / ltp * 100
         rows.append(row)
     for r in rows:                     # stop more than 3% away: too wide for an intraday trade

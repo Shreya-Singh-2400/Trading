@@ -368,6 +368,9 @@ CSS = """
    made it look frozen right when you were about to press a button */
 [data-stale="true"], .stale-element, [data-testid="stAppViewBlockContainer"] [data-stale="true"] *
   { opacity: 1 !important; transition: none !important; }
+/* Switching tabs: leftovers from the other section are hidden at once instead of lingering unstyled */
+[data-stale="true"]:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty),
+.stale-element:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty) { display: none !important; }
 .movers { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px;
   margin: .6rem 0 1rem; }
 .movers .mv-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; font-size: .95rem; }
