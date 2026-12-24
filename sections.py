@@ -64,6 +64,8 @@ CSS = """
 @media (max-width: 1100px) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 [class*="st-key-secrefresh_"] { justify-content: flex-start; margin: -.4rem 0 .8rem; width: auto; }
 [class*="st-key-secrefresh_"] [class*="st-key-refresh_btn"] { width: auto; flex: 0 0 auto; }
+.pos .deadline { color: var(--wait); font-size: .72rem; font-weight: 700; border: 1px dashed color-mix(in srgb, var(--wait) 55%, transparent);
+  border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
 </style>
@@ -418,8 +420,6 @@ def _my_positions(provider, kind):
     for i, p in enumerate(pos):
         v = p.get("verdict") or "HOLD"
         word, tone = VERDICT_STYLE.get(v, ("Hold", "var(--muted)"))
-        if v == "EXIT_BY_CLOSE" and kind == "commodities":
-            word = "Exit by 23:15"
         pnl = p.get("pnl")
         pc = "var(--call)" if (pnl or 0) > 0 else "var(--put)" if (pnl or 0) < 0 else "var(--muted)"
         qty = p["quantity"]
@@ -455,7 +455,9 @@ def _my_positions(provider, kind):
         body = (f'<div class="pos mine" style="--tone:{tone}">'
                 f'<div class="head"><span class="name">{escape(name)}</span><span class="vbox">'
                 f'<span class="verdict" title="{escape(VERDICT_HELP.get(v, ""))}">{word}</span>'
-                f'<em class="vmean">{escape(VERDICT_SHORT.get(v, ""))}</em></span></div>'
+                f'<em class="vmean">{escape(VERDICT_SHORT.get(v, ""))}</em>'
+                + (f'<span class="deadline">Out by {p["deadline"]} today · {escape(p.get("ahead", ""))}</span>' if p.get("deadline") else "")
+                + '</span></div>'
                 f'<div class="meta">{escape(meta)}</div>'
                 '<div class="row">'
                 f'<div><small>{"Bought" if qty > 0 else "Sold"}</small><strong>{abs(qty):,.0f}</strong></div>'
@@ -465,7 +467,8 @@ def _my_positions(provider, kind):
                 + (f'{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)' if pnl is not None else "–")
                 + '</strong></div></div>' + lvl
                 + f'<p class="sec-note" style="margin:6px 0 0"><b style="color:{tone}">{word}:</b> {escape(p.get("why", ""))}</p>'
-                + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Time decay:</b> {escape(p["decay"])}</p>'
+                + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Before {escape(p.get("ahead", "the cut-off").replace(" ahead", ""))}:</b> no need to exit now, '
+                   f'but be out by {p.get("deadline") or "the cut-off"} today. {escape(p["decay"])}</p>'
                    if p.get("decay") else "")
                 + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])} '
                    + ("Premiums are estimates from the option's current price (Black-Scholes, today's implied volatility).</p>" if p.get("prem") else "</p>") if p.get("ref_note") else "")
