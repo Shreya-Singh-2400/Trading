@@ -210,8 +210,9 @@ section = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], key="se
 if section != "Index F&O":
     import sections
     st.session_state.pop("index_pick", None)     # re-seeded from index_choice when Index F&O opens again
-    st.markdown(ui.index_theme("COMMODITIES" if section == "Commodities" else "STOCKS"), unsafe_allow_html=True)
-    st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)
+    with st.container(key="page_css"):
+        st.markdown(ui.index_theme("COMMODITIES" if section == "Commodities" else "STOCKS"), unsafe_allow_html=True)
+        st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)
     if provider.name == "dummy":
         st.info("Commodities and Stocks need live Groww data (DATA_MODE=groww).")
     elif section == "Commodities":
@@ -244,12 +245,13 @@ with st.container(key="index_row"):
         st.session_state["index_choice"] = symbol
 
 
-# A different background per index, so it's obvious which one you're looking at
-st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
-st.markdown(ui.INDEX_ONLY_CSS, unsafe_allow_html=True)
-
-st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
-st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump
+# A different background per index, so it's obvious which one you're looking at. These only add styles
+# and scripts, so they sit in a hidden box (each would otherwise add a gap above the "Updated" line)
+with st.container(key="page_css"):
+    st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
+    st.markdown(ui.INDEX_ONLY_CSS, unsafe_allow_html=True)
+    st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
+    st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump
 pause_box = st.container()   # always there, so the live sections below keep their place
 if not auto:
     pause_box.warning("Live updates are paused: positions, stops and alerts aren't being checked. "
