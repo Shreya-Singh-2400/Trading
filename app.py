@@ -182,6 +182,24 @@ st.sidebar.caption(
 
 st.markdown(ui.brand(provider.name), unsafe_allow_html=True)
 
+# Sections, like Groww's tabs: index options, MCX commodities, F&O stocks
+SECTIONS = ["Index F&O", "Commodities", "Stocks"]
+if st.session_state.get("section") not in SECTIONS:
+    st.session_state.pop("section", None)
+section = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], key="section",
+                               label_visibility="collapsed", width="stretch") or SECTIONS[0]
+if section != "Index F&O":
+    import sections
+    st.markdown(ui.index_theme("NIFTY"), unsafe_allow_html=True)
+    st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)
+    if provider.name == "dummy":
+        st.info("Commodities and Stocks need live Groww data (DATA_MODE=groww).")
+    elif section == "Commodities":
+        sections.commodities_page(provider, now_ist())
+    else:
+        sections.stocks_page(provider, now_ist())
+    st.stop()
+
 with st.container(key="index_row"):
     pick, again = st.columns([10, 1], vertical_alignment="center")
 

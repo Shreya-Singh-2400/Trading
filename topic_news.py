@@ -1,0 +1,189 @@
+"""
+Headlines for the Commodities and Stocks sections, with a simple word-based tone:
+  +1 a headline that usually pushes the price up, -1 one that usually pushes it down, 0 unclear.
+
+The tone is a rule of thumb from the words in the headline, not a prediction. A trade is only
+suggested when the chart agrees with the news (see markets.py).
+"""
+
+import re
+import time
+from datetime import datetime
+from urllib.parse import quote_plus
+
+import news
+
+FEEDS = {
+    "CRUDEOIL": "crude oil OR Brent OR WTI OR OPEC OR oil prices",
+    # world events that move oil: Trump / Iran / Gulf shipping / Russia sanctions
+    "CRUDEOIL_WORLD": "Trump oil OR Trump Iran OR Iran oil OR Hormuz OR Houthi tanker OR Russia oil sanctions OR Saudi oil",
+    "NATURALGAS": "natural gas prices OR Henry Hub OR LNG",
+    "GOLD": "gold price OR gold prices OR bullion",
+    "SILVER": "silver price OR silver prices",
+    "STOCKS": "NSE stocks OR Sensex Nifty stocks OR shares surge OR shares fall",
+}
+STOCK_FEEDS = [
+    ("Economic Times", "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms"),
+    ("Moneycontrol", "https://www.moneycontrol.com/rss/buzzingstocks.xml"),
+    ("Moneycontrol", "https://www.moneycontrol.com/rss/latestnews.xml"),
+]
+
+UP_WORDS = ["surge", "surges", "jump", "jumps", "rally", "rallies", "soar", "soars", "gain", "gains", "rise", "rises",
+            "climb", "climbs", "spike", "highest", "record high", "upgrade", "beats", "wins order", "bags order",
+            "order win", "buyback", "bonus", "dividend", "approval", "outperform", "strong demand", "supply cut",
+            "output cut", "production cut", "sanctions", "attack", "strike on", "disruption", "tension", "escalat",
+            "safe haven", "rate cut", "weaker dollar", "dollar falls", "inventory draw", "stockpile draw", "cold snap",
+            "heatwave", "upper circuit", "52-week high", "blockade", "tankers hit", "tanker attack", "seized",
+            "drone strike", "missile", "shut", "outage"]
+DOWN_WORDS = ["fall", "falls", "drop", "drops", "slump", "slumps", "plunge", "plunges", "slide", "slides", "decline",
+              "declines", "ease", "eases", "tumble", "tumbles", "lowest", "downgrade", "misses", "loss", "probe",
+              "raid", "penalty", "fraud", "resigns", "glut", "surplus", "inventory build", "stockpile build",
+              "crude inventories rise", "no immediate plan", "ceasefire", "peace", "truce", "stronger dollar",
+              "dollar rises", "rate hike", "output hike", "production increase", "mild weather", "lower circuit",
+              "52-week low", "weak demand", "sell-off", "selloff"]
+# Headlines where a word means the opposite for this commodity
+FLIP_FOR = {"GOLD": [], "SILVER": []}
+
+
+def _google(q):
+    return ("https://news.google.com/rss/search?q=" + quote_plus(q + " when:1d") + "&hl=en-IN&gl=IN&ceid=IN:en")
+
+
+def _fetch(urls):
+    import email.utils
+    import xml.etree.ElementTree as ET
+    import requests
+    items, errors = [], []
+    for source, url in urls:
+        try:
+            r = requests.get(url, headers=news.UA, timeout=10)
+            r.raise_for_status()
+            for it in ET.fromstring(r.content).iter("item"):
+                title = (it.findtext("title") or "").strip()
+                if not title:
+                    continue
+                when = it.findtext("pubDate")
+                try:
+                    ts = email.utils.parsedate_to_datetime(when).timestamp() if when else None
+                except (TypeError, ValueError):
+                    ts = None
+                items.append({"source": source, "title": title, "link": (it.findtext("link") or "").strip(), "ts": ts})
+        except Exception as exc:
+            errors.append(f"{source}: {str(exc)[:80]}")
+    if not items:
+        raise RuntimeError("; ".join(errors) or "no headlines")
+    return items
+
+
+def tone(title):
+    t = f" {title.lower()} "
+    up = sum(1 for w in UP_WORDS if re.search(rf"\b{re.escape(w)}", t))
+    down = sum(1 for w in DOWN_WORDS if re.search(rf"\b{re.escape(w)}", t))
+    return 1 if up > down else -1 if down > up else 0
+
+
+def _recent(items, hours=24, limit=40):
+    cutoff = time.time() - hours * 3600
+    seen, out = set(), []
+    for h in sorted(items or [], key=lambda h: h.get("ts") or 0, reverse=True):
+        key = h["title"].lower()[:70]
+        if key in seen or (h.get("ts") and h["ts"] < cutoff):
+            continue
+        seen.add(key)
+        out.append({**h, "time": datetime.fromtimestamp(h["ts"], news.IST).strftime("%H:%M") if h.get("ts") else "",
+                    "tone": tone(h["title"])})
+    return out[:limit]
+
+
+def commodity(key):
+    """(headlines with tone, error) for one commodity. Refreshed at most every 10 minutes.
+    Crude also gets world news that moves oil (Trump, Iran, Gulf shipping, sanctions)."""
+    urls = [("Google News", _google(FEEDS[key]))]
+    if f"{key}_WORLD" in FEEDS:
+        urls.append(("Google News (world)", _google(FEEDS[f"{key}_WORLD"])))
+    data, err, _ = news._cached(f"news_{key.lower()}", 600, lambda: _fetch(urls))
+    return _recent(data, 24, 15), err
+
+
+def stocks():
+    """(headlines with tone, error) about Indian stocks. Refreshed at most every 10 minutes."""
+    data, err, _ = news._cached("news_stocks", 600,
+                                lambda: _fetch(STOCK_FEEDS + [("Google News", _google(FEEDS["STOCKS"]))]))
+    return _recent(data, 24, 120), err
+
+
+def mood(headlines, last_hours=8):
+    """Net tone of the recent headlines: (+1/-1/0, up count, down count)."""
+    cutoff = time.time() - last_hours * 3600
+    recent = [h for h in headlines if not h.get("ts") or h["ts"] >= cutoff]
+    up = sum(1 for h in recent if h["tone"] > 0)
+    down = sum(1 for h in recent if h["tone"] < 0)
+    side = 1 if up >= down + 2 or (up and not down) else -1 if down >= up + 2 or (down and not up) else 0
+    return side, up, down
+
+
+# ============================================================
+# Scheduled events (Forex Factory) and NSE company filings
+# ============================================================
+
+EVENT_WORDS = {
+    "CRUDEOIL": ["crude oil inventories", "opec", "eia", "api weekly"],
+    "NATURALGAS": ["natural gas storage"],
+    "GOLD": [],
+    "SILVER": [],
+}
+BEFORE_MIN, AFTER_MIN = news.EVENT_BEFORE_MIN, news.EVENT_AFTER_MIN
+
+
+def events_for(key, now):
+    """(next relevant event within 24 h, the one inside the no-trade window or None), from Forex Factory.
+    Relevant: the commodity's own reports (e.g. US crude inventories) and every high-impact US event."""
+    raw, err, _ = news._cached("ff_calendar", 3600, news._fetch_ff)
+    evs = news.economic_events(raw, now)
+    words = EVENT_WORDS.get(key, [])
+    rel = [e for e in evs if any(w in (e["title"] or "").lower() for w in words)
+           or (e["currency"] == "USD" and e["impact"] == "High")]
+    nxt, live = None, None
+    for e in rel:
+        mins = (e["time"] - now).total_seconds() / 60
+        if -AFTER_MIN <= mins <= BEFORE_MIN and live is None:
+            live = {**e, "minutes": mins}
+        if 0 <= mins <= 24 * 60 and nxt is None:
+            nxt = {**e, "minutes": mins}
+    return nxt, live, err
+
+
+NSE_ALL = "https://www.nseindia.com/api/corporate-announcements?index=equities"
+
+
+def _fetch_filings():
+    s = news._nse_session()
+    r = s.get(NSE_ALL, timeout=10)
+    r.raise_for_status()
+    out = []
+    for a in (r.json() or [])[:300]:
+        sym = (a.get("symbol") or "").upper()
+        desc = (a.get("desc") or "").strip()
+        text = (a.get("attchmntText") or "").strip()
+        if not sym or not (desc or text):
+            continue
+        ts = None
+        for k in ("an_dt", "sort_date"):
+            try:
+                ts = datetime.strptime(str(a.get(k))[:20].strip(), "%d-%b-%Y %H:%M:%S").replace(tzinfo=news.IST).timestamp()
+                break
+            except (TypeError, ValueError):
+                try:
+                    ts = datetime.strptime(str(a.get(k))[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=news.IST).timestamp()
+                    break
+                except (TypeError, ValueError):
+                    continue
+        title = f"{sym}: {desc}" + (f" ({text[:140]})" if text and text.lower() != desc.lower() else "")
+        out.append({"source": "NSE filing", "title": title, "link": a.get("attchmntFile") or "", "ts": ts, "symbol": sym})
+    return out
+
+
+def nse_filings():
+    """(latest company announcements filed on NSE, error). Refreshed at most every 15 minutes."""
+    data, err, _ = news._cached("nse_filings", 900, _fetch_filings)
+    return _recent(data, 24, 300), err
