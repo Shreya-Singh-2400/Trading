@@ -138,6 +138,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
                 reasons_exit.append(f"The {names.get(key, key)} signal now says {'buy put' if bullish else 'buy call'}.")
             elif action == mine:
                 reasons_hold.append(f"The {names.get(key, key)} signal agrees ({'buy call' if bullish else 'buy put'}).")
+                item.setdefault("signal_backed", names.get(key, key))
             elif lean == ("BEARISH" if bullish else "BULLISH") and key != "forecast":
                 # the forecast's lean only counts once it gives a real signal: without a proven edge it's a coin flip
                 leans.append(f"The {names.get(key, key)} read is leaning {'put' if bullish else 'call'}.")
