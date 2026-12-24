@@ -521,7 +521,7 @@ CSS = """
 }
 @media (max-width: 520px) { .st-key-col_left .pos .row { grid-template-columns: repeat(2, 1fr); } }
 /* Buy button sits inside the bottom-right of its contract card */
-.ticket.has-buy { padding-bottom: 4.2rem; margin-bottom: 0; }
+.ticket.has-buy { padding-bottom: 5.2rem; margin-bottom: 0; }   /* room for the button below the contract name */
 [class*="st-key-buyin_"] { margin: -4.6rem 18px 1.1rem auto; width: max-content; max-width: calc(100% - 36px);
   position: relative; z-index: 3; }
 [class*="st-key-buyin_"] button { border-color: var(--call); background: rgba(46,204,143,.12); }
