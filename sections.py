@@ -168,6 +168,8 @@ def stock_card(r):
         f'<span class="act">{word if r.get("action") else ""}</span></div>',
         f'<div class="facts"><span>₹<b>{fmt(r["ltp"])}</b></span><span>from open {_pct(r["from_open"])}</span>'
         f'<span>vs yesterday {_pct(r.get("chg_pct"))}</span><span>day {fmt(r["low"])} – {fmt(r["high"])}</span></div>',
+        (f'<div class="facts" style="color:var(--wait)">The news is from before yesterday\'s close: the market may '
+         "already have priced it in, so treat this trade as weaker.</div>" if r.get("old_news_only") and r.get("action") else ""),
         lv,
         (f'<div class="facts" style="color:var(--muted)">{escape(r["note"])}</div>' if r.get("note") else ""),
         _heads(r.get("headlines"), 3),
@@ -254,7 +256,7 @@ def stocks_page(provider, now):
     st.markdown(CSS, unsafe_allow_html=True)
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
-                "company (or its NSE filing) and today's chart point the same way; stop at today's low (high), target 1.5× "
+                "company (or its NSE filing) from the last 24 h and today's chart point the same way; stop at today's low (high), target 1.5× "
                 f'the risk. {"Updates every minute." if open_ else "Market closed: this is the last session."} '
                 "Place orders in the Groww app.</p>", unsafe_allow_html=True)
 

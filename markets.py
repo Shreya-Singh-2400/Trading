@@ -255,9 +255,12 @@ def stocks(provider, now):
     except Exception as exc:
         filings, filings_err = [], str(exc)[:120]
     heads = heads + filings
-    # Only news since the last close counts for today's trades: older news was already traded yesterday
-    cutoff = topic_news.since_last_close(now)
-    heads = [h for h in heads if not h.get("ts") or h["ts"] >= cutoff]
+    # News from the last 24 h counts; anything before the previous close is marked, because the
+    # market may already have traded it in yesterday's session
+    last_close = topic_news.since_last_close(now)
+    day_ago = now.timestamp() - 24 * 3600
+    heads = [dict(h, before_close=bool(h.get("ts") and h["ts"] < last_close))
+             for h in heads if not h.get("ts") or h["ts"] >= day_ago]
     mentions = {}
     for s in syms:
         pats = _patterns(s, names.get(s, s))
@@ -279,7 +282,8 @@ def stocks(provider, now):
         up = sum(1 for h in hits if h["tone"] > 0)
         down = sum(1 for h in hits if h["tone"] < 0)
         nside = 1 if up > down else -1 if down > up else 0
-        row = {"symbol": s, "name": names.get(s, s), "ltp": ltp, "open": o, "high": hi, "low": lo, "pos": pos,
+        row = {"old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
+               "symbol": s, "name": names.get(s, s), "ltp": ltp, "open": o, "high": hi, "low": lo, "pos": pos,
                "from_open": from_open, "chg_pct": (ltp / pc - 1) * 100 if pc else None, "chart": chart,
                "news_side": nside, "headlines": hits[:3]}
         if chart and chart == nside:
