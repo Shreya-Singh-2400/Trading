@@ -1061,15 +1061,15 @@ def live_view():
     )
     line = ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open)
     cut = line.index("</p>") + 4
-    # Refresh sits at the end of the "Updated …" line, the same as on Commodities and Stocks
+    # Refresh sits at the start of the "Updated …" line, the same as on Commodities and Stocks
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="asof_row"):
-        st.markdown(line[:cut].replace('<p class="asof">', '<p class="asof" style="margin:0">'), unsafe_allow_html=True)
         if st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now"):
             # A flag, not an argument: the live section re-runs on its own every few seconds and
             # Streamlit re-uses the arguments of the last full run, so passing "refresh=True" made
             # every later re-run read Groww again in the foreground (slow, and the tabs lagged).
             st.session_state["force_refresh"] = True
             st.rerun(scope="fragment")
+        st.markdown(line[:cut].replace('<p class="asof">', '<p class="asof" style="margin:0">'), unsafe_allow_html=True)
     if line[cut:]:
         st.markdown(line[cut:], unsafe_allow_html=True)
 
