@@ -425,6 +425,8 @@ def _my_positions(provider, kind):
                 + (f'{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)' if pnl is not None else "–")
                 + '</strong></div></div>' + lvl
                 + f'<p class="sec-note" style="margin:6px 0 0"><b style="color:{tone}">{word}:</b> {escape(p.get("why", ""))}</p>'
+                + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Time decay:</b> {escape(p["decay"])}</p>'
+                   if p.get("decay") else "")
                 + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])} '
                    + ("Premiums are estimates from the option's current price (Black-Scholes, today's implied volatility).</p>" if p.get("prem") else "</p>") if p.get("ref_note") else "")
                 + '<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">Exit or set a stop-loss in the Groww app.</p></div>')

@@ -18,6 +18,7 @@ import json
 import time
 from pathlib import Path
 
+import decay
 import instruments
 import markets
 
@@ -246,12 +247,23 @@ def read(provider, kind, now):
         if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry"):
             for nm, lvl in (("stop", stop), ("t1", lv["t1"]), ("target", lv["target"]), ("entry", entry)):
                 prem[nm] = premium_at(p_now, u, lvl, float(it["strike"]), it["expiry"], it["type"], now)
+        # Time decay near expiry: what holding to the next session costs if the price stays put
+        dnote, o = "", None
+        if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry") and bought:
+            o = decay.overnight(p_now, u, float(it["strike"]), it["expiry"], it["type"], now,
+                                close_hm=(15, 30) if kind == "stocks" else (23, 30))
+            dnote = decay.warning(o, "call" if it["type"] == "CE" else "put")
+        cut = (15, 0) if kind == "stocks" else (23, 0)
+        if dnote and v in ("HOLD", "TIGHTEN", "CONSIDER_EXIT") and (now.hour, now.minute) >= cut and o["loss_pct"] >= 25:
+            v, why = "EXIT", (f"Exit by {'15:15' if kind == 'stocks' else '23:15'}: don't carry it. " + dnote)
         if v == "HOLD" and prem.get("t1") is not None and prem.get("stop") is not None:
             kind_ = "call" if it["type"] == "CE" else "put"
             why = (f"Book half when the {kind_} reaches about ₹{prem['t1']:,.2f} ({name} {'above' if side > 0 else 'below'} "
                    f"{lv['t1']:,.2f}); exit if it drops to about ₹{prem['stop']:,.2f} ({name} "
                    f"{'below' if side > 0 else 'above'} {stop:,.2f}).")
-        pos.update(verdict=v, why=why, prem=prem, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
+        if dnote and v != "EXIT":
+            why += f" Plan to be out by {'15:15' if kind == 'stocks' else '23:15'} today."
+        pos.update(verdict=v, why=why, prem=prem, decay=dnote if v != "EXIT" else "", entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
                    ref_note=(None if it["type"] in ("EQ", "FUT") else
                              f"Levels are on {name}'s price; {entry:,.2f} was its price when the dashboard first saw this position."))
         out.append(pos)
