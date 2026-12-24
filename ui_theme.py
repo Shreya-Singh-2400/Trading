@@ -368,9 +368,6 @@ CSS = """
    made it look frozen right when you were about to press a button */
 [data-stale="true"], .stale-element, [data-testid="stAppViewBlockContainer"] [data-stale="true"] *
   { opacity: 1 !important; transition: none !important; }
-/* Switching tabs: leftovers from the other section are hidden at once instead of lingering unstyled */
-[data-stale="true"]:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty),
-.stale-element:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty) { display: none !important; }
 .movers { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px;
   margin: .6rem 0 1rem; }
 .movers .mv-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; font-size: .95rem; }
@@ -1882,7 +1879,7 @@ def full_analysis(overall, timeframes):
 
 
 INDEX_THEMES = {
-    # Commodities: copper (oil, metals); Stocks: indigo. Not green / red (profit / loss) and not NIFTY's blue
+    # Commodities: copper (oil, metals); Stocks: orchid (pink-purple). Not green / red (profit / loss) and not NIFTY's blue
     "COMMODITIES": {
         "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(251, 146, 60, 0.22), transparent 62%),"
                "radial-gradient(900px 520px at 108% 6%, rgba(234, 179, 8, 0.14), transparent 60%),"
@@ -1891,11 +1888,11 @@ INDEX_THEMES = {
         "accent": "#FB923C", "rgb": "251,146,60",
     },
     "STOCKS": {
-        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(99, 102, 241, 0.26), transparent 62%),"
-               "radial-gradient(900px 520px at 108% 6%, rgba(244, 114, 182, 0.10), transparent 60%),"
-               "radial-gradient(800px 600px at 50% 115%, rgba(79, 70, 229, 0.10), transparent 60%),"
-               "linear-gradient(180deg, #10112A 0%, #0B0C1F 100%)"),
-        "accent": "#818CF8", "rgb": "129,140,248",
+        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(217, 70, 239, 0.24), transparent 62%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(244, 114, 182, 0.14), transparent 60%),"
+               "radial-gradient(800px 600px at 50% 115%, rgba(192, 38, 211, 0.10), transparent 60%),"
+               "linear-gradient(180deg, #1C0F22 0%, #130A18 100%)"),
+        "accent": "#E879F9", "rgb": "232,121,249",
     },
     # Green and red are kept for profit / loss only, so neither index uses them for its look
     "NIFTY": {
@@ -2571,3 +2568,11 @@ def other_positions(rows, symbol):
         "font-variant-numeric: tabular-nums; } .other-pos .op-pl { text-align: right; font-variant-numeric: tabular-nums; "
         "white-space: nowrap; }</style>",
     )
+
+
+# Only on Index F&O: leftovers from the Commodities / Stocks tabs are hidden at once instead of lingering
+# unstyled. (Not global: on those tabs it hid their own cards for a moment on every refresh: the blinking.)
+INDEX_ONLY_CSS = """<style>
+[data-stale="true"]:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty),
+.stale-element:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty) { display: none !important; }
+</style>"""

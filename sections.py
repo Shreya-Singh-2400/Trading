@@ -243,6 +243,7 @@ def commodities_page(provider, now):
         from data_provider import now_ist
         first = not markets.instruments.CACHE.exists()
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
+        alert_new_trades()
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
             name = markets.COMMODITIES[key]["name"]
@@ -266,6 +267,7 @@ def stocks_page(provider, now):
     def _live():
         from data_provider import now_ist
         _refresh_row(["stocks"], "stk")
+        alert_new_trades()
         r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
         if r is None:
             first = not markets.instruments.CACHE.exists()
@@ -313,3 +315,61 @@ def prefetch(provider):
     for key in markets.COMMODITIES:
         _bg(f"cmd_{key}", lambda key=key: markets.commodity(provider, key, now_ist()), max_age=55 if mcx else 900)
     _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if nse else 900)
+
+
+# ============================================================
+# Alerts: a new Commodities / Stocks trade -> toast, sound, desktop notification and a bell entry
+# ============================================================
+
+def _alert(text, urgent=False):
+    import time as _t
+    from ui_theme import alert_script
+    log = st.session_state.setdefault("alert_log", [])
+    log.insert(0, (_t.strftime("%H:%M:%S"), text))
+    del log[20:]
+    st.toast(text, icon=":material/notifications_active:", duration="long")
+    st.html(alert_script(text, urgent=urgent, nonce=_t.time()), unsafe_allow_javascript=True)
+
+
+def _current_trades():
+    """{key: message} for every trade the Commodities and Stocks reads suggest right now."""
+    j = _jobs()
+    out = {}
+    for key in markets.COMMODITIES:
+        c = (j["res"].get(f"cmd_{key}") or (0, None))[1] or {}
+        if c.get("action") in ("BUY_CALL", "BUY_PUT"):
+            word = "buy call" if c["action"] == "BUY_CALL" else "buy put"
+            out[f"cmd|{key}|{c['action']}"] = (f"{c['name']}: {word} (news and chart agree), {c['contract']} "
+                                               f"at ₹{fmt(c['ltp'])}, stop ₹{fmt(c['stop'])}.")
+    r = (j["res"].get("stocks") or (0, None))[1] or {}
+    for t in r.get("trades") or []:
+        out[f"stk|{t['symbol']}|{t['action']}"] = (f"{t['symbol']}: {'buy' if t['action'] == 'BUY' else 'sell'} intraday "
+                                                   f"at ₹{fmt(t['ltp'])}, stop ₹{fmt(t['stop'])}, target ₹{fmt(t['target'])}.")
+    return out
+
+
+def alert_new_trades():
+    """Alert once for each new Commodities / Stocks trade (call it on every page refresh)."""
+    import time as _t
+    day = _t.strftime("%Y-%m-%d")
+    seen = st.session_state.get("sec_seen")
+    if not seen or seen.get("day") != day:
+        seen = st.session_state["sec_seen"] = {"day": day, "keys": set(), "primed": set()}
+    now = _current_trades()
+    j = _jobs()
+    for part, keys in (("cmd", [f"cmd_{k}" for k in markets.COMMODITIES]), ("stk", ["stocks"])):
+        if part in seen["primed"] or not all(k in j["res"] for k in keys):
+            continue
+        # First full read of the day on this screen: one summary instead of a burst of alerts
+        seen["primed"].add(part)
+        mine = [m for k, m in now.items() if k.startswith(part)]
+        seen["keys"].update(k for k in now if k.startswith(part))
+        if mine:
+            what = "Commodities" if part == "cmd" else "Stocks"
+            _alert(f"{what}: {len(mine)} trade{'s' if len(mine) > 1 else ''} now. " + " ".join(mine[:2])
+                   + (" …" if len(mine) > 2 else ""))
+    for k, msg in now.items():
+        part = k.split("|")[0]
+        if part in seen["primed"] and k not in seen["keys"]:
+            seen["keys"].add(k)
+            _alert("New: " + msg, urgent=True)

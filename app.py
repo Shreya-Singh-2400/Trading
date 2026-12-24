@@ -221,6 +221,7 @@ with st.container(key="index_row"):
 
 # A different background per index, so it's obvious which one you're looking at
 st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
+st.markdown(ui.INDEX_ONLY_CSS, unsafe_allow_html=True)
 
 st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
 st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump
@@ -1010,6 +1011,7 @@ def live_view():
         try:   # keep the Commodities and Stocks reads warm in the background, so those tabs open with data
             import sections
             sections.prefetch(provider)
+            sections.alert_new_trades()      # new Commodities / Stocks trades alert here too
         except Exception:
             pass
     # Everything that appears only sometimes (warnings, alert sounds) goes inside containers that are
