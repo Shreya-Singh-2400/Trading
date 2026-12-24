@@ -416,6 +416,8 @@ def _my_positions(provider, kind):
                 _alert(f"Your {k}: {word}. {p.get('why', '')}", urgent=p["verdict"] in ("EXIT", "BOOK_PROFIT"))
             seen[k] = p["verdict"]
     st.markdown('<div class="sec-h">Your positions</div>', unsafe_allow_html=True)
+    import stop_review
+    st.markdown(f'<p class="sec-note" style="margin:0 0 .5rem">{escape(stop_review.line())}</p>', unsafe_allow_html=True)
     cols = st.columns(2, gap="medium")
     for i, p in enumerate(pos):
         v = p.get("verdict") or "HOLD"
@@ -443,7 +445,12 @@ def _my_positions(provider, kind):
                     return (f'<div><small>{label} (premium)</small><strong>₹{fmt(v)} '
                             f'<span style="color:{col};font-size:.8rem">({ch:+.0f}%)</span></strong>'
                             f'<small style="margin-top:2px">when {un} {cmp_} {fmt(level)}</small></div>')
-                lvl = ('<div class="row">' + cell("Stop-loss", "stop", lt, p["stop"]) + cell(t1n, "t1", gt, p["t1"])
+                stop_cell = cell("Stop-loss", "stop", lt, p["stop"])
+                if p.get("pstop"):
+                    stop_cell = stop_cell[:-len("</div>")] + (
+                        f'<small style="margin-top:2px;color:var(--put)">or premium ₹{fmt(p["pstop"])} '
+                        f'(−{p["pstop_pct"]}%), whichever first</small></div>')
+                lvl = ('<div class="row">' + stop_cell + cell(t1n, "t1", gt, p["t1"])
                        + cell("Target 2", "target", gt, p["target"])
                        + f'<div><small>{un} now</small><strong>{fmt(p["u"])}</strong></div></div>')
             else:

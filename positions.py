@@ -20,6 +20,7 @@ import re
 import budget
 import config
 import profit_guard
+import stop_review
 
 
 def _parse(symbol, chains):
@@ -110,7 +111,9 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
                 item["target"] = {"level": lvl_, "name": name_}
                 break
         if avg:
-            item["premium_stop"] = round(avg * (1 - config.POSITION_PREMIUM_STOP_PCT / 100), 2)
+            # Scaled to how far the option is from its strike (25 / 40 / 50%), see stop_review.py
+            item["premium_stop_pct"] = stop_review.stop_pct(delta)
+            item["premium_stop"] = round(avg * (1 - item["premium_stop_pct"] / 100), 2)
 
         reasons_exit, reasons_watch, reasons_hold = [], [], []
 
@@ -122,7 +125,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
                 reasons_exit.append(f"Stop hit: {symbol} {spot:,.2f} is {'below' if bullish else 'above'} the stop {lvl:,.2f}.")
         if ltp is not None and item["premium_stop"] and ltp <= item["premium_stop"]:
             reasons_exit.append(
-                f"Premium {ltp:,.2f} is down more than {config.POSITION_PREMIUM_STOP_PCT}% from your {avg:,.2f}."
+                f"Premium {ltp:,.2f} is down more than {item['premium_stop_pct']}% from your {avg:,.2f} (premium stop)."
             )
 
         # Signals
@@ -256,6 +259,8 @@ def refresh_live(item, ltp, spot, symbol, now_label="", result=None):
     if isinstance(spot, (int, float)):
         p["spot"] = spot
     p["live"] = True
+    if (p.get("quantity") or 0) > 0:
+        stop_review.track(p["trading_symbol"], avg, ltp, p.get("delta"))
     if avg:
         p["pnl"] = (ltp - avg) * qty
         p["pnl_pct"] = (ltp / avg - 1) * 100 * (1 if qty > 0 else -1)

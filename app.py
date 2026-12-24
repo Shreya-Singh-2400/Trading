@@ -598,6 +598,9 @@ def _positions_now(result, market_open, live):
         elif details.get(p["trading_symbol"]):
             with st.expander("Details"):
                 st.markdown(details[p["trading_symbol"]], unsafe_allow_html=True)
+    if positions:
+        import stop_review
+        st.caption(stop_review.line())
     if blocked:
         st.caption(blocked.replace("buying", "exiting and stop-loss orders").replace("Buying", "Exiting"))
     if others_html:

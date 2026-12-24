@@ -2444,6 +2444,9 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
         chips = []
         if p.get("stop") and not p.get("stop_hit"):
             prem = _prem_vs_buy(p.get("premium_at_stop"), p.get("avg_price"))
+            if p.get("premium_stop") and p.get("premium_stop_pct"):
+                prem += (f'<span class="sub">or premium ₹{fmt(p["premium_stop"])} (−{p["premium_stop_pct"]}%), '
+                         "whichever first</span>")
             chips.append(f'<span class="chip bad"><small>Stop</small>{escape(symbol)} {"<" if p["side"] == "CE" else ">"} '
                          f'{fmt(p["stop"]["level"])}{prem}</span>')
         if p.get("target"):
