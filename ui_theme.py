@@ -561,6 +561,7 @@ CSS = """
 .budget .fine { color: var(--muted); font-size: 0.78rem; margin: -0.6rem 0 0.8rem; }
 .tickets { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 1.1rem; }
 .ticket {
+  container-type: inline-size;
   border-radius: 20px; padding: 16px 18px; background: var(--surface);
   border: 1px solid var(--line); border-left: 4px solid var(--edge);
 }
@@ -572,6 +573,9 @@ CSS = """
 .ticket .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .ticket .row small { display: block; color: var(--muted); font-size: 0.74rem; }
 .ticket .row strong { font-variant-numeric: tabular-nums; font-size: 0.98rem; }
+.ticket .row > * { min-width: 0; }
+.ticket .row small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 420px) { .ticket .row { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 10px; } }
 .ticket .sym { color: var(--muted); font-size: 0.75rem; margin-top: 10px; word-break: break-all; }
 
 /* ---------- reasons ---------- */
