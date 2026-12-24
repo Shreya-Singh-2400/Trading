@@ -465,7 +465,7 @@ CSS = """
   transform: translateY(-1px); box-shadow: 0 10px 30px rgba(129,140,248,.38); }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button:active { transform: translateY(0); }
 .st-key-signin_box [data-testid="stFormSubmitButton"] button p {
-  font-weight: 700; letter-spacing: .01em;
+  font-weight: 700; letter-spacing: .01em; font-size: 1.125rem;   /* 18px, two steps up from 14px */
   background: linear-gradient(90deg, #F8FAFC, #E0E7FF 60%, #F5D0FE); -webkit-background-clip: text;
   background-clip: text; color: transparent; }
 @media (prefers-reduced-motion: reduce) { .st-key-signin_box [data-testid="stFormSubmitButton"] button { transition: none; } }
