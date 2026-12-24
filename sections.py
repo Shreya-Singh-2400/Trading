@@ -8,6 +8,7 @@ from html import escape
 import streamlit as st
 
 import markets
+import my_positions
 from ui_theme import fmt, html
 
 ACTION = {"BUY_CALL": ("Buy call", "var(--call)"), "BUY_PUT": ("Buy put", "var(--put)"),
@@ -248,6 +249,7 @@ def commodities_page(provider, now, bell=None):
         alert_new_trades()
         if bell:
             bell()
+        _my_positions(provider, "commodities")
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
             name = markets.COMMODITIES[key]["name"]
@@ -274,6 +276,7 @@ def stocks_page(provider, now, bell=None):
         alert_new_trades()
         if bell:
             bell()
+        _my_positions(provider, "stocks")
         r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
         if r is None:
             first = not markets.instruments.CACHE.exists()
@@ -335,6 +338,67 @@ def _alert(text, urgent=False):
     del log[20:]
     st.toast(text, icon=":material/notifications_active:", duration="long")
     st.html(alert_script(text, urgent=urgent, nonce=_t.time(), sound=SECTION_CHIME), unsafe_allow_javascript=True)
+
+
+def _my_positions(provider, kind):
+    """'Your positions' on this tab: live P&L, stop, targets and a Hold / Exit verdict; alerts when it changes."""
+    from data_provider import now_ist
+    from ui_theme import VERDICT_STYLE, VERDICT_SHORT, VERDICT_HELP
+    r = _bg(f"mypos_{kind}", lambda: my_positions.read(provider, kind, now_ist()), max_age=3)
+    if not r:
+        return
+    pos = r.get("positions") or []
+    if r.get("error") and not pos:
+        st.markdown(f'<p class="sec-note">{escape(r["error"])}</p>', unsafe_allow_html=True)
+        return
+    if not pos:
+        return
+    seen = st.session_state.setdefault("mypos_verdicts", {})
+    for p in pos:
+        k = p["trading_symbol"]
+        if p.get("verdict") and seen.get(k) != p["verdict"]:
+            if seen.get(k) is not None or p["verdict"] != "HOLD":
+                word = VERDICT_STYLE.get(p["verdict"], ("Hold", ""))[0]
+                _alert(f"Your {k}: {word}. {p.get('why', '')}", urgent=p["verdict"] in ("EXIT", "BOOK_PROFIT"))
+            seen[k] = p["verdict"]
+    st.markdown('<div class="sec-h">Your positions</div>', unsafe_allow_html=True)
+    cols = st.columns(2, gap="medium")
+    for i, p in enumerate(pos):
+        v = p.get("verdict") or "HOLD"
+        word, tone = VERDICT_STYLE.get(v, ("Hold", "var(--muted)"))
+        pnl = p.get("pnl")
+        pc = "var(--call)" if (pnl or 0) > 0 else "var(--put)" if (pnl or 0) < 0 else "var(--muted)"
+        qty = p["quantity"]
+        name = p["trading_symbol"] if p["type"] == "EQ" else (
+            f'{p["underlying"]} {float(p.get("strike") or 0):g} {p["type"]}' if p["type"] in ("CE", "PE") else f'{p["underlying"]} FUT')
+        meta = " ".join(x for x in [("expires " + p["expiry"]) if p.get("expiry") else "", str(p.get("product") or ""),
+                                    p["trading_symbol"] if p["type"] != "EQ" else ""] if x)
+        lvl = ""
+        if p.get("stop") is not None:
+            un = escape(p["underlying"])
+            gt, lt = (">", "<") if p["side"] > 0 else ("<", ">")
+            lvl = ('<div class="row">'
+                   f'<div><small>Stop</small><strong>{un} {lt} {fmt(p["stop"])}</strong></div>'
+                   f'<div><small>Target 1{" (reached)" if p.get("t1_hit") else ""}</small><strong>{un} {gt} {fmt(p["t1"])}</strong></div>'
+                   f'<div><small>Target 2</small><strong>{un} {gt} {fmt(p["target"])}</strong></div>'
+                   f'<div><small>{un} now</small><strong>{fmt(p["u"])}</strong></div></div>')
+        body = (f'<div class="pos" style="--tone:{tone}">'
+                f'<div class="head"><span class="name">{escape(name)}</span><span class="vbox">'
+                f'<span class="verdict" title="{escape(VERDICT_HELP.get(v, ""))}">{word}</span>'
+                f'<em class="vmean">{escape(VERDICT_SHORT.get(v, ""))}</em></span></div>'
+                f'<div class="meta">{escape(meta)}</div>'
+                '<div class="row">'
+                f'<div><small>{"Bought" if qty > 0 else "Sold"}</small><strong>{abs(qty):,.0f}</strong></div>'
+                f'<div><small>Your price</small><strong>₹{fmt(p["avg"])}</strong></div>'
+                f'<div><small>Now</small><strong>{"₹" + fmt(p["ltp"]) if p.get("ltp") else "–"}</strong></div>'
+                f'<div><small>P&amp;L</small><strong style="color:{pc}">'
+                + (f'{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)' if pnl is not None else "–")
+                + '</strong></div></div>' + lvl
+                + f'<p class="sec-note" style="margin:6px 0 0"><b style="color:{tone}">{word}:</b> {escape(p.get("why", ""))}</p>'
+                + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])}</p>' if p.get("ref_note") else "")
+                + '<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">Exit or set a stop-loss in the Groww app.</p></div>')
+        with cols[i % 2]:
+            st.markdown(body, unsafe_allow_html=True)
 
 
 def _current_trades():

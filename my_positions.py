@@ -1,0 +1,198 @@
+"""
+Your own positions on the Stocks and Commodities tabs: stocks bought or sold today, stock futures /
+options (e.g. BIOCON 410 PE), and MCX futures / options. Live P&L, a stop and two targets, and a
+Hold / Exit verdict.
+
+Levels are on the underlying (the stock's price, or the MCX futures price), the same way the
+suggested trades are drawn:
+  - entry: your price for a stock or future; for an option, the underlying's price when the
+    dashboard first saw the position (kept for the day in .cache)
+  - stop: today's low (bought) / high (sold), but at least half a normal day's range (or 0.6%)
+    away from the entry, and at most 3% (stocks) / 1.5% (MCX)
+  - Target 1 = 1x the risk, Target 2 = 1.5x; once Target 1 is reached the stop moves to the entry
+Verdicts (first that applies): intraday close near -> Exit; stop crossed -> Exit; Target 2 ->
+Book profit; Target 1 reached -> Tighten; chart turned against -> Consider exit; else Hold.
+"""
+
+import json
+import time
+from pathlib import Path
+
+import instruments
+import markets
+
+CACHE = Path(".cache")
+INDICES = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"}
+_MEM = {}
+
+
+def _refs(today):
+    path = CACHE / f"mypos_ref_{today}.json"
+    try:
+        return path, json.loads(path.read_text())
+    except (OSError, ValueError):
+        return path, {}
+
+
+def _read(provider, kind):
+    """Raw positions for this tab, cached 3 s (the tab refreshes every 5 s)."""
+    hit = _MEM.get(kind)
+    if hit and time.time() - hit[0] < 3:
+        return hit[1]
+    rows, err = [], None
+    segs = ("CASH", "FNO") if kind == "stocks" else ("COMMODITY",)
+    for seg in segs:
+        try:
+            for r in provider.segment_positions(seg):
+                rows.append(dict(r, segment=seg))
+        except Exception as exc:
+            err = f"Couldn't read your {seg.lower()} positions from Groww: {str(exc)[:120]}"
+    _MEM[kind] = (time.time(), (rows, err))
+    return rows, err
+
+
+def read(provider, kind, now):
+    """{'positions': [...], 'error': str|None} for kind 'stocks' or 'commodities'."""
+    rows, err = _read(provider, kind)
+    if not rows:
+        return {"positions": [], "error": err}
+    df = instruments.load(provider)
+    today = now.strftime("%Y-%m-%d")
+    items = []
+    for r in rows:
+        sym = r["trading_symbol"]
+        if r["segment"] == "CASH":
+            d = {"underlying": sym, "type": "EQ"}
+        else:
+            d = instruments.describe(df, sym) or {}
+            if not d.get("underlying"):
+                continue
+        if kind == "stocks" and (d["underlying"] in INDICES or any(sym.upper().startswith(i) and sym[len(i):len(i) + 1].isdigit()
+                                                                    for i in INDICES)):
+            continue          # index contracts live on the Index F&O tab
+        typ = d.get("type") or "EQ"
+        bought = r["quantity"] > 0
+        side = (1 if bought else -1) * (-1 if typ == "PE" else 1)    # which way the underlying should move
+        items.append(dict(r, **d, side=side))
+    if not items:
+        return {"positions": [], "error": err}
+
+    # Live prices: the contracts themselves, and each underlying's price and day range
+    seg_ex = {}
+    for it in items:
+        seg_ex.setdefault((it["segment"], it.get("exchange") or ("MCX" if it["segment"] == "COMMODITY" else "NSE")), []).append(it["trading_symbol"])
+    ltp = {}
+    for (seg, ex), syms in seg_ex.items():
+        try:
+            ltp.update(provider.ltps(seg, ex, syms))
+        except Exception:
+            pass
+    und_sym = {}
+    if kind == "stocks":
+        for it in items:
+            und_sym[it["underlying"]] = it["underlying"]
+        useg, uex = "CASH", "NSE"
+    else:
+        for it in items:
+            fut, _ = instruments.mcx_contracts(df, it["underlying"], now.date()) if df is not None else (None, None)
+            und_sym[it["underlying"]] = (fut or {}).get("trading_symbol") if fut is not None else None
+            if it["type"] == "FUT":
+                und_sym[it["underlying"]] = it["trading_symbol"]
+        useg, uex = "COMMODITY", "MCX"
+    usyms = [s for s in set(und_sym.values()) if s]
+    try:
+        bars = provider.ohlc(useg, uex, usyms) if usyms else {}
+    except Exception:
+        bars = {}
+    try:
+        ulast = provider.ltps(useg, uex, usyms) if usyms else {}
+    except Exception:
+        ulast = {}
+    atrs = {}
+    if kind == "stocks":
+        try:
+            atrs = markets._prev_closes(provider, usyms, today)
+        except Exception:
+            atrs = {}
+
+    path, refs = _refs(today)
+    changed = False
+    out = []
+    for it in items:
+        sym, us = it["trading_symbol"], und_sym.get(it["underlying"])
+        p_now = ltp.get(sym)
+        u = ulast.get(us) if us else None
+        b = bars.get(us) or {}
+        if it["type"] in ("EQ", "FUT") and p_now:
+            u = u or p_now
+        pos = {**it, "ltp": p_now, "u": u, "u_sym": us}
+        if p_now and it["avg"]:
+            pos["pnl"] = (p_now - it["avg"]) * it["quantity"]
+            pos["pnl_pct"] = (p_now / it["avg"] - 1) * 100 * (1 if it["quantity"] > 0 else -1)
+        if not u:
+            pos.update(verdict="HOLD", why="No live price for the underlying yet.")
+            out.append(pos)
+            continue
+        key = f"{sym}|{it['avg']:.2f}|{it['quantity']:.0f}"
+        ref = refs.get(key)
+        if not ref:
+            entry = it["avg"] if it["type"] in ("EQ", "FUT") else u
+            ref = refs[key] = {"entry": entry, "peak": u}
+            changed = True
+        entry, side = ref["entry"], it["side"]
+        if side * (u - ref["peak"]) > 0:
+            ref["peak"] = u
+            changed = True
+        hi, lo = max(b.get("high") or u, u), min(b.get("low") or u, u)
+        if kind == "stocks":
+            atr = (atrs.get(it["underlying"]) or {}).get("atr") or 0
+            room = max(markets.MIN_STOP_ATR * atr, markets.MIN_STOP_PCT / 100 * entry)
+            widest = markets.MAX_RISK_PCT / 100 * entry
+        else:
+            room = markets.MIN_COMMODITY_RISK / 100 * entry
+            widest = markets.MAX_COMMODITY_RISK / 100 * entry
+        if side > 0:
+            stop = max(min(lo, entry - room), entry - widest)
+        else:
+            stop = min(max(hi, entry + room), entry + widest)
+        lv = markets.levels(entry, stop, side)
+        t1_hit = side * (ref["peak"] - lv["t1"]) >= 0
+        if t1_hit:
+            stop = entry
+        o = b.get("open")
+        rng = hi - lo
+        where = (u - lo) / rng if rng > 0 else 0.5
+        from_open = (u / o - 1) * 100 if o else 0
+        th = 0.3 if kind == "stocks" else 0.2
+        chart = 1 if (from_open >= th and where >= 0.7) else -1 if (from_open <= -th and where <= 0.3) else 0
+        intraday = str(it.get("product") or "").upper() in ("MIS", "INTRADAY")
+        late = (now.hour, now.minute) >= ((15, 15) if kind == "stocks" else (23, 0))
+        name = it["underlying"]
+        if intraday and late:
+            v, why = "EXIT", "Intraday position: square off now, before the broker does it for you."
+        elif side * (u - stop) <= 0:
+            v, why = "EXIT", (f"{name} {'fell to' if side > 0 else 'rose to'} the stop ({stop:,.2f})"
+                              + (", back to your entry after Target 1." if t1_hit else "."))
+        elif side * (u - lv["target"]) >= 0:
+            v, why = "BOOK_PROFIT", f"{name} reached Target 2 ({lv['target']:,.2f}): exit the rest."
+        elif t1_hit:
+            v, why = "TIGHTEN", f"Target 1 ({lv['t1']:,.2f}) reached: book half and keep the stop at your entry ({entry:,.2f})."
+        elif chart == -side:
+            v, why = "CONSIDER_EXIT", (f"The chart turned against you: {name} is {from_open:+.1f}% from today's open, near the "
+                                       f"day's {'low' if side > 0 else 'high'}.")
+        else:
+            v, why = "HOLD", (f"{name} needs to {'rise' if side > 0 else 'fall'} to {lv['t1']:,.2f} for Target 1; "
+                              f"exit if it {'falls below' if side > 0 else 'rises above'} {stop:,.2f}.")
+        pos.update(verdict=v, why=why, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
+                   ref_note=(None if it["type"] in ("EQ", "FUT") else
+                             f"Levels are on {name}'s price; {entry:,.2f} was its price when the dashboard first saw this position."))
+        out.append(pos)
+    if changed:
+        try:
+            CACHE.mkdir(exist_ok=True)
+            path.write_text(json.dumps(refs))
+        except OSError:
+            pass
+    order = {"EXIT": 0, "BOOK_PROFIT": 1, "CONSIDER_EXIT": 2, "TIGHTEN": 3, "HOLD": 4}
+    out.sort(key=lambda p: order.get(p["verdict"], 5))
+    return {"positions": out, "error": err}
