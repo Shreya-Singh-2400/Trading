@@ -137,16 +137,39 @@ def stock_card(r):
     )
 
 
-@st.cache_data(ttl=55, show_spinner=False)
-def _commodity_read(key, _provider, minute):
-    from data_provider import now_ist
-    return markets.commodity(_provider, key, now_ist())
+@st.cache_resource
+def _jobs():
+    """Background reads shared by every open screen, so the page never waits on Groww or the news sites."""
+    from concurrent.futures import ThreadPoolExecutor
+    return {"pool": ThreadPoolExecutor(max_workers=3), "futs": {}, "res": {}}
 
 
-@st.cache_data(ttl=55, show_spinner=False)
-def _stocks_read(_provider, minute):
-    from data_provider import now_ist
-    return markets.stocks(_provider, now_ist())
+def _bg(key, fn, max_age=55):
+    """The latest result for `key` (refreshed in the background every ~max_age s), or None while the
+    first read is still running."""
+    import time as _t
+    j = _jobs()
+    fut = j["futs"].get(key)
+    if fut is not None and fut.done():
+        try:
+            j["res"][key] = (_t.time(), fut.result())
+        except Exception as exc:
+            j["res"][key] = (_t.time(), {"error": str(exc)[:160]})
+        j["futs"].pop(key, None)
+        fut = None
+    have = j["res"].get(key)
+    if fut is None and (have is None or _t.time() - have[0] > max_age):
+        j["futs"][key] = j["pool"].submit(fn)
+    return have[1] if have else None
+
+
+FIRST_NOTE = " (the first time also downloads Groww's contract list, about a minute)"
+
+
+def _loading(name, first):
+    extra = escape(FIRST_NOTE) if first else ""
+    return html(f'<div class="cmd" style="--tone:var(--line)"><div class="top"><span class="nm">{escape(name)}</span></div>',
+                f'<p class="sec-note">Reading from Groww{extra}…</p></div>')
 
 
 def commodities_page(provider, now):
@@ -158,17 +181,17 @@ def commodities_page(provider, now):
                 f'chart point the same way. {"Market open (9:00–23:30)." if open_ else "MCX is closed now; this is the last session."} '
                 "Updates every minute. Place orders in the Groww app.</p>", unsafe_allow_html=True)
 
-    @st.fragment(run_every=60 if open_ else None)
+    @st.fragment(run_every=5)
     def _live():
-        minute = now.strftime("%Y-%m-%d %H:%M") if not open_ else __import__("time").strftime("%H:%M")
+        from data_provider import now_ist
+        first = not markets.instruments.CACHE.exists()
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
+            name = markets.COMMODITIES[key]["name"]
+            c = _bg(f"cmd_{key}", lambda key=key: markets.commodity(provider, key, now_ist()),
+                    max_age=55 if open_ else 900)
             with cols[i % 2]:
-                try:
-                    c = _commodity_read(key, provider, minute)
-                except Exception as exc:
-                    c = {"key": key, "name": markets.COMMODITIES[key]["name"], "error": str(exc)[:160]}
-                st.markdown(commodity_card(c), unsafe_allow_html=True)
+                st.markdown(commodity_card(c) if c else _loading(name, first), unsafe_allow_html=True)
     _live()
 
 
@@ -176,17 +199,20 @@ def stocks_page(provider, now):
     st.markdown(CSS, unsafe_allow_html=True)
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
-                "company and today's chart point the same way; stop at today's low (high), target 1.5× the risk. "
-                f'{"Updates every minute." if open_ else "Market closed: this is the last session."} '
+                "company (or its NSE filing) and today's chart point the same way; stop at today's low (high), target 1.5× "
+                f'the risk. {"Updates every minute." if open_ else "Market closed: this is the last session."} '
                 "Place orders in the Groww app.</p>", unsafe_allow_html=True)
 
-    @st.fragment(run_every=60 if open_ else None)
+    @st.fragment(run_every=5)
     def _live():
-        import time as _t
-        try:
-            r = _stocks_read(provider, _t.strftime("%H:%M"))
-        except Exception as exc:
-            r = {"error": str(exc)[:200]}
+        from data_provider import now_ist
+        r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
+        if r is None:
+            first = not markets.instruments.CACHE.exists()
+            extra = escape(FIRST_NOTE) if first else ""
+            st.markdown(f'<div class="sec-empty">Scanning the F&amp;O stocks and today\'s headlines{extra}…</div>',
+                        unsafe_allow_html=True)
+            return
         if r.get("error"):
             st.markdown(f'<div class="sec-empty">{escape(r["error"])}</div>', unsafe_allow_html=True)
             return
