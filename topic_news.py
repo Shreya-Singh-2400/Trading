@@ -77,6 +77,8 @@ def _fetch(urls):
 
 def tone(title):
     t = f" {title.lower()} "
+    if ("gainers" in t and "losers" in t) or ("top gainers" in t and "top losers" in t):
+        return 0          # a list of both winners and losers says nothing about one stock
     up = sum(1 for w in UP_WORDS if re.search(rf"\b{re.escape(w)}", t))
     down = sum(1 for w in DOWN_WORDS if re.search(rf"\b{re.escape(w)}", t))
     return 1 if up > down else -1 if down > up else 0

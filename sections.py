@@ -53,6 +53,15 @@ CSS = """
 """
 
 
+def _spark_line(pts, w=260, h=34):
+    lo, hi = min(pts), max(pts)
+    span = (hi - lo) or 1
+    xy = " ".join(f"{i * w / (len(pts) - 1):.1f},{h - (p - lo) / span * h:.1f}" for i, p in enumerate(pts))
+    col = "var(--call)" if pts[-1] >= pts[0] else "var(--put)"
+    return (f'<svg width="100%" height="{h}" viewBox="0 0 {w} {h}" preserveAspectRatio="none">'
+            f'<polyline fill="none" stroke="{col}" stroke-width="1.8" points="{xy}"/></svg>')
+
+
 def _tone_mark(t):
     return ('<span class="tn up">▲</span>' if t > 0 else '<span class="tn dn">▼</span>' if t < 0
             else '<span class="tn nt">•</span>')
@@ -91,7 +100,7 @@ def commodity_card(c):
     lv = ""
     if c.get("stop"):
         risk = abs(c["ltp"] - c["stop"])
-        lv = (f'<div class="lv"><div><small>Stop ({escape(c["name"].lower())})</small>{fmt(c["stop"])}</div>'
+        lv = (f'<div class="lv"><div><small>Stop ({escape(c["name"].lower())} futures)</small>{fmt(c["stop"])}</div>'
               f'<div><small>Target</small>{fmt(c["target"])}</div><div><small>Risk to stop</small>{fmt(risk)}</div></div>')
     opt = ""
     if c.get("option"):
@@ -105,9 +114,11 @@ def commodity_card(c):
         f'<div class="cmd" style="--tone:{tone}">',
         f'<div class="top"><span class="nm">{escape(c["name"])}</span>'
         f'<span class="ct">{escape(str(c["contract"]))} · expires {escape(c["expiry"])} · as of {escape(c.get("asof", ""))}</span></div>',
+        (f'<div>{_spark_line(c["spark"])}</div>' if len(c.get("spark") or []) > 3 else ""),
         f'<div class="top"><span class="px">₹{fmt(c["ltp"])}</span><span class="chg">{_pct(c.get("chg_pct"))} vs yesterday</span></div>',
         f'<div class="facts"><span><small>Open</small>{fmt(c["open"])}</span><span><small>High</small>{fmt(c["high"])}</span>'
-        f'<span><small>Low</small>{fmt(c["low"])}</span><span><small>21-EMA (5 min)</small>{fmt(c["ema21"])}</span></div>',
+        f'<span><small>Low</small>{fmt(c["low"])}</span><span><small>From open</small>{_pct(c.get("from_open"))}</span>'
+        f'<span><small>Last 15 min</small>{_pct(c.get("mom15")) if c.get("mom15") is not None else "building…"}</span></div>',
         _event_line(c),
         f'<div class="verdict">{word}</div>',
         f'<div class="why">{escape(c["why"])}</div>',
@@ -242,3 +253,14 @@ def stocks_page(provider, now):
                            f'{" · in the news" if m["headlines"] else ""}</span></li>' for m in r["movers"])
             st.markdown(f'<div class="stk" style="--tone:var(--line)"><ul>{rows}</ul></div>', unsafe_allow_html=True)
     _live()
+
+
+def prefetch(provider):
+    """Keep the Commodities and Stocks reads warm while you're on Index F&O (background, shared)."""
+    from data_provider import now_ist
+    now = now_ist()
+    mcx = markets.mcx_open(now)
+    nse = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+    for key in markets.COMMODITIES:
+        _bg(f"cmd_{key}", lambda key=key: markets.commodity(provider, key, now_ist()), max_age=55 if mcx else 900)
+    _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if nse else 900)
