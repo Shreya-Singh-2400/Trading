@@ -253,6 +253,7 @@ def commodities_page(provider, now, bell=None):
         if bell:
             bell()
         _my_positions(provider, "commodities")
+        st.markdown('<div class="sec-h" style="margin-top:1rem">Trades: news and chart</div>', unsafe_allow_html=True)
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
             name = markets.COMMODITIES[key]["name"]
