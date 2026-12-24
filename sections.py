@@ -12,7 +12,7 @@ import my_positions
 from ui_theme import fmt, html
 
 ACTION = {"BUY_CALL": ("Buy call", "var(--call)"), "BUY_PUT": ("Buy put", "var(--put)"),
-          "BUY": ("Buy (intraday)", "var(--call)"), "SELL": ("Sell (intraday)", "var(--put)"),
+          "BUY": ("Buy call / buy intraday", "var(--call)"), "SELL": ("Buy put / sell intraday", "var(--put)"),
           "NO_TRADE": ("No trade", "var(--wait)")}
 
 CSS = """
@@ -114,6 +114,9 @@ def _plan(x, unit_note="", exit_by="15:15"):
     buy = "Buy" if x.get("action") in ("BUY", "BUY_CALL") else "Sell"
     if x.get("action") in ("BUY_CALL", "BUY_PUT"):
         buy = "Enter"
+    if x.get("action") in ("BUY", "SELL"):
+        buy = "Enter"
+        unit_note = unit_note or " (share price)"
     word = "above" if side > 0 else "below"
     return html(
         '<div class="plan">',
@@ -425,7 +428,7 @@ def _current_trades():
                                                f"at ₹{fmt(c['ltp'])}, stop ₹{fmt(c['stop'])}.")
     r = (j["res"].get("stocks") or (0, None))[1] or {}
     for t in r.get("trades") or []:
-        out[f"stk|{t['symbol']}|{t['action']}"] = (f"{t['symbol']}: {'buy' if t['action'] == 'BUY' else 'sell'} intraday "
+        out[f"stk|{t['symbol']}|{t['action']}"] = (f"{t['symbol']}: {'Buy call / buy' if t['action'] == 'BUY' else 'Buy put / sell'} intraday "
                                                    f"at ₹{fmt(t['ltp'])}, stop ₹{fmt(t['stop'])}, target ₹{fmt(t['target'])}.")
     return out
 
