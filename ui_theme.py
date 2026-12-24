@@ -2593,6 +2593,14 @@ def _decay_note(p):
         return ""
 
 
+# The refresh button's arrow goes round while a read is running (KEY = the button's key)
+SPIN_CSS = """<style>
+.st-key-KEY [data-testid="stIconMaterial"] { animation: tr-spin .9s linear infinite; display: inline-block; }
+@keyframes tr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .st-key-KEY [data-testid="stIconMaterial"] { animation-duration: 2.5s; } }
+</style>"""
+
+
 def _prem_vs_buy(prem, avg):
     """'≈ ₹14.07 premium (−21%)': the option's price at a level, against your buy price."""
     if not isinstance(prem, (int, float)):

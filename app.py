@@ -1056,6 +1056,10 @@ def live_view():
     # always there. The positions section re-runs on its own every few seconds and finds its place by
     # position on the page: if an element came and went above it, it would draw into the wrong spot
     # (this is what put a position card over the bell).
+    if force and cache_key in st.session_state:
+        # Refresh button: read in the background (the button spins meanwhile) instead of making the page wait
+        _refresh_in_background(symbol)
+        force = False
     with st.container():
         result = fetch(force)
     overall = result["overall"]
@@ -1086,7 +1090,9 @@ def live_view():
             # every later re-run read Groww again in the foreground (slow, and the tabs lagged).
             st.session_state["force_refresh"] = True
             st.rerun(scope="fragment")
-        st.markdown(line[:cut].replace('<p class="asof">', '<p class="asof" style="margin:0">'), unsafe_allow_html=True)
+        _t = _background()["threads"].get(symbol)
+        spin = ui.SPIN_CSS.replace("KEY", "refresh_btn") if _t is not None and _t.is_alive() else ""   # goes round while reading
+        st.markdown(line[:cut].replace('<p class="asof">', '<p class="asof" style="margin:0">') + spin, unsafe_allow_html=True)
     if line[cut:]:
         st.markdown(line[cut:], unsafe_allow_html=True)
 
