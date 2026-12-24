@@ -20,5 +20,7 @@ if errorlevel 1 (
     pip install -q -r requirements.txt
   )
 )
-streamlit run app.py --server.headless true
+REM Open the dashboard in the default browser as soon as it's ready (waits up to a minute)
+start "" /min powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 60;$i++){try{Invoke-WebRequest http://localhost:8501/_stcore/health -UseBasicParsing -TimeoutSec 2 | Out-Null; Start-Process 'http://localhost:8501'; break}catch{Start-Sleep -Seconds 1}}"
+streamlit run app.py --server.headless true --server.port 8501
 pause
