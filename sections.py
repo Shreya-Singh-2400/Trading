@@ -176,6 +176,28 @@ def commodity_card(c):
     )
 
 
+def _priced_line(r):
+    """Has the market already priced the news in? Checked against the price since the headline."""
+    p = r.get("priced")
+    since = ""
+    if p:
+        from datetime import date as _d
+        since = _d.fromisoformat(p["since"]).strftime("%d %b")
+    if p and p["state"] == "priced":
+        return (f'<div class="facts" style="color:var(--wait)">Priced in: since the news (from the {since} close) it has '
+                f'already moved {p["move_pct"]:+.1f}% its way, {p["atrs"]:.1f}× a normal day\'s range. Treat this trade as weaker.</div>')
+    if p and p["state"] == "partly":
+        return (f'<div class="facts" style="color:var(--wait)">Partly priced in: {p["move_pct"]:+.1f}% its way since the news '
+                f'(from the {since} close), {p["atrs"]:.1f}× a normal day\'s range.</div>')
+    if p and p["state"] == "not_yet":
+        return (f'<div class="facts" style="color:var(--muted)">Not priced in yet: only {p["move_pct"]:+.1f}% its way since the '
+                f'news (from the {since} close), {max(p["atrs"], 0):.1f}× a normal day\'s range.</div>')
+    if r.get("old_news_only"):
+        return ('<div class="facts" style="color:var(--wait)">The news is from before yesterday\'s close and the move since '
+                "can't be checked yet: the market may already have priced it in, so treat this trade as weaker.</div>")
+    return ""
+
+
 def stock_card(r):
     word, tone = ACTION.get(r.get("action") or "NO_TRADE")
     lv = _plan(r) if r.get("stop") and r.get("entry") else ""
@@ -190,8 +212,7 @@ def stock_card(r):
          f'{escape(r.get("early_why", ""))}. You\'ll get an alert when it starts moving.</span></div>' if r.get("early") else ""),
         (f'<div class="facts" style="color:var(--call)"><b>Moving now: it was on the early list.</b></div>'
          if r.get("was_early") and r.get("action") else ""),
-        (f'<div class="facts" style="color:var(--wait)">The news is from before yesterday\'s close: the market may '
-         "already have priced it in, so treat this trade as weaker.</div>" if r.get("old_news_only") and r.get("action") else ""),
+        _priced_line(r) if r.get("action") or r.get("early") else "",
         (f'<div class="facts"><span><b style="color:{ {"Strong": "var(--call)", "Weaker": "var(--wait)"}.get(r["strength"], "var(--text)") }">'
          f'{r["strength"]} trade</b></span><span style="color:var(--muted)">{escape(r.get("strength_why", ""))}</span></div>'
          if r.get("action") and r.get("strength") else ""),

@@ -236,7 +236,7 @@ def _prev_closes(provider, syms, today, per_read=40):
         have = {}
     new = 0
     for s_ in syms:
-        if (s_ in have and (have[s_] is None or "ma20" in have[s_])) or new >= per_read:
+        if (s_ in have and (have[s_] is None or "closes" in have[s_])) or new >= per_read:
             continue
         v = None
         try:
@@ -248,7 +248,10 @@ def _prev_closes(provider, syms, today, per_read=40):
                      # the trend before today, from Groww's daily candles
                      "ma20": round(float(c.tail(20).mean()), 2),
                      "chg5": round((c.iloc[-1] / c.iloc[-6] - 1) * 100, 2) if len(c) >= 6 else None,
-                     "chg20": round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2), "days": int(len(c))}
+                     "chg20": round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2), "days": int(len(c)),
+                     # last 10 closes by date: to check how far it moved since a headline
+                     "closes": {str(pd.to_datetime(t).date()): round(float(x), 2)
+                                for t, x in zip(d["timestamp"].tail(10), c.tail(10))}}
         except Exception:
             v = None
         have[s_] = v
@@ -260,6 +263,29 @@ def _prev_closes(provider, syms, today, per_read=40):
 
 
 _EARLY = {}      # symbol -> (date, side): stocks put on the early list today
+
+
+def priced_in(hits, side, ltp, dd, now):
+    """Has the market already moved on this news? The move since the last close before the oldest
+    headline that points this way, in the stock's normal daily ranges (ATR).
+    {'state': 'priced'|'partly'|'not_yet', 'move_pct', 'atrs', 'since'} or None."""
+    from datetime import datetime as _dt
+    closes = dd.get("closes") or {}
+    atr = dd.get("atr")
+    ts = [h["ts"] for h in hits if h.get("ts") and h.get("tone") == side]
+    if not (closes and atr and ts and side):
+        return None
+    t0 = _dt.fromtimestamp(min(ts), topic_news.news.IST).replace(tzinfo=None)
+    # a session's close counts only if it ended before the headline
+    before = [d for d in sorted(closes) if _dt.fromisoformat(d).replace(hour=15, minute=30) <= t0]
+    if not before:
+        return None
+    ref_day = before[-1]
+    ref = closes[ref_day]
+    move = (ltp - ref) * side
+    atrs = move / atr
+    state = "priced" if atrs >= 1.0 else "partly" if atrs >= 0.4 else "not_yet"
+    return {"state": state, "move_pct": round(move / ref * 100, 2), "atrs": round(atrs, 2), "since": ref_day}
 
 
 def stocks(provider, now):
@@ -348,7 +374,8 @@ def stocks(provider, now):
                 trend = -1
         side_hits = [h for h in hits if h["tone"] == (1 if up > down else -1 if down > up else 0)]
         causes = [h for h in side_hits if h.get("kind") == "cause"]
-        row = {"early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
+        pin = priced_in(hits, nside, ltp, dd, now) if nside else None
+        row = {"priced": pin, "early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
                "old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
                "trend": trend, "chg5": dd.get("chg5"), "chg20": dd.get("chg20"), "ma20": dd.get("ma20"),
                "has_cause": bool(causes),
@@ -366,6 +393,10 @@ def stocks(provider, now):
             # How strong: a headline with a reason (not just a price report) and the trend before today
             # pointing the same way each add a point
             score = (1 if row["has_cause"] else 0) + (1 if trend == chart else -1 if trend == -chart else 0)
+            if pin and pin["state"] == "priced":
+                score -= 1                     # it has already moved a full normal day its way since the news
+            if pin and pin["state"] == "not_yet":
+                row["old_news_only"] = False   # checked: older news, but the price hasn't moved on it yet
             pm = mprobs.get(s)
             if pm is not None:
                 m_view = 1 if pm >= 0.55 else -1 if pm <= 0.45 else 0
