@@ -146,6 +146,8 @@ CSS = """
 .pos .name { font-weight: 800; font-size: 1.3rem; letter-spacing: -0.01em; }
 .pos .verdict { font-weight: 800; font-size: 0.85rem; padding: 4px 10px; border-radius: 999px;
   color: var(--tone); border: 1px solid color-mix(in srgb, var(--tone) 45%, transparent); }
+.pos .vbox { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-left: auto; }
+.pos .vmean { color: var(--muted); font-size: 0.72rem; font-style: italic; text-align: right; max-width: 220px; line-height: 1.25; }
 .pos .meta { color: var(--muted); font-size: 0.84rem; margin: 2px 0 12px; }
 .pos .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
 .pos .row small { display: block; color: var(--muted); font-size: 0.74rem; }
@@ -2272,6 +2274,17 @@ VERDICT_HELP = {
     "TIGHTEN": "In profit: take a little off and keep the rest with the trailing exit.",
 }
 
+# One short line shown in small italics under the badge
+VERDICT_SHORT = {
+    "HOLD": "All fine, keep it",
+    "WATCH": "Signs turning; keep the stop tight",
+    "CONSIDER_EXIT": "Trade isn't working; think about getting out",
+    "MOSTLY_LOST": "Little left to protect; exit or hold",
+    "EXIT": "Stop hit or signal flipped; exit",
+    "BOOK_PROFIT": "Warning signs; sell some or all",
+    "TIGHTEN": "In profit, one caution; raise your stop-loss",
+}
+
 VERDICT_STYLE = {
     "HOLD": ("Hold", "var(--call)"),
     "WATCH": ("Caution", "var(--wait)"),
@@ -2448,7 +2461,8 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
             (f'<style>.st-key-posbtns_{p["trading_symbol"]} {{ border-left-color: {tone} !important; }}</style>'
              if room else ""),
             f'<div class="pos{room}" style="--tone:{tone}">',
-            f'<div class="head"><span class="name">{escape(name)}</span><span class="verdict" title="{escape(vhelp)}">{word}</span></div>',
+            f'<div class="head"><span class="name">{escape(name)}</span><span class="vbox"><span class="verdict" title="{escape(vhelp)}">{word}</span>'
+            f'<em class="vmean">{escape(VERDICT_SHORT.get(vkey, ""))}</em></span></div>',
             f'<div class="meta">{exp}{escape(str(p.get("product") or ""))} {escape(p["trading_symbol"])}</div>',
             '<div class="row">',
             f'<div><small>Quantity</small><strong>{p["quantity"]:,.0f}</strong></div>',
