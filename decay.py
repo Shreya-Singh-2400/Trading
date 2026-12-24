@@ -22,13 +22,18 @@ KNOWN = {"2026-12-25", "2027-01-26", "2027-03-22", "2027-08-15", "2027-10-02"}  
 def holidays():
     out = set(KNOWN)
     for p in CACHE.glob("nse_*.json"):
+        # other NSE caches (company filings...) share the prefix and hold lists: skip anything that isn't
+        # the holiday list
         try:
-            for h in (json.loads(p.read_text(encoding="utf-8")).get("data") or {}).get("holidays") or []:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            data = raw.get("data") if isinstance(raw, dict) else None
+            hols = data.get("holidays") if isinstance(data, dict) else None
+            for h in hols if isinstance(hols, list) else []:
                 try:
                     out.add(datetime.strptime(str(h.get("date")), "%d-%b-%Y").date().isoformat())
-                except ValueError:
+                except (ValueError, AttributeError):
                     continue
-        except (OSError, ValueError):
+        except Exception:
             continue
     return out
 
