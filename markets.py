@@ -132,6 +132,18 @@ def commodity(provider, key, now):
     down = from_open <= -0.2 and pos <= 0.35 and (mom is None or mom <= 0)
     chart = 1 if up else -1 if down else 0
     heads, news_err = topic_news.commodity(key)
+    try:
+        import ai_news
+        ai = ai_news.labels(heads, "MCX commodities", "CRUDEOIL (crude oil); NATURALGAS (natural gas); GOLD (gold); SILVER (silver)")
+        read = []
+        for h in heads:
+            lab = ai.get(h["title"])
+            if lab and lab["about"] and key not in lab["about"]:
+                continue                                  # the AI says it isn't about this commodity
+            read.append(ai_news.apply(h, lab, key) or h if lab and lab["about"] else h)
+        heads = read
+    except Exception:
+        pass
     nside, nup, ndown = topic_news.mood(heads)
     try:
         nxt, live_ev, _ = topic_news.events_for(key, now)
@@ -224,7 +236,7 @@ def _prev_closes(provider, syms, today, per_read=40):
         have = {}
     new = 0
     for s_ in syms:
-        if (s_ in have and (have[s_] is None or "ma20" in have[s_])) or new >= per_read:
+        if (s_ in have and (have[s_] is None or "closes" in have[s_])) or new >= per_read:
             continue
         v = None
         try:
@@ -236,7 +248,10 @@ def _prev_closes(provider, syms, today, per_read=40):
                      # the trend before today, from Groww's daily candles
                      "ma20": round(float(c.tail(20).mean()), 2),
                      "chg5": round((c.iloc[-1] / c.iloc[-6] - 1) * 100, 2) if len(c) >= 6 else None,
-                     "chg20": round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2), "days": int(len(c))}
+                     "chg20": round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2), "days": int(len(c)),
+                     # last 10 closes by date: to check how far it moved since a headline
+                     "closes": {str(pd.to_datetime(t).date()): round(float(x), 2)
+                                for t, x in zip(d["timestamp"].tail(10), c.tail(10))}}
         except Exception:
             v = None
         have[s_] = v
@@ -245,6 +260,32 @@ def _prev_closes(provider, syms, today, per_read=40):
         CACHE.mkdir(exist_ok=True)
         path.write_text(json.dumps(have))
     return have
+
+
+_EARLY = {}      # symbol -> (date, side): stocks put on the early list today
+
+
+def priced_in(hits, side, ltp, dd, now):
+    """Has the market already moved on this news? The move since the last close before the oldest
+    headline that points this way, in the stock's normal daily ranges (ATR).
+    {'state': 'priced'|'partly'|'not_yet', 'move_pct', 'atrs', 'since'} or None."""
+    from datetime import datetime as _dt
+    closes = dd.get("closes") or {}
+    atr = dd.get("atr")
+    ts = [h["ts"] for h in hits if h.get("ts") and h.get("tone") == side]
+    if not (closes and atr and ts and side):
+        return None
+    t0 = _dt.fromtimestamp(min(ts), topic_news.news.IST).replace(tzinfo=None)
+    # a session's close counts only if it ended before the headline
+    before = [d for d in sorted(closes) if _dt.fromisoformat(d).replace(hour=15, minute=30) <= t0]
+    if not before:
+        return None
+    ref_day = before[-1]
+    ref = closes[ref_day]
+    move = (ltp - ref) * side
+    atrs = move / atr
+    state = "priced" if atrs >= 1.0 else "partly" if atrs >= 0.4 else "not_yet"
+    return {"state": state, "move_pct": round(move / ref * 100, 2), "atrs": round(atrs, 2), "since": ref_day}
 
 
 def stocks(provider, now):
@@ -274,10 +315,23 @@ def stocks(provider, now):
     day_ago = now.timestamp() - 24 * 3600
     heads = [dict(h, before_close=bool(h.get("ts") and h["ts"] < last_close))
              for h in heads if not h.get("ts") or h["ts"] >= day_ago]
+    # The AI reads each headline once (in the background): which stocks it's really about, which way,
+    # whether it gives a reason; keyword reading is used until then, or without an AI key
+    import ai_news
+    try:
+        ai = ai_news.labels(heads, "NSE F&O stocks", "; ".join(f"{s_} ({names.get(s_, s_)})" for s_ in syms))
+    except Exception:
+        ai = {}
     mentions = {}
     for s in syms:
         pats = _patterns(s, names.get(s, s))
-        hits = [h for h in heads if any(p.search(h["title"].lower()) for p in pats)]
+        hits = []
+        for h in heads:
+            lab = ai.get(h["title"])
+            if any(p.search(h["title"].lower()) for p in pats) or (lab and s in lab["about"]):
+                h2 = ai_news.apply(h, lab, s)
+                if h2 is not None:
+                    hits.append(h2)
         if hits:
             mentions[s] = hits
     # The stock model (trained across all F&O stocks on daily candles): P(closes above today's open)
@@ -303,6 +357,13 @@ def stocks(provider, now):
         up = sum(1 for h in hits if h["tone"] > 0)
         down = sum(1 for h in hits if h["tone"] < 0)
         nside = 1 if up > down else -1 if down > up else 0
+        # Early: AI-read news with a real reason and clear strength, not priced in, while the chart hasn't moved
+        strong = [h for h in hits if h.get("ai") and h["ai"]["reason"] and h["ai"]["strength"] >= 2
+                  and not h["ai"]["priced_in"] and h["tone"] == nside and nside]
+        early = nside if (strong and chart == 0) else 0
+        if early:
+            _EARLY[s] = (now.date(), early)
+        was_early = bool(chart and _EARLY.get(s) == (now.date(), chart))
         # Trend before today (daily candles): +1 up, -1 down, 0 mixed. Up = last close above its 20-day
         # average and higher than 5 days ago; down mirrored
         trend = 0
@@ -313,7 +374,9 @@ def stocks(provider, now):
                 trend = -1
         side_hits = [h for h in hits if h["tone"] == (1 if up > down else -1 if down > up else 0)]
         causes = [h for h in side_hits if h.get("kind") == "cause"]
-        row = {"old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
+        pin = priced_in(hits, nside, ltp, dd, now) if nside else None
+        row = {"priced": pin, "early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
+               "old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
                "trend": trend, "chg5": dd.get("chg5"), "chg20": dd.get("chg20"), "ma20": dd.get("ma20"),
                "has_cause": bool(causes),
                "symbol": s, "name": names.get(s, s), "ltp": ltp, "open": o, "high": hi, "low": lo, "pos": pos,
@@ -330,6 +393,10 @@ def stocks(provider, now):
             # How strong: a headline with a reason (not just a price report) and the trend before today
             # pointing the same way each add a point
             score = (1 if row["has_cause"] else 0) + (1 if trend == chart else -1 if trend == -chart else 0)
+            if pin and pin["state"] == "priced":
+                score -= 1                     # it has already moved a full normal day its way since the news
+            if pin and pin["state"] == "not_yet":
+                row["old_news_only"] = False   # checked: older news, but the price hasn't moved on it yet
             pm = mprobs.get(s)
             if pm is not None:
                 m_view = 1 if pm >= 0.55 else -1 if pm <= 0.45 else 0
@@ -361,8 +428,9 @@ def stocks(provider, now):
                 r.pop(k, None)
     rank = {"Strong": 0, "Fair": 1, "Weaker": 2}
     trades = sorted([r for r in rows if r.get("action")], key=lambda r: (rank.get(r.get("strength"), 1), -abs(r["from_open"])))
-    watch = sorted([r for r in rows if r["headlines"] and not r.get("action")], key=lambda r: -abs(r["from_open"]))
+    watch = sorted([r for r in rows if r["headlines"] and not r.get("action")],
+                   key=lambda r: (0 if r.get("early") else 1, -abs(r["from_open"])))
     movers = sorted(rows, key=lambda r: -abs(r["from_open"]))[:10]
     return {"model": mrep, "trades": trades[:12], "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
             "news_count": len(heads) - len(filings), "filings_count": len(filings), "filings_error": filings_err,
-            "news_error": news_err, "asof": now.strftime("%H:%M")}
+            "news_error": news_err, "asof": now.strftime("%H:%M"), "ai_status": ai_news.status()}
