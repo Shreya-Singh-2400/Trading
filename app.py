@@ -454,7 +454,8 @@ def _positions_now(result, market_open, live):
     """Each position card with its own Exit / stop-loss buttons inside it."""
     if live and config.SHOW_POSITIONS:
         _pick_up_new_trades(result)
-    positions = result.get("positions") or []
+    # Mostly-lost positions ("Your choice") go last, so the ones that still need decisions come first
+    positions = sorted(result.get("positions") or [], key=lambda p: p.get("verdict") == "MOSTLY_LOST")
     error = result.get("positions_error")
     blocked = orders_blocked_reason(market_open)
 
