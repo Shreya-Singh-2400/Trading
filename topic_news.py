@@ -56,7 +56,7 @@ def _fetch(urls):
     items, errors = [], []
     for source, url in urls:
         try:
-            r = requests.get(url, headers=news.UA, timeout=10)
+            r = requests.get(url, headers=news.UA, timeout=(3, 8))
             r.raise_for_status()
             for it in ET.fromstring(r.content).iter("item"):
                 title = (it.findtext("title") or "").strip()
@@ -223,7 +223,7 @@ NSE_ALL = "https://www.nseindia.com/api/corporate-announcements?index=equities"
 
 def _fetch_filings():
     s = news._nse_session()
-    r = s.get(NSE_ALL, timeout=10)
+    r = s.get(NSE_ALL, timeout=(3, 5))
     r.raise_for_status()
     out = []
     for a in (r.json() or [])[:300]:

@@ -39,8 +39,8 @@ def _from_nse(symbol):
     s.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                                     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
                       "Accept": "application/json", "Referer": NSE_HOME + "/market-data/pre-open-market-cm-and-emerge-market"})
-    s.get(NSE_HOME, timeout=8)
-    r = s.get(NSE_PREOPEN.format(key=KEYS[symbol]), timeout=8)
+    s.get(NSE_HOME, timeout=(3, 5))
+    r = s.get(NSE_PREOPEN.format(key=KEYS[symbol]), timeout=(3, 5))
     r.raise_for_status()
     j = r.json()
     adv, dec, unch = j.get("advances"), j.get("declines"), j.get("unchanged")

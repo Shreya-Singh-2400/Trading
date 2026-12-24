@@ -626,8 +626,13 @@ class GrowwDataProvider(BaseDataProvider):
         for attempt in range(5):
             if method not in self._ORDER_METHODS:
                 self._pace()
+            t0 = time.time()
             try:
-                return getattr(self.client, method)(**kwargs)
+                out = getattr(self.client, method)(**kwargs)
+                if time.time() - t0 >= 1:
+                    import timing
+                    timing.note(f"Groww {method}", time.time() - t0)
+                return out
             except Exception as exc:
                 text = f"{type(exc).__name__} {exc}".lower()
                 if ("rate limit" in text or "429" in text or "too many" in text) and busy < 3:

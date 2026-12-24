@@ -30,7 +30,7 @@ def _session():
             "Accept": "application/json, text/plain, */*", "Accept-Language": "en-IN,en;q=0.9",
             "Referer": HOME + "/market-data/live-market-indices",
         })
-        s.get(HOME, timeout=8)          # cookies NSE's API wants
+        s.get(HOME, timeout=(3, 5))          # cookies NSE's API wants
         _SESSION.update(s=s, at=time.time())
     return _SESSION["s"]
 
@@ -81,7 +81,7 @@ def read():
         return _CACHE["data"]
     try:
         s = _session()
-        r = s.get(URLS["advance"], timeout=8)
+        r = s.get(URLS["advance"], timeout=(3, 5))
         r.raise_for_status()
         c = _find_counts(r.json())
         if not c:
@@ -95,10 +95,10 @@ def read():
                                 ("high52", "high52", ()), ("low52", "low52", ())):
             try:
                 if name == "band":
-                    j = out.setdefault("_band", None) or s.get(URLS["band"], timeout=8).json()
+                    j = out.setdefault("_band", None) or s.get(URLS["band"], timeout=(3, 5)).json()
                     out["_band"] = j
                 else:
-                    j = s.get(URLS[name], timeout=8).json()
+                    j = s.get(URLS[name], timeout=(3, 5)).json()
                 n = _count_list(j, *path) if path else (
                     _count_list(j) if isinstance(j, dict) and "data" in j else len(j) if isinstance(j, list) else None)
                 if n is not None:
