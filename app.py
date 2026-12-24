@@ -520,13 +520,23 @@ def _positions_now(result, market_open, live):
     # Open F&O positions on other underlyings (SENSEX, the other index, ...): shown below this
     # index's positions, managed in Groww
     others_html = ""
+    others = []
     if pnl and pnl.get("open_rows"):
         mine = {p["trading_symbol"] for p in positions}
         opts = prices.get("options") or {}
         others = [(sym, q, a, opts.get(sym) or (pnl.get("open_ltp") or {}).get(sym))
                   for sym, q, a in pnl["open_rows"] if sym not in mine]
-        if others:
-            others_html = ui.other_positions(others, symbol)
+    # MCX positions (gold, crude, ...) too: Groww keeps them in a separate segment, read in the background
+    if provider.name != "dummy":
+        import my_positions
+        import sections
+        mcx = sections._bg("mypos_commodities", lambda: my_positions.read(provider, "commodities", now_ist()), max_age=10) or {}
+        for mp in mcx.get("positions") or []:
+            nm = (f'{mp["underlying"]} {float(mp.get("strike") or 0):g} {mp["type"]}' if mp.get("type") in ("CE", "PE")
+                  else f'{mp["underlying"]} FUT') + " (MCX)"
+            others.append((mp["trading_symbol"], mp["quantity"], mp["avg"], mp.get("ltp"), nm))
+    if others:
+        others_html = ui.other_positions(others, symbol)
 
     if live and positions and not error:
         spot = (prices.get("index") or {}).get(symbol)

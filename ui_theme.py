@@ -2574,20 +2574,22 @@ def contract_name(sym):
 def other_positions(rows, symbol):
     """Open F&O positions that aren't on this tab's index: live P&L only (exit / stop-loss in Groww)."""
     items = []
-    for sym, qty, avg, ltp in rows:
+    for row in rows:
+        sym, qty, avg, ltp = row[:4]
+        label = row[4] if len(row) > 4 else contract_name(sym)
         if isinstance(ltp, (int, float)):
             pl = (ltp - avg) * qty
-            pct = (ltp / avg - 1) * 100 if avg else 0
+            pct = (ltp / avg - 1) * 100 * (1 if qty > 0 else -1) if avg else 0   # sold: a fall is a gain
             col = "var(--call)" if pl >= 0 else "var(--put)"
             now = f"₹{ltp:,.2f}"
             plt = f'<b style="color:{col}">{"+" if pl >= 0 else "−"}₹{abs(pl):,.0f}</b><small>{pct:+.1f}%</small>'
         else:
             now, plt = "–", '<b class="muted">price n/a</b>'
-        items.append(f'<div class="op-row"><div><b>{escape(contract_name(sym))}</b>'
+        items.append(f'<div class="op-row"><div><b>{escape(label)}</b>'
                      f'<small>{qty:+.0f} qty · avg ₹{avg:,.2f} · now {now}</small></div><div class="op-pl">{plt}</div></div>')
     return html(
         '<div class="other-pos">',
-        f'<div class="op-head"><b>Other F&amp;O positions</b><span>not {escape(symbol)} · exit or stop-loss in the Groww app</span></div>',
+        f'<div class="op-head"><b>Other positions</b><span>not {escape(symbol)} · F&amp;O and MCX · exit or stop-loss in the Groww app</span></div>',
         "".join(items), "</div>",
         "<style>.other-pos { margin: .4rem 0 1.2rem; padding: .75rem 1rem; border-radius: 16px; border: 1px solid var(--line); "
         "background: var(--surface); } .other-pos .op-head { display: flex; justify-content: space-between; flex-wrap: wrap; "
