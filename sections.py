@@ -20,6 +20,8 @@ CSS = """
 /* leftovers from Index F&O while this page draws */
 [data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-col_head, .pos, .ticket, .fc),
 .st-key-main_grid[data-stale="true"], .st-key-index_row[data-stale="true"] { display: none !important; }
+[class*="st-key-secrefresh_"] p.sec-note { margin: 0 !important; padding: 0 !important; }
+[class*="st-key-secrefresh_"] [data-testid="stMarkdownContainer"] { margin: 0; }
 .sec-note { color: var(--muted); font-size: .86rem; margin: -.2rem 0 1rem; }
 .cmd { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; margin-bottom: 1rem;
   border-top: 3px solid var(--tone); container-type: inline-size; }
@@ -221,12 +223,12 @@ def _refresh_row(keys, label):
     got = [j["res"][k][0] for k in keys if k in j["res"]]
     busy = any(k in j["futs"] for k in keys)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"secrefresh_{label}"):
-        st.markdown(f'<p class="sec-note" style="margin:0">'
-                    + (f"Updated {_t.strftime('%d %b, %H:%M:%S', _t.localtime(min(got)))} IST" if got else "Not read yet")
-                    + (" · refreshing…" if busy else "") + ". Refreshes every minute.</p>", unsafe_allow_html=True)
         if st.button("", icon=":material/refresh:", key=f"refresh_btn_{label}", help="Refresh now"):
             j["force"].update(keys)        # fresh reads start now; the current results stay on screen meanwhile
             st.rerun(scope="fragment")
+        st.markdown(f'<p class="sec-note" style="margin:0">'
+                    + (f"Updated {_t.strftime('%d %b, %H:%M:%S', _t.localtime(min(got)))} IST" if got else "Not read yet")
+                    + (" · refreshing…" if busy else "") + ". Refreshes every minute.</p>", unsafe_allow_html=True)
 
 
 def commodities_page(provider, now, bell=None):
