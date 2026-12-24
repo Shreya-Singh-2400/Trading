@@ -280,6 +280,13 @@ def stocks(provider, now):
         hits = [h for h in heads if any(p.search(h["title"].lower()) for p in pats)]
         if hits:
             mentions[s] = hits
+    # The stock model (trained across all F&O stocks on daily candles): P(closes above today's open)
+    try:
+        import stock_model
+        mprobs, mrep = stock_model.live_probs(bars, now.date())
+    except Exception:
+        mprobs, mrep = {}, None
+    m_edge = bool(mrep and mrep.get("edge"))
     rows = []
     for s in syms:
         b, ltp = bars.get(s) or {}, last.get(s)
@@ -323,6 +330,12 @@ def stocks(provider, now):
             # How strong: a headline with a reason (not just a price report) and the trend before today
             # pointing the same way each add a point
             score = (1 if row["has_cause"] else 0) + (1 if trend == chart else -1 if trend == -chart else 0)
+            pm = mprobs.get(s)
+            if pm is not None:
+                m_view = 1 if pm >= 0.55 else -1 if pm <= 0.45 else 0
+                row["model_p"] = pm
+                if m_edge:
+                    score += 1 if m_view == chart else -1 if m_view == -chart else 0
             row["strength"] = "Strong" if score >= 2 else "Weaker" if score <= -1 or (score == 0 and not row["has_cause"]
                                                                                        and trend != chart) else "Fair"
             parts = ["news gives a reason" if row["has_cause"] else "news only reports the price move"]
@@ -334,6 +347,10 @@ def stocks(provider, now):
                              f"{'below' if chart > 0 else 'above'} its 20-day average)")
             else:
                 parts.append("no clear trend before today")
+            if pm is not None:
+                p_side = pm if chart > 0 else 1 - pm
+                parts.append(f"model: {p_side:.0%} chance it closes {'above' if chart > 0 else 'below'} today's open"
+                             + ("" if m_edge else " (no proven edge yet, not counted)"))
             row["strength_why"] = "; ".join(parts)
         rows.append(row)
     for r in rows:                     # stop more than 3% away: too wide for an intraday trade
@@ -346,6 +363,6 @@ def stocks(provider, now):
     trades = sorted([r for r in rows if r.get("action")], key=lambda r: (rank.get(r.get("strength"), 1), -abs(r["from_open"])))
     watch = sorted([r for r in rows if r["headlines"] and not r.get("action")], key=lambda r: -abs(r["from_open"]))
     movers = sorted(rows, key=lambda r: -abs(r["from_open"]))[:10]
-    return {"trades": trades[:12], "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
+    return {"model": mrep, "trades": trades[:12], "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
             "news_count": len(heads) - len(filings), "filings_count": len(filings), "filings_error": filings_err,
             "news_error": news_err, "asof": now.strftime("%H:%M")}

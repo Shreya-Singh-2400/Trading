@@ -8,3 +8,4 @@ REM The laptop must be on (or asleep with "wake to run" ticked in Task Scheduler
 cd /d "%~dp0"
 call .venv\Scripts\activate.bat
 python forecast.py > retrain_last.log 2>&1
+python stock_model.py >> retrain_last.log 2>&1

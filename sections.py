@@ -302,6 +302,10 @@ def stocks_page(provider, now, bell=None):
                     f'at {escape(r["asof"])}.'
                     + (f' News: {escape(r["news_error"])}.' if r.get("news_error") else "")
                     + (f' NSE: {escape(r["filings_error"])}.' if r.get("filings_error") else "") + "</p>", unsafe_allow_html=True)
+        mr = r.get("model")
+        st.markdown('<p class="sec-note">' + (escape(f'{mr["message"]} Trained {mr["trained"]} on {mr.get("stocks", "?")} stocks.')
+                    if mr and mr.get("message") else "Stock model: not trained yet (runs with the 15:45 retrain, or "
+                    "python stock_model.py).") + "</p>", unsafe_allow_html=True)
         left, right = st.columns([1.2, 1], gap="medium")
         with left:
             st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
