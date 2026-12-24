@@ -76,11 +76,20 @@ st.markdown(ui.CSS, unsafe_allow_html=True)
 # PASSWORD (set APP_PASSWORD in .env; required when opened from outside home)
 # ============================================================
 
+@st.cache_resource
+def _boot_id():
+    """Different on every start of the dashboard (see ui.RELOAD_ON_RESTART)."""
+    return f"{time.time():.0f}"
+
+
 def require_password():
     expected = os.getenv("APP_PASSWORD", "").strip()
     if not expected or st.session_state.get("signed_in"):
         return
 
+    # A tab left open across a restart reloads cleanly; and nothing from an earlier page shows under the card
+    st.html(ui.RELOAD_ON_RESTART.replace("BOOT_ID", _boot_id()) +
+            '<style>[data-stale="true"] { display: none !important; }</style>', unsafe_allow_javascript=True)
     # A narrow card in the middle of the page: a centre column, so it's centred whatever the page layout
     _, mid, _ = st.columns([1, 2.2, 1])
     box = mid.container(key="signin_box")
@@ -202,12 +211,6 @@ def alerts_bell():
 
 
 # Sections, like Groww's tabs: index options, MCX commodities, F&O stocks
-@st.cache_resource
-def _boot_id():
-    """Different on every start of the dashboard (see ui.RELOAD_ON_RESTART)."""
-    return f"{time.time():.0f}"
-
-
 SECTIONS = ["Index F&O", "Commodities", "Stocks"]
 if st.session_state.get("section") not in SECTIONS:
     st.session_state.pop("section", None)
