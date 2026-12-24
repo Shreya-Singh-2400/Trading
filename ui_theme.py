@@ -2436,13 +2436,12 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
                        "position can't end in a loss.</div>")
         chips = []
         if p.get("stop") and not p.get("stop_hit"):
-            prem = (f'<span class="sub">≈ ₹{fmt(p["premium_at_stop"])} premium</span>'
-                    if p.get("premium_at_stop") else "")
+            prem = _prem_vs_buy(p.get("premium_at_stop"), p.get("avg_price"))
             chips.append(f'<span class="chip bad"><small>Stop</small>{escape(symbol)} {"<" if p["side"] == "CE" else ">"} '
                          f'{fmt(p["stop"]["level"])}{prem}</span>')
         if p.get("target"):
             chips.append(f'<span class="chip good"><small>Target</small>{escape(symbol)} {">" if p["side"] == "CE" else "<"} '
-                         f'{fmt(p["target"]["level"])}</span>')
+                         f'{fmt(p["target"]["level"])}{_prem_vs_buy(p.get("premium_at_target"), p.get("avg_price"))}</span>')
         if p.get("trail"):
             chips.append(f'<span class="chip"><small>Trailing exit</small>₹{fmt(p["trail"])}</span>')
         loss = p.get("loss_at_stop")
@@ -2569,6 +2568,15 @@ def contract_name(sym):
     u, _, mon, wk_m, wk_d, strike, side = m.groups()
     when = _MONTHS.get(mon, mon) if mon else f"{int(wk_d)} {_WEEK_MONTH.get(wk_m, wk_m)}"
     return f"{u} {when} {strike} {side}"
+
+
+def _prem_vs_buy(prem, avg):
+    """'≈ ₹14.07 premium (−21%)': the option's price at a level, against your buy price."""
+    if not isinstance(prem, (int, float)):
+        return ""
+    ch = f' <span style="color:{"var(--call)" if prem > avg else "var(--put)"}">({(prem / avg - 1) * 100:+.0f}%)</span>' \
+        if isinstance(avg, (int, float)) and avg else ""
+    return f'<span class="sub">≈ ₹{fmt(prem)} premium{ch}</span>'
 
 
 def other_positions(rows, symbol):
