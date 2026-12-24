@@ -105,3 +105,21 @@ def fno_stocks(df):
     if "name" in cash:
         names = dict(zip(_upper(cash["trading_symbol"]), cash["name"]))
     return [(s, str(names.get(s) or s)) for s in syms if s not in idx]
+
+
+def describe(df, trading_symbol):
+    """{underlying, type ('FUT'/'CE'/'PE'/'EQ'), strike, expiry, lot} for one contract, from the instrument list."""
+    if df is None or "trading_symbol" not in df:
+        return {}
+    d = df[_upper(df["trading_symbol"]) == str(trading_symbol).upper()]
+    if not len(d):
+        return {}
+    r = d.iloc[0].to_dict()
+    typ = str(r.get("instrument_type") or "").upper()
+    und = str(r.get("underlying_symbol") or "").upper()
+    if und in ("", "NAN"):
+        und = str(trading_symbol).upper()
+    return {"underlying": und, "type": "FUT" if typ.startswith("FUT") else typ or "EQ",
+            "strike": r.get("strike_price"), "expiry": str(r.get("expiry_date") or "")[:10],
+            "lot": r.get("lot_size"), "segment": str(r.get("segment") or "").upper(),
+            "exchange": str(r.get("exchange") or "").upper()}

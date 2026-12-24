@@ -1107,6 +1107,42 @@ class GrowwDataProvider(BaseDataProvider):
                     out[s_] = float(v)
         return out
 
+    def segment_positions(self, segment):
+        """Open positions in one segment ('CASH' stocks, 'FNO' all contracts, 'COMMODITY' MCX):
+        [{trading_symbol, exchange, quantity (+ bought / - sold), avg, realised, product}]."""
+        r = self._call("get_positions_for_user", segment=self._const(f"SEGMENT_{segment}", segment)) or {}
+        rows = r.get("positions") if isinstance(r, dict) else r
+
+        def num(row, *keys):
+            for k in keys:
+                try:
+                    return float(row.get(k))
+                except (TypeError, ValueError):
+                    continue
+            return 0.0
+
+        out = []
+        for row in rows or []:
+            sym = str(row.get("trading_symbol") or "")
+            has_split = any(k in row for k in ("credit_quantity", "debit_quantity"))
+            buy_q = num(row, "credit_quantity") + num(row, "carry_forward_credit_quantity")
+            sell_q = num(row, "debit_quantity") + num(row, "carry_forward_debit_quantity")
+            qty = (buy_q - sell_q) if has_split else num(row, "quantity")
+            if not sym or not qty:
+                continue
+            avg = num(row, "net_price")
+            if has_split and segment == "FNO" and sell_q > 0 and qty > 0:
+                try:
+                    avg = _fifo_open_avg(row, self._today_fills().get(sym) or [], qty, num) or avg
+                except Exception:
+                    pass
+            if not avg:   # sold short: the sell price is the entry
+                avg = num(row, "debit_price", "credit_price")
+            out.append({"trading_symbol": sym, "exchange": str(row.get("exchange") or "").upper(),
+                         "quantity": qty, "avg": avg, "realised": num(row, "realised_pnl"),
+                         "product": row.get("product")})
+        return out
+
     def ohlc(self, segment, exchange, trading_symbols):
         """{trading_symbol: {"open", "high", "low", "close"}} for today, 50 per call (Groww's OHLC call)."""
         out = {}
