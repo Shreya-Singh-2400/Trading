@@ -190,7 +190,7 @@ section = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], key="se
                                label_visibility="collapsed", width="stretch") or SECTIONS[0]
 if section != "Index F&O":
     import sections
-    st.markdown(ui.index_theme("NIFTY"), unsafe_allow_html=True)
+    st.markdown(ui.index_theme("COMMODITIES" if section == "Commodities" else "STOCKS"), unsafe_allow_html=True)
     st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)
     if provider.name == "dummy":
         st.info("Commodities and Stocks need live Groww data (DATA_MODE=groww).")
