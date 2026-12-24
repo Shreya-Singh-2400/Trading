@@ -401,11 +401,17 @@ def apply(item, result, spot, now_label, lot=1):
         hv = hold_value(item, result, spot, [], lot)
         if hv:
             item["hold_value"] = hv
-            if hv["ev"] < -EV_MARGIN * max(int(lot), 1) / 75:   # clearly negative, not a coin flip
-                days_left = None
-                if item.get("expiry") and result.get("asof") is not None:
-                    import pandas as pd
-                    days_left = (pd.Timestamp(item["expiry"]).date() - pd.Timestamp(result["asof"]).date()).days
+            days_left = None
+            if item.get("expiry") and result.get("asof") is not None:
+                import pandas as pd
+                days_left = (pd.Timestamp(item["expiry"]).date() - pd.Timestamp(result["asof"]).date()).days
+            backed = item.get("signal_backed") and not (days_left is not None and days_left <= 1)
+            if backed and hv["ev"] < 0:
+                # A fresh signal in this direction: the odds model alone doesn't overrule it; the stop does
+                item["notes"] = [f"The {item['signal_backed']} signal still says {'buy call' if bullish else 'buy put'}: "
+                                 "hold, and let the stop decide."] + [
+                    n for n in item["notes"] if not n.startswith("Nothing against")]
+            elif hv["ev"] < -EV_MARGIN * max(int(lot), 1) / 75:   # clearly negative, not a coin flip
                 lots_held = max(item["quantity"] // max(int(lot), 1), 1)
                 item["notes"] = [f"Holding is expected to lose about ₹{-hv['ev']:,.0f} more a lot in 30 minutes"
                                  + (" (mostly time decay: it expires " + ("tomorrow" if days_left == 1 else "today") + ")"
@@ -425,6 +431,16 @@ def apply(item, result, spot, now_label, lot=1):
             item["hold_value"] = hv
             model_pct = int(round((1 - hv["keep"]) * 100))
             hard = pct if why.startswith(("intraday", "trailing", "target")) else 0
+            backed = item.get("signal_backed")
+            if backed and not hard and not book:
+                # A fresh signal in this direction: don't book on the odds model alone; lock the gain instead
+                model_pct = 0
+                lock = item.get("avg_price")
+                notes.insert(0, f"The {backed} signal still says {'buy call' if bullish else 'buy put'}, so hold; "
+                                f"protect the gain by moving your stop-loss up to about ₹{lock:,.2f} (your buy price)."
+                             if lock else f"The {backed} signal still agrees, so hold with the trailing exit.")
+                if item["verdict"] == "HOLD":
+                    item["verdict"] = "TIGHTEN"
             if model_pct >= hard:
                 pct = model_pct
                 why = ("the odds no longer pay for the risk: expected value of holding is below zero"
