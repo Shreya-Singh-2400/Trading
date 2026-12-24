@@ -382,20 +382,25 @@ def _my_positions(provider, kind):
             gt, lt = (">", "<") if p["side"] > 0 else ("<", ">")
             pr = p.get("prem") or {}
             sign = 1 if qty > 0 else -1
-
-            def at(k):     # the option's premium at that level, and what it means against your price
-                v = pr.get(k)
-                if v is None or not p.get("avg"):
-                    return ""
-                ch = (v / p["avg"] - 1) * 100 * sign
-                col = "var(--call)" if ch > 0 else "var(--put)" if ch < 0 else "var(--muted)"
-                return (f'<small style="margin-top:2px">≈ ₹{fmt(v)} premium '
-                        f'<span style="color:{col}">({ch:+.0f}%)</span></small>')
-            lvl = ('<div class="row">'
-                   f'<div><small>Stop</small><strong>{un} {lt} {fmt(p["stop"])}</strong>{at("stop")}</div>'
-                   f'<div><small>Target 1{" (reached)" if p.get("t1_hit") else ""}</small><strong>{un} {gt} {fmt(p["t1"])}</strong>{at("t1")}</div>'
-                   f'<div><small>Target 2</small><strong>{un} {gt} {fmt(p["target"])}</strong>{at("target")}</div>'
-                   f'<div><small>{un} now</small><strong>{fmt(p["u"])}</strong></div></div>')
+            t1n = f'Target 1{" (reached)" if p.get("t1_hit") else ""}'
+            if pr.get("stop") is not None and pr.get("t1") is not None and p.get("avg"):
+                # Options: the levels in your option's own price (vs your buy price), the share level under it
+                def cell(label, k, cmp_, level):
+                    v = pr.get(k)
+                    ch = (v / p["avg"] - 1) * 100 * sign
+                    col = "var(--call)" if ch > 0 else "var(--put)" if ch < 0 else "var(--muted)"
+                    return (f'<div><small>{label} (premium)</small><strong>₹{fmt(v)} '
+                            f'<span style="color:{col};font-size:.8rem">({ch:+.0f}%)</span></strong>'
+                            f'<small style="margin-top:2px">when {un} {cmp_} {fmt(level)}</small></div>')
+                lvl = ('<div class="row">' + cell("Stop-loss", "stop", lt, p["stop"]) + cell(t1n, "t1", gt, p["t1"])
+                       + cell("Target 2", "target", gt, p["target"])
+                       + f'<div><small>{un} now</small><strong>{fmt(p["u"])}</strong></div></div>')
+            else:
+                lvl = ('<div class="row">'
+                       f'<div><small>Stop</small><strong>{un} {lt} {fmt(p["stop"])}</strong></div>'
+                       f'<div><small>{t1n}</small><strong>{un} {gt} {fmt(p["t1"])}</strong></div>'
+                       f'<div><small>Target 2</small><strong>{un} {gt} {fmt(p["target"])}</strong></div>'
+                       f'<div><small>{un} now</small><strong>{fmt(p["u"])}</strong></div></div>')
         body = (f'<div class="pos mine" style="--tone:{tone}">'
                 f'<div class="head"><span class="name">{escape(name)}</span><span class="vbox">'
                 f'<span class="verdict" title="{escape(VERDICT_HELP.get(v, ""))}">{word}</span>'
