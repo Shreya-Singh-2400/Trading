@@ -415,3 +415,15 @@ All git-ignored, all on your laptop:
 ---
 
 Built with Python, Streamlit, Groww Trade API, scikit-learn and Claude.
+
+
+## Stock model (Stocks tab)
+
+`stock_model.py` trains one model across all NSE F&O stocks on Groww's daily candles (two years,
+kept in `history/stocks/`): will the stock close above today's open, judged from the days before
+(1/5/20-day returns, distance from the 20/50-day averages, position in the 20-day range, yesterday's
+candle and volume), today's gap, and yesterday's breadth across the list. Logistic regression vs
+gradient-boosted trees vs a blend, picked on a walk-forward test of unseen days. Its view counts in
+the Strong / Fair / Weaker grade only if the day-resampled AUC (5th percentile) is above 0.52;
+otherwise the Stocks tab says "no proven edge". `retrain.bat` runs it after `forecast.py`; the
+first run takes several minutes (about 1,000 Groww calls). Run it now with `python stock_model.py`.
