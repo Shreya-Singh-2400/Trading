@@ -29,7 +29,7 @@ STOCK_FEEDS = [
 ]
 
 UP_WORDS = ["surge", "surges", "jump", "jumps", "rally", "rallies", "soar", "soars", "gain", "gains", "rise", "rises",
-            "climb", "climbs", "spike", "highest", "record high", "upgrade", "beats", "wins order", "bags order",
+            "climb", "climbs", "spike", "highest", "record high", "upgrade", "beats", "wins order", "bags order", "wins ", "bags ", "secures ",
             "order win", "buyback", "bonus", "dividend", "approval", "outperform", "strong demand", "supply cut",
             "output cut", "production cut", "sanctions", "attack", "strike on", "disruption", "tension", "escalat",
             "safe haven", "rate cut", "weaker dollar", "dollar falls", "inventory draw", "stockpile draw", "cold snap",
@@ -75,6 +75,30 @@ def _fetch(urls):
     return items
 
 
+# Headlines that give a reason for a move (results, orders, approvals, ratings, regulators, deals...)
+CAUSE_WORDS = ("result", "q1", "q2", "q3", "q4", "profit", "revenue", "earnings", "margin", "guidance", "order", "contract",
+               "approval", "approves", "usfda", "fda", "dcgi", "launch", "upgrade", "downgrade", "target price", "rating",
+               "brokerage", "acquire", "acquisition", "merger", "stake", "deal", "block deal", "bulk deal", "buyback",
+               "dividend", "bonus", "split", "fund raise", "qip", "ipo", "penalty", "fine", "raid", "probe", "sebi", "rbi",
+               "ban", "warning letter", "observations", "plant", "capacity", "expansion", "layoff", "resigns", "appoints",
+               "ceo", "md ", "promoter", "pledge", "default", "lawsuit", "court", "tariff", "export", "import", "subsidy",
+               "license", "licence", "patent", "recall", "strike", "fire", "outage", "rally on", "falls on", "jumps on",
+               "slips on", "surges on", "drops on", "after ")
+# Price reports: they repeat the chart in words ("Biocon falls 1.46%", "top gainers", "stocks to watch")
+REPORT_WORDS = ("stocks today", "stocks to watch", "stocks in focus", "top gainers", "top losers", "gainers and losers",
+                "sector stocks", "share price today", "share price live", "stock price today", "vwap", "52-week",
+                "buzzing stocks", "trending stocks", "most active", "hot stocks", "stocks to buy", "market live",
+                "sensex today", "nifty today", "closing bell", "opening bell", "market wrap")
+
+
+def kind(title):
+    """'cause' if the headline gives a reason for a move, else 'report' (it only reports the price)."""
+    t = f" {title.lower()} "
+    if any(w in t for w in REPORT_WORDS):
+        return "report"
+    return "cause" if any(w in t for w in CAUSE_WORDS) else "report"
+
+
 def tone(title):
     t = f" {title.lower()} "
     if ("gainers" in t and "losers" in t) or ("top gainers" in t and "top losers" in t):
@@ -116,7 +140,7 @@ def _recent(items, hours=24, limit=40):
             continue
         seen.add(key)
         out.append({**h, "time": _when(h.get("ts")),
-                    "tone": tone(h["title"])})
+                    "tone": tone(h["title"]), "kind": kind(h["title"])})
     return out[:limit]
 
 
