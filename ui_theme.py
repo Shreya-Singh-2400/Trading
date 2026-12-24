@@ -1882,7 +1882,7 @@ def full_analysis(overall, timeframes):
 
 
 INDEX_THEMES = {
-    # Commodities: copper (oil, metals); Stocks: teal. Not green / red (profit / loss) and not NIFTY's blue
+    # Commodities: copper (oil, metals); Stocks: indigo. Not green / red (profit / loss) and not NIFTY's blue
     "COMMODITIES": {
         "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(251, 146, 60, 0.22), transparent 62%),"
                "radial-gradient(900px 520px at 108% 6%, rgba(234, 179, 8, 0.14), transparent 60%),"
@@ -1891,11 +1891,11 @@ INDEX_THEMES = {
         "accent": "#FB923C", "rgb": "251,146,60",
     },
     "STOCKS": {
-        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(20, 184, 166, 0.22), transparent 62%),"
-               "radial-gradient(900px 520px at 108% 6%, rgba(56, 189, 248, 0.12), transparent 60%),"
-               "radial-gradient(800px 600px at 50% 115%, rgba(13, 148, 136, 0.10), transparent 60%),"
-               "linear-gradient(180deg, #0A1718 0%, #071112 100%)"),
-        "accent": "#2DD4BF", "rgb": "45,212,191",
+        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(99, 102, 241, 0.26), transparent 62%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(244, 114, 182, 0.10), transparent 60%),"
+               "radial-gradient(800px 600px at 50% 115%, rgba(79, 70, 229, 0.10), transparent 60%),"
+               "linear-gradient(180deg, #10112A 0%, #0B0C1F 100%)"),
+        "accent": "#818CF8", "rgb": "129,140,248",
     },
     # Green and red are kept for profit / loss only, so neither index uses them for its look
     "NIFTY": {
