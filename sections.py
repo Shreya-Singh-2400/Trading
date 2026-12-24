@@ -59,6 +59,8 @@ CSS = """
 .plan small { display: block; color: var(--muted); font-size: .72rem; font-weight: 500; }
 .plan em { display: block; color: var(--muted); font-size: .72rem; font-style: normal; font-weight: 400; line-height: 1.3; }
 @media (max-width: 1100px) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+[class*="st-key-secrefresh_"] { justify-content: space-between; margin: -.4rem 0 .8rem; }
+[class*="st-key-secrefresh_btn"] button { min-height: 2.1rem; }
 .sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
 </style>
@@ -177,7 +179,7 @@ def stock_card(r):
 def _jobs():
     """Background reads shared by every open screen, so the page never waits on Groww or the news sites."""
     from concurrent.futures import ThreadPoolExecutor
-    return {"pool": ThreadPoolExecutor(max_workers=3), "futs": {}, "res": {}}
+    return {"pool": ThreadPoolExecutor(max_workers=3), "futs": {}, "res": {}, "force": set()}
 
 
 def _bg(key, fn, max_age=55):
@@ -194,7 +196,8 @@ def _bg(key, fn, max_age=55):
         j["futs"].pop(key, None)
         fut = None
     have = j["res"].get(key)
-    if fut is None and (have is None or _t.time() - have[0] > max_age):
+    if fut is None and (have is None or _t.time() - have[0] > max_age or key in j["force"]):
+        j["force"].discard(key)
         j["futs"][key] = j["pool"].submit(fn)
     return have[1] if have else None
 
@@ -206,6 +209,21 @@ def _loading(name, first):
     extra = escape(FIRST_NOTE) if first else ""
     return html(f'<div class="cmd" style="--tone:var(--line)"><div class="top"><span class="nm">{escape(name)}</span></div>',
                 f'<p class="sec-note">Reading from Groww{extra}…</p></div>')
+
+
+def _refresh_row(keys, label):
+    """'Updated hh:mm:ss' and a Refresh button that starts fresh reads now."""
+    import time as _t
+    j = _jobs()
+    got = [j["res"][k][0] for k in keys if k in j["res"]]
+    busy = any(k in j["futs"] for k in keys)
+    with st.container(horizontal=True, vertical_alignment="center", key=f"secrefresh_{label}"):
+        st.markdown(f'<p class="sec-note" style="margin:0">'
+                    + (f"Updated {_t.strftime('%H:%M:%S', _t.localtime(min(got)))}" if got else "Not read yet")
+                    + (" · refreshing…" if busy else "") + " · refreshes every minute</p>", unsafe_allow_html=True)
+        if st.button("Refresh", icon=":material/refresh:", key=f"secrefresh_btn_{label}", help="Read Groww and the news again now"):
+            j["force"].update(keys)        # fresh reads start now; the current results stay on screen meanwhile
+            st.rerun(scope="fragment")
 
 
 def commodities_page(provider, now):
@@ -221,6 +239,7 @@ def commodities_page(provider, now):
     def _live():
         from data_provider import now_ist
         first = not markets.instruments.CACHE.exists()
+        _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
             name = markets.COMMODITIES[key]["name"]
@@ -242,6 +261,7 @@ def stocks_page(provider, now):
     @st.fragment(run_every=5)
     def _live():
         from data_provider import now_ist
+        _refresh_row(["stocks"], "stk")
         r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
         if r is None:
             first = not markets.instruments.CACHE.exists()
