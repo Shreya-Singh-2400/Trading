@@ -153,6 +153,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
 
         if isinstance(delta, (int, float)) and item["stop"] and ltp is not None and isinstance(spot, (int, float)):
             item["premium_at_stop"] = profit_guard.premium_at(ltp, delta, spot, item["stop"]["level"], bullish)
+            if item.get("target"):
+                item["premium_at_target"] = profit_guard.premium_at(ltp, delta, spot, item["target"]["level"], bullish)
             if item.get("stop_hit") and item.get("fresh_stop"):
                 # Stop already passed: this is where a new stop would go if you choose to keep holding
                 item["fresh_premium"] = profit_guard.premium_at(ltp, delta, spot, item["fresh_stop"]["level"], bullish)
@@ -273,6 +275,8 @@ def refresh_live(item, ltp, spot, symbol, now_label="", result=None):
     stop = p.get("stop")
     if stop and isinstance(p.get("delta"), (int, float)) and isinstance(spot, (int, float)):
         p["premium_at_stop"] = profit_guard.premium_at(ltp, p["delta"], spot, stop["level"], bullish)
+    if p.get("target") and isinstance(p.get("delta"), (int, float)) and isinstance(spot, (int, float)):
+        p["premium_at_target"] = profit_guard.premium_at(ltp, p["delta"], spot, p["target"]["level"], bullish)
 
     name = f"{p['strike']:.0f} {p['side']}" if p.get("strike") else p["trading_symbol"]
     hit = None
