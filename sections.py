@@ -229,7 +229,7 @@ def _refresh_row(keys, label):
             st.rerun(scope="fragment")
 
 
-def commodities_page(provider, now):
+def commodities_page(provider, now, bell=None):
     st.markdown(CSS, unsafe_allow_html=True)
     open_ = markets.mcx_open(now)
     st.markdown(f'<p class="sec-note">MCX, nearest futures contract. News: Google News per commodity (crude also gets '
@@ -244,6 +244,8 @@ def commodities_page(provider, now):
         first = not markets.instruments.CACHE.exists()
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
         alert_new_trades()
+        if bell:
+            bell()
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
             name = markets.COMMODITIES[key]["name"]
@@ -254,7 +256,7 @@ def commodities_page(provider, now):
     _live()
 
 
-def stocks_page(provider, now):
+def stocks_page(provider, now, bell=None):
     st.markdown(CSS, unsafe_allow_html=True)
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
@@ -268,6 +270,8 @@ def stocks_page(provider, now):
         from data_provider import now_ist
         _refresh_row(["stocks"], "stk")
         alert_new_trades()
+        if bell:
+            bell()
         r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
         if r is None:
             first = not markets.instruments.CACHE.exists()
