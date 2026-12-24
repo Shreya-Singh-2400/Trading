@@ -204,13 +204,21 @@ with st.container(key="index_row"):
     pick, again = st.columns([10, 1], vertical_alignment="center")
 
     with pick:
+        # The choice is remembered separately: the switch isn't drawn while Commodities / Stocks are open,
+        # and Streamlit forgets an undrawn switch, which brought it back showing NIFTY with BANKNIFTY's data
+        choices = list(config.SYMBOLS)
+        remembered = st.session_state.get("index_choice")
+        if remembered not in choices:
+            remembered = choices[0]
         symbol = st.segmented_control(
             "Index",
-            list(config.SYMBOLS),
-            default=list(config.SYMBOLS)[0],
+            choices,
+            default=remembered,
+            key="index_pick",
             label_visibility="collapsed",
             width="stretch",
-        ) or list(config.SYMBOLS)[0]
+        ) or remembered
+        st.session_state["index_choice"] = symbol
 
     with again:
         if st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now"):
