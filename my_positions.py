@@ -21,6 +21,7 @@ from pathlib import Path
 import decay
 import instruments
 import markets
+import stop_review
 
 CACHE = Path(".cache")
 INDICES = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"}
@@ -57,6 +58,16 @@ def premium_at(prem_now, u_now, u_level, strike, expiry, typ, now, r=0.065):
             hi = mid
     v = price(u_level, (lo + hi) / 2)
     return round(max(v, 0.05) * 20) / 20     # whole 5-paise ticks
+
+
+def delta_of(prem_now, u_now, strike, expiry, typ, now, r=0.065):
+    """The option's delta at today's implied volatility (None if it can't be worked out)."""
+    import math
+    lo_p, hi_p = premium_at(prem_now, u_now, u_now * 0.999, strike, expiry, typ, now), \
+        premium_at(prem_now, u_now, u_now * 1.001, strike, expiry, typ, now)
+    if lo_p is None or hi_p is None:
+        return None
+    return (hi_p - lo_p) / (u_now * 0.002)
 
 
 def _refs(today):
@@ -247,6 +258,16 @@ def read(provider, kind, now):
         if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry"):
             for nm, lvl in (("stop", stop), ("t1", lv["t1"]), ("target", lv["target"]), ("entry", entry)):
                 prem[nm] = premium_at(p_now, u, lvl, float(it["strike"]), it["expiry"], it["type"], now)
+        # Premium stop, scaled to how far the option is from its strike (25 / 40 / 50%): whichever comes first
+        pstop = pstop_pct = dlt = None
+        if it["type"] in ("CE", "PE") and p_now and it["avg"] and bought:
+            dlt = delta_of(p_now, u, float(it.get("strike") or 0), it.get("expiry"), it["type"], now) if it.get("strike") else None
+            pstop_pct = stop_review.stop_pct(dlt)
+            pstop = round(it["avg"] * (1 - pstop_pct / 100) * 20) / 20
+            stop_review.track(sym, it["avg"], p_now, dlt)
+            if p_now <= pstop and v != "EXIT":
+                v, why = "EXIT", (f"The premium (₹{p_now:,.2f}) fell to the premium stop ₹{pstop:,.2f}, {pstop_pct}% below "
+                                  "your price: exit.")
         # Time decay near expiry: what holding to the next session costs if the price stays put
         dnote, o = "", None
         if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry") and bought:
@@ -259,16 +280,15 @@ def read(provider, kind, now):
         if v == "HOLD" and prem.get("t1") is not None and prem.get("stop") is not None:
             kind_ = "call" if it["type"] == "CE" else "put"
             why = (f"Book half when the {kind_} reaches about ₹{prem['t1']:,.2f} ({name} {'above' if side > 0 else 'below'} "
-                   f"{lv['t1']:,.2f}); exit if it drops to about ₹{prem['stop']:,.2f} ({name} "
-                   f"{'below' if side > 0 else 'above'} {stop:,.2f}).")
-        if dnote and v == "HOLD":
-            # Not "all fine": the plan is to be out by the cut-off, not to carry it
-            v = "EXIT_BY_CLOSE"
-            why = why.replace("Book half", "Until then: book half", 1) + \
-                f" Be out by {'15:15' if kind == 'stocks' else '23:15'} today either way."
-        elif dnote and v != "EXIT":
-            why += f" Plan to be out by {'15:15' if kind == 'stocks' else '23:15'} today."
-        pos.update(verdict=v, why=why, prem=prem, decay=dnote if v != "EXIT" else "", entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
+                   f"{lv['t1']:,.2f}); exit if {name} goes {'below' if side > 0 else 'above'} {stop:,.2f} "
+                   f"(premium about ₹{prem['stop']:,.2f})"
+                   + (f" or the {kind_} falls to ₹{pstop:,.2f} ({pstop_pct}% below your price), whichever comes first."
+                      if pstop else "."))
+        # The verdict stays Hold / Book profit / Exit like the index cards; a near-expiry option gets a
+        # separate deadline (out by the cut-off, not now), and turns to Exit only from 15:00 / 23:00
+        deadline = ("15:15" if kind == "stocks" else "23:15") if dnote and v != "EXIT" else ""
+        ahead = ("holiday ahead" if o["holiday"] else "weekend ahead" if o["gap_days"] > 1 else "expiry close") if deadline else ""
+        pos.update(verdict=v, why=why, prem=prem, pstop=pstop, pstop_pct=pstop_pct, decay=dnote if v != "EXIT" else "", deadline=deadline, ahead=ahead, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
                    ref_note=(None if it["type"] in ("EQ", "FUT") else
                              f"Levels are on {name}'s price; {entry:,.2f} was its price when the dashboard first saw this position."))
         out.append(pos)
