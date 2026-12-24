@@ -2121,6 +2121,17 @@ ALERT_JS = """
       g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
       o.start(t); o.stop(t + 0.3);
     };
+    // Commodities / Stocks: a soft bell-like chime (triangle wave, longer ring), unlike the index beeps
+    const chime = (freq, at) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "triangle"; o.frequency.value = freq;
+      o.connect(g); g.connect(ctx.destination);
+      const t = ctx.currentTime + at;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.45, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+      o.start(t); o.stop(t + 0.72);
+    };
     %s
   } catch (e) {}
   try { if (soundOn && navigator.vibrate) navigator.vibrate(%s); } catch (e) {}
@@ -2135,16 +2146,18 @@ ALERT_JS = """
 
 URGENT_BEEPS = "beep(880, 0); beep(660, 0.32); beep(880, 0.64);"
 INFO_BEEPS = "beep(740, 0); beep(988, 0.3);"
+# Commodities and Stocks share their own sound: a rising three-note chime (C, E, G)
+SECTION_CHIME = "chime(1047, 0); chime(1319, 0.14); chime(1568, 0.28);"
 
 
-def alert_script(message, urgent=True, nonce=""):
+def alert_script(message, urgent=True, nonce="", sound=None):
     """Plays a beep (3 tones if urgent), vibrates on phones, and shows a
     desktop notification if allowed. `nonce` makes each alert re-run."""
     import json
 
     return ALERT_JS % (
         json.dumps(message),
-        URGENT_BEEPS if urgent else INFO_BEEPS,
+        sound or (URGENT_BEEPS if urgent else INFO_BEEPS),
         "[250, 120, 250, 120, 250]" if urgent else "[150]",
     ) + f"<!-- {escape(str(nonce))} -->"
 
