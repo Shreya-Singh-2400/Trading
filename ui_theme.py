@@ -7,6 +7,7 @@ joined without indentation because Markdown treats indented lines as code.
 """
 
 import re
+import time
 from datetime import datetime
 from html import escape
 
@@ -2647,6 +2648,39 @@ SPIN_CSS = """<style>
 @keyframes tr-arc { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .st-key-KEY button span[data-testid="stIconMaterial"]::after { animation-duration: 2.5s; } }
 </style>"""
+
+
+def before_open(d, lean_line, now):
+    """'Before the open' card: overnight global cues (shown until 09:15, and after the close for tomorrow)."""
+    items = (d or {}).get("items") or {}
+    if not items:
+        return ('<div class="gcues"><b>Before the open</b><span class="sub">Global cues couldn\'t be read just now '
+                "(Yahoo Finance). The pre-open read appears from 09:08.</span></div>")
+    groups = {}
+    for v in items.values():
+        groups.setdefault(v["group"], []).append(v)
+    rows = []
+    for g in ("US close", "US futures now", "Asia now", "Others"):
+        for v in groups.get(g, []):
+            col = "var(--call)" if v["chg_pct"] > 0 else "var(--put)" if v["chg_pct"] < 0 else "var(--muted)"
+            if v["weight"] < 0:     # up is bad for India: colour by what it means, not by the sign
+                col = "var(--put)" if v["chg_pct"] > 0 else "var(--call)" if v["chg_pct"] < 0 else "var(--muted)"
+            rows.append(f'<div class="gc-row"><span>{escape(v["name"])}<small>{escape(g)}</small></span>'
+                        f'<b style="color:{col}">{v["chg_pct"]:+.2f}%</b></div>')
+    age = int((time.time() - d.get("fetched", time.time())) / 60)
+    return ('<div class="gcues"><div class="gc-head"><b>Before the open</b>'
+            f'<span>global cues · {age} min ago</span></div>'
+            f'<p class="gc-read">{escape(lean_line)}</p>' + "".join(rows) +
+            '<p class="gc-fine">GIFT Nifty isn\'t shown: it has no free official feed this app can read reliably. '
+            "From 09:08 the NSE pre-open read takes over.</p></div>"
+            "<style>.gcues { padding: .8rem 1rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); "
+            "margin-bottom: 1rem; } .gcues .gc-head { display: flex; justify-content: space-between; align-items: baseline; } "
+            ".gcues .gc-head span, .gcues .sub { color: var(--muted); font-size: .76rem; display: block; } "
+            ".gcues .gc-read { margin: .45rem 0 .5rem; font-size: .93rem; line-height: 1.45; } "
+            ".gcues .gc-row { display: flex; justify-content: space-between; padding: .3rem 0; border-top: 1px solid var(--line); "
+            "font-size: .88rem; } .gcues .gc-row small { color: var(--muted); font-size: .72rem; margin-left: .45rem; } "
+            ".gcues .gc-row b { font-variant-numeric: tabular-nums; } .gcues .gc-fine { color: var(--muted); font-size: .72rem; "
+            "margin: .45rem 0 0; }</style>")
 
 
 def _prem_vs_buy(prem, avg):
