@@ -43,7 +43,12 @@ def _read(provider, kind):
     segs = ("CASH", "FNO") if kind == "stocks" else ("COMMODITY",)
     for seg in segs:
         try:
-            for r in provider.segment_positions(seg):
+            # The provider object can outlive a code update (Streamlit keeps it until a full restart),
+            # so call the method from the current code rather than from the object
+            import data_provider
+            fn = getattr(provider, "segment_positions", None) or (
+                lambda sg: data_provider.GrowwDataProvider.segment_positions(provider, sg))
+            for r in fn(seg):
                 rows.append(dict(r, segment=seg))
         except Exception as exc:
             err = f"Couldn't read your {seg.lower()} positions from Groww: {str(exc)[:120]}"
