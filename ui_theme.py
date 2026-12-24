@@ -2266,6 +2266,7 @@ ALERTS_PANEL = """
 
 
 VERDICT_HELP = {
+    "EXIT_BY_CLOSE": "Near expiry: carrying it overnight would lose most of its value to time. Hold only until the cut-off.",
     "HOLD": "Signals still support this position. Keep it, with the stop in place.",
     "WATCH": "Some signals are turning against it. Not an exit yet: keep the stop tight and look again soon.",
     "CONSIDER_EXIT": "No stop hit, but the odds now favour getting out: holding is expected to lose more than exiting.",
@@ -2277,6 +2278,7 @@ VERDICT_HELP = {
 
 # One short line shown in small italics under the badge
 VERDICT_SHORT = {
+    "EXIT_BY_CLOSE": "Don't carry overnight; out by the cut-off",
     "HOLD": "All fine, keep it",
     "WATCH": "Signs turning; keep the stop tight",
     "CONSIDER_EXIT": "Trade isn't working; think about getting out",
@@ -2287,6 +2289,7 @@ VERDICT_SHORT = {
 }
 
 VERDICT_STYLE = {
+    "EXIT_BY_CLOSE": ("Exit by 15:15", "var(--wait)"),
     "HOLD": ("Hold", "var(--call)"),
     "WATCH": ("Caution", "var(--wait)"),
     "CONSIDER_EXIT": ("Consider exit", "var(--wait)"),
