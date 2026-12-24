@@ -1035,6 +1035,12 @@ def live_view():
                     f"<p><b>{s_}</b> {ui.escape(m)}</p>" for s_, m in placed) + "</div>", unsafe_allow_html=True)
 
     shutdown_box = st.container()
+    if not st.session_state.get("_daily_task_checked"):
+        st.session_state["_daily_task_checked"] = True
+        try:
+            laptop_power.refresh_daily_task()   # older daily shutdowns came back after every wake from sleep
+        except Exception:
+            pass
     off_at = laptop_power.status(now_ist())
     if not off_at:   # the daily shutdown, once it's within 30 minutes
         daily = laptop_power.next_daily(now_ist())

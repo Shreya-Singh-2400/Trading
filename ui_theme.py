@@ -383,7 +383,9 @@ CSS = """
 .movers .mv-boxes { display: grid; grid-template-columns: 1fr 1fr 1.45fr 1fr; gap: 6px; margin: .55rem 0 .2rem; }
 .movers .bx { border-radius: 10px; padding: 6px 4px; border: 1px solid var(--line); text-align: center; min-width: 0; }
 .movers .bx small { display: block; color: var(--muted); font-size: .7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.movers .bx b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.movers .bx b { display: block; font-size: clamp(.95rem, 4.6cqi, 1.15rem); font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+@container (max-width: 330px) { .movers .mv-boxes { grid-template-columns: 1fr 1fr; } }
 .movers .bx.up { background: rgba(61,220,151,.08); border-color: rgba(61,220,151,.35); } .movers .bx.up b { color: var(--call); }
 .movers .bx.down { background: rgba(255,107,129,.08); border-color: rgba(255,107,129,.35); } .movers .bx.down b { color: var(--put); }
 .movers .bx.flat { background: rgba(242,193,78,.07); border-color: rgba(242,193,78,.3); } .movers .bx.flat b { color: var(--wait); }
