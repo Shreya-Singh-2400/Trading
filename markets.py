@@ -47,6 +47,13 @@ def _atr(df, n=14):
     return float(tr.tail(n).mean())
 
 
+def levels(entry, stop, side):
+    """Entry, how far to chase, two targets and the exit plan for a trade (side +1 buy, -1 sell)."""
+    risk = abs(entry - stop)
+    return {"entry": entry, "chase": entry + side * 0.25 * risk, "t1": entry + side * risk,
+            "target": entry + side * REWARD_RISK * risk}
+
+
 def mcx_open(now):
     return now.weekday() < 5 and MCX_OPEN <= (now.hour, now.minute) < MCX_CLOSE
 
@@ -134,15 +141,18 @@ def commodity(provider, key, now):
 
     if chart == 1 and nside == 1:
         action, stop = "BUY_CALL", max(lo, ltp * (1 - MAX_COMMODITY_RISK / 100))
-        target = ltp + REWARD_RISK * (ltp - stop)
     elif chart == -1 and nside == -1:
         action, stop = "BUY_PUT", min(hi, ltp * (1 + MAX_COMMODITY_RISK / 100))
-        target = ltp - REWARD_RISK * (stop - ltp)
     else:
-        action, stop, target = "NO_TRADE", None, None
+        action, stop = "NO_TRADE", None
+    lv = levels(ltp, stop, 1 if action == "BUY_CALL" else -1) if stop else {}
+    target = lv.get("target")
+    out.update(lv)
     why = _commodity_why(chart, nside, nup, ndown)
     if live_ev and action != "NO_TRADE":     # prices jump both ways around big scheduled data
         action, stop, target = "NO_TRADE", None, None
+        for k in ("entry", "chase", "t1"):
+            out.pop(k, None)
         why = (f"Sitting out: {live_ev['currency']} {live_ev['title']} at {live_ev['time']:%H:%M} "
                f"({'in' if live_ev['minutes'] > 0 else 'was'} {abs(live_ev['minutes']):.0f} min"
                f"{'' if live_ev['minutes'] > 0 else ' ago'}). " + why)
@@ -245,6 +255,9 @@ def stocks(provider, now):
     except Exception as exc:
         filings, filings_err = [], str(exc)[:120]
     heads = heads + filings
+    # Only news since the last close counts for today's trades: older news was already traded yesterday
+    cutoff = topic_news.since_last_close(now)
+    heads = [h for h in heads if not h.get("ts") or h["ts"] >= cutoff]
     mentions = {}
     for s in syms:
         pats = _patterns(s, names.get(s, s))
@@ -270,12 +283,8 @@ def stocks(provider, now):
                "from_open": from_open, "chg_pct": (ltp / pc - 1) * 100 if pc else None, "chart": chart,
                "news_side": nside, "headlines": hits[:3]}
         if chart and chart == nside:
-            if chart == 1:
-                stop = lo
-                row.update(action="BUY", stop=stop, target=ltp + REWARD_RISK * (ltp - stop))
-            else:
-                stop = hi
-                row.update(action="SELL", stop=stop, target=ltp - REWARD_RISK * (stop - ltp))
+            stop = lo if chart == 1 else hi
+            row.update(action="BUY" if chart == 1 else "SELL", stop=stop, **levels(ltp, stop, chart))
             row["risk_pct"] = abs(ltp - stop) / ltp * 100
         rows.append(row)
     for r in rows:                     # stop more than 3% away: too wide for an intraday trade

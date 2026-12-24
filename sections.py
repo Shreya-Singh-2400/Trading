@@ -50,6 +50,15 @@ CSS = """
 .stk .act { font-weight: 900; color: var(--tone); }
 .stk .facts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .86rem; margin: .35rem 0; font-variant-numeric: tabular-nums; }
 .stk .facts b { font-weight: 700; }
+.plan { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: .6rem 0 .3rem;
+  container-type: inline-size; }
+.plan > div { border: 1px solid var(--line); border-radius: 12px; padding: 7px 10px; font-variant-numeric: tabular-nums;
+  font-weight: 700; min-width: 0; }
+.plan > div.bad { border-color: color-mix(in srgb, var(--put) 55%, transparent); }
+.plan > div.good { border-color: color-mix(in srgb, var(--call) 45%, transparent); }
+.plan small { display: block; color: var(--muted); font-size: .72rem; font-weight: 500; }
+.plan em { display: block; color: var(--muted); font-size: .72rem; font-style: normal; font-weight: 400; line-height: 1.3; }
+@media (max-width: 1100px) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
 </style>
@@ -94,6 +103,23 @@ def _event_line(c):
             f'{escape(e["title"])} at {e["time"]:%a %H:%M}</span></div>')
 
 
+def _plan(x, unit_note="", exit_by="15:15"):
+    """Entry, stop, two targets and the exit rule, as a small grid."""
+    side = 1 if x.get("action") in ("BUY", "BUY_CALL") else -1
+    buy = "Buy" if x.get("action") in ("BUY", "BUY_CALL") else "Sell"
+    if x.get("action") in ("BUY_CALL", "BUY_PUT"):
+        buy = "Enter"
+    word = "above" if side > 0 else "below"
+    return html(
+        '<div class="plan">',
+        f'<div><small>{buy} now{escape(unit_note)}</small>₹{fmt(x["entry"])}<em>don\'t chase {word} ₹{fmt(x["chase"])}</em></div>',
+        f'<div class="bad"><small>Stop-loss</small>₹{fmt(x["stop"])}<em>exit at once if hit</em></div>',
+        f'<div class="good"><small>Target 1</small>₹{fmt(x["t1"])}<em>book half, move stop to entry</em></div>',
+        f'<div class="good"><small>Target 2</small>₹{fmt(x["target"])}<em>exit the rest; or by {exit_by}</em></div>',
+        "</div>",
+    )
+
+
 def commodity_card(c):
     if c.get("error"):
         return html(f'<div class="cmd" style="--tone:var(--muted)"><div class="top"><span class="nm">{escape(c["name"])}</span>'
@@ -101,10 +127,9 @@ def commodity_card(c):
                     f'<p class="sec-note">{escape(c["error"])}</p></div>')
     word, tone = ACTION[c["action"]]
     lv = ""
-    if c.get("stop"):
-        risk = abs(c["ltp"] - c["stop"])
-        lv = (f'<div class="lv"><div><small>Stop ({escape(c["name"].lower())} futures)</small>{fmt(c["stop"])}</div>'
-              f'<div><small>Target</small>{fmt(c["target"])}</div><div><small>Risk to stop</small>{fmt(risk)}</div></div>')
+    if c.get("stop") and c.get("entry"):
+        lv = (_plan(c, f" ({c['name'].lower()} futures price)", exit_by="23:00")
+              + '<p class="sec-note">Levels are on the futures price; manage the option by them.</p>')
     opt = ""
     if c.get("option"):
         o = c["option"]
@@ -134,10 +159,7 @@ def commodity_card(c):
 
 def stock_card(r):
     word, tone = ACTION.get(r.get("action") or "NO_TRADE")
-    lv = ""
-    if r.get("stop"):
-        lv = (f'<div class="facts"><span>Stop <b>{fmt(r["stop"])}</b> (today\'s {"low" if r["action"] == "BUY" else "high"})</span>'
-              f'<span>Target <b>{fmt(r["target"])}</b></span><span>Risk <b>{r["risk_pct"]:.1f}%</b></span></div>')
+    lv = _plan(r) if r.get("stop") and r.get("entry") else ""
     return html(
         f'<div class="stk" style="--tone:{tone}">',
         f'<div class="top"><span><span class="nm">{escape(r["symbol"])}</span><span class="co">{escape(r["name"])}</span></span>'
