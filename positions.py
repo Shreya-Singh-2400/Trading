@@ -128,7 +128,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         # Signals
         mine = "BUY_CALL" if bullish else "BUY_PUT"
         opposite = "BUY_PUT" if bullish else "BUY_CALL"
-        names = {"scalp": "scalp", "swing30": "30-minute", "btst": "BTST"}
+        names = {"scalp": "scalp", "swing30": "30-minute", "btst": "BTST", "forecast": "forecast"}
+        leans = []          # reads only leaning against (no signal): a caution, unless another read agrees
         for key, rec in styles.items():
             if key == "btst":  # an overnight read shouldn't drive an intraday exit
                 continue
@@ -137,8 +138,14 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
                 reasons_exit.append(f"The {names.get(key, key)} signal now says {'buy put' if bullish else 'buy call'}.")
             elif action == mine:
                 reasons_hold.append(f"The {names.get(key, key)} signal agrees ({'buy call' if bullish else 'buy put'}).")
-            elif lean == ("BEARISH" if bullish else "BULLISH"):
-                reasons_watch.append(f"The {names.get(key, key)} read is leaning {'put' if bullish else 'call'}.")
+            elif lean == ("BEARISH" if bullish else "BULLISH") and key != "forecast":
+                # the forecast's lean only counts once it gives a real signal: without a proven edge it's a coin flip
+                leans.append(f"The {names.get(key, key)} read is leaning {'put' if bullish else 'call'}.")
+        if leans and reasons_hold:
+            # a read giving a buy in your direction outweighs another one only leaning against: hold, note the lean
+            reasons_hold += [f"{n[:-1]}, but that's only a lean." for n in leans]
+        else:
+            reasons_watch += leans
 
         if ("BEAR" in day_bias and bullish) or ("BULL" in day_bias and not bullish):
             reasons_watch.append(f"The day trend is {day_bias.replace('_', ' ').lower()}, against this position.")
