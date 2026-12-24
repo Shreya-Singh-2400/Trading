@@ -59,8 +59,8 @@ CSS = """
 .plan small { display: block; color: var(--muted); font-size: .72rem; font-weight: 500; }
 .plan em { display: block; color: var(--muted); font-size: .72rem; font-style: normal; font-weight: 400; line-height: 1.3; }
 @media (max-width: 1100px) { .plan { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-[class*="st-key-secrefresh_"] { justify-content: space-between; margin: -.4rem 0 .8rem; }
-[class*="st-key-secrefresh_btn"] button { min-height: 2.1rem; }
+[class*="st-key-secrefresh_"] { justify-content: flex-start; margin: -.4rem 0 .8rem; width: auto; }
+[class*="st-key-secrefresh_"] [class*="st-key-refresh_btn"] { width: auto; flex: 0 0 auto; }
 .sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
 </style>
@@ -115,7 +115,8 @@ def _plan(x, unit_note="", exit_by="15:15"):
     return html(
         '<div class="plan">',
         f'<div><small>{buy} now{escape(unit_note)}</small>₹{fmt(x["entry"])}<em>don\'t chase {word} ₹{fmt(x["chase"])}</em></div>',
-        f'<div class="bad"><small>Stop-loss</small>₹{fmt(x["stop"])}<em>exit at once if hit</em></div>',
+        f'<div class="bad"><small>Stop-loss ({abs(x["stop"] / x["entry"] - 1) * 100:.1f}% away)</small>₹{fmt(x["stop"])}'
+        f'<em>exit at once if hit</em></div>',
         f'<div class="good"><small>Target 1</small>₹{fmt(x["t1"])}<em>book half, move stop to entry</em></div>',
         f'<div class="good"><small>Target 2</small>₹{fmt(x["target"])}<em>exit the rest; or by {exit_by}</em></div>',
         "</div>",
@@ -219,11 +220,11 @@ def _refresh_row(keys, label):
     j = _jobs()
     got = [j["res"][k][0] for k in keys if k in j["res"]]
     busy = any(k in j["futs"] for k in keys)
-    with st.container(horizontal=True, vertical_alignment="center", key=f"secrefresh_{label}"):
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"secrefresh_{label}"):
         st.markdown(f'<p class="sec-note" style="margin:0">'
-                    + (f"Updated {_t.strftime('%H:%M:%S', _t.localtime(min(got)))}" if got else "Not read yet")
-                    + (" · refreshing…" if busy else "") + " · refreshes every minute</p>", unsafe_allow_html=True)
-        if st.button("Refresh", icon=":material/refresh:", key=f"secrefresh_btn_{label}", help="Read Groww and the news again now"):
+                    + (f"Updated {_t.strftime('%d %b, %H:%M:%S', _t.localtime(min(got)))} IST" if got else "Not read yet")
+                    + (" · refreshing…" if busy else "") + ". Refreshes every minute.</p>", unsafe_allow_html=True)
+        if st.button("", icon=":material/refresh:", key=f"refresh_btn_{label}", help="Refresh now"):
             j["force"].update(keys)        # fresh reads start now; the current results stay on screen meanwhile
             st.rerun(scope="fragment")
 
@@ -242,6 +243,7 @@ def commodities_page(provider, now):
         from data_provider import now_ist
         first = not markets.instruments.CACHE.exists()
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
+        alert_new_trades()
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
             name = markets.COMMODITIES[key]["name"]
@@ -256,14 +258,16 @@ def stocks_page(provider, now):
     st.markdown(CSS, unsafe_allow_html=True)
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
-                "company (or its NSE filing) from the last 24 h and today's chart point the same way; stop at today's low (high), target 1.5× "
-                f'the risk. {"Updates every minute." if open_ else "Market closed: this is the last session."} '
+                "company (or its NSE filing) from the last 24 h and today's chart point the same way. Stop at today's low (high), "
+                "but at least half the stock's normal daily range away; target 1.5× the risk."
+                f'  {"Updates every minute." if open_ else "Market closed: this is the last session."} '
                 "Place orders in the Groww app.</p>", unsafe_allow_html=True)
 
     @st.fragment(run_every=5)
     def _live():
         from data_provider import now_ist
         _refresh_row(["stocks"], "stk")
+        alert_new_trades()
         r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
         if r is None:
             first = not markets.instruments.CACHE.exists()
@@ -311,3 +315,61 @@ def prefetch(provider):
     for key in markets.COMMODITIES:
         _bg(f"cmd_{key}", lambda key=key: markets.commodity(provider, key, now_ist()), max_age=55 if mcx else 900)
     _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if nse else 900)
+
+
+# ============================================================
+# Alerts: a new Commodities / Stocks trade -> toast, sound, desktop notification and a bell entry
+# ============================================================
+
+def _alert(text, urgent=False):
+    import time as _t
+    from ui_theme import alert_script
+    log = st.session_state.setdefault("alert_log", [])
+    log.insert(0, (_t.strftime("%H:%M:%S"), text))
+    del log[20:]
+    st.toast(text, icon=":material/notifications_active:", duration="long")
+    st.html(alert_script(text, urgent=urgent, nonce=_t.time()), unsafe_allow_javascript=True)
+
+
+def _current_trades():
+    """{key: message} for every trade the Commodities and Stocks reads suggest right now."""
+    j = _jobs()
+    out = {}
+    for key in markets.COMMODITIES:
+        c = (j["res"].get(f"cmd_{key}") or (0, None))[1] or {}
+        if c.get("action") in ("BUY_CALL", "BUY_PUT"):
+            word = "buy call" if c["action"] == "BUY_CALL" else "buy put"
+            out[f"cmd|{key}|{c['action']}"] = (f"{c['name']}: {word} (news and chart agree), {c['contract']} "
+                                               f"at ₹{fmt(c['ltp'])}, stop ₹{fmt(c['stop'])}.")
+    r = (j["res"].get("stocks") or (0, None))[1] or {}
+    for t in r.get("trades") or []:
+        out[f"stk|{t['symbol']}|{t['action']}"] = (f"{t['symbol']}: {'buy' if t['action'] == 'BUY' else 'sell'} intraday "
+                                                   f"at ₹{fmt(t['ltp'])}, stop ₹{fmt(t['stop'])}, target ₹{fmt(t['target'])}.")
+    return out
+
+
+def alert_new_trades():
+    """Alert once for each new Commodities / Stocks trade (call it on every page refresh)."""
+    import time as _t
+    day = _t.strftime("%Y-%m-%d")
+    seen = st.session_state.get("sec_seen")
+    if not seen or seen.get("day") != day:
+        seen = st.session_state["sec_seen"] = {"day": day, "keys": set(), "primed": set()}
+    now = _current_trades()
+    j = _jobs()
+    for part, keys in (("cmd", [f"cmd_{k}" for k in markets.COMMODITIES]), ("stk", ["stocks"])):
+        if part in seen["primed"] or not all(k in j["res"] for k in keys):
+            continue
+        # First full read of the day on this screen: one summary instead of a burst of alerts
+        seen["primed"].add(part)
+        mine = [m for k, m in now.items() if k.startswith(part)]
+        seen["keys"].update(k for k in now if k.startswith(part))
+        if mine:
+            what = "Commodities" if part == "cmd" else "Stocks"
+            _alert(f"{what}: {len(mine)} trade{'s' if len(mine) > 1 else ''} now. " + " ".join(mine[:2])
+                   + (" …" if len(mine) > 2 else ""))
+    for k, msg in now.items():
+        part = k.split("|")[0]
+        if part in seen["primed"] and k not in seen["keys"]:
+            seen["keys"].add(k)
+            _alert("New: " + msg, urgent=True)

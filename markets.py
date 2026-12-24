@@ -33,6 +33,9 @@ COMMODITIES = {
 MCX_OPEN, MCX_CLOSE = (9, 0), (23, 30)
 REWARD_RISK = 1.5
 MAX_RISK_PCT = 3.0
+MIN_STOP_ATR = 0.5           # stock stop at least half its average daily range from the price...
+MIN_STOP_PCT = 0.6           # ...and at least 0.6%
+MIN_COMMODITY_RISK = 0.5     # and at least 0.5%
 MAX_COMMODITY_RISK = 1.5     # stop at most 1.5% from the price (else the day's low / high)
 CACHE = Path(__file__).resolve().parent / ".cache"
 
@@ -140,9 +143,9 @@ def commodity(provider, key, now):
                spark=[p for _, p in ticks[-90:]], asof=now.strftime("%H:%M"))
 
     if chart == 1 and nside == 1:
-        action, stop = "BUY_CALL", max(lo, ltp * (1 - MAX_COMMODITY_RISK / 100))
+        action, stop = "BUY_CALL", min(max(lo, ltp * (1 - MAX_COMMODITY_RISK / 100)), ltp * (1 - MIN_COMMODITY_RISK / 100))
     elif chart == -1 and nside == -1:
-        action, stop = "BUY_PUT", min(hi, ltp * (1 + MAX_COMMODITY_RISK / 100))
+        action, stop = "BUY_PUT", max(min(hi, ltp * (1 + MAX_COMMODITY_RISK / 100)), ltp * (1 + MIN_COMMODITY_RISK / 100))
     else:
         action, stop = "NO_TRADE", None
     lv = levels(ltp, stop, 1 if action == "BUY_CALL" else -1) if stop else {}
@@ -212,21 +215,26 @@ def _patterns(sym, name):
 
 
 def _prev_closes(provider, syms, today, per_read=40):
-    """Yesterday's closes, cached for the day; at most per_read new ones each read (Groww's limits)."""
-    path = CACHE / f"stock_prev_{today}.json"
+    """{symbol: {"prev": yesterday's close, "atr": average daily range (14 days)}}, from daily candles,
+    cached for the day; at most per_read new ones each read (Groww's limits)."""
+    path = CACHE / f"stock_daily_{today}.json"
     try:
         have = json.loads(path.read_text())
     except (OSError, ValueError):
         have = {}
     new = 0
-    for s in syms:
-        if s in have or new >= per_read:
+    for s_ in syms:
+        if s_ in have or new >= per_read:
             continue
+        v = None
         try:
-            v = provider.get_prev_close(s, today)
+            d = provider.candles("NSE", "CASH", f"NSE-{s_}", 1440, 30)
+            d = d[pd.to_datetime(d["timestamp"]).dt.date.astype(str) < today]
+            if len(d) >= 2:
+                v = {"prev": float(d["close"].iloc[-1]), "atr": round(_atr(d, 14), 2)}
         except Exception:
             v = None
-        have[s] = v
+        have[s_] = v
         new += 1
     if new:
         CACHE.mkdir(exist_ok=True)
@@ -276,7 +284,8 @@ def stocks(provider, now):
         rng = hi - lo
         pos = (ltp - lo) / rng if rng > 0 else 0.5
         from_open = (ltp / o - 1) * 100
-        pc = prevs.get(s)
+        dd = prevs.get(s) or {}
+        pc, atr_d = dd.get("prev"), dd.get("atr")
         chart = 1 if (from_open >= 0.3 and pos >= 0.7) else -1 if (from_open <= -0.3 and pos <= 0.3) else 0
         hits = mentions.get(s) or []
         up = sum(1 for h in hits if h["tone"] > 0)
@@ -288,7 +297,11 @@ def stocks(provider, now):
                "news_side": nside, "headlines": hits[:3]}
         if chart and chart == nside:
             stop = lo if chart == 1 else hi
-            row.update(action="BUY" if chart == 1 else "SELL", stop=stop, **levels(ltp, stop, chart))
+            # Room to breathe: at least half a normal day's range (or 0.6%) from the price, so ordinary
+            # noise doesn't hit the stop; the targets scale with it
+            room = max(MIN_STOP_ATR * (atr_d or 0), MIN_STOP_PCT / 100 * ltp)
+            stop = min(stop, ltp - room) if chart == 1 else max(stop, ltp + room)
+            row.update(action="BUY" if chart == 1 else "SELL", stop=stop, atr_day=atr_d, **levels(ltp, stop, chart))
             row["risk_pct"] = abs(ltp - stop) / ltp * 100
         rows.append(row)
     for r in rows:                     # stop more than 3% away: too wide for an intraday trade

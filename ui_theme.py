@@ -111,16 +111,16 @@ CSS = """
 .st-key-index_row [data-testid="stColumn"]:first-child { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; }
 .st-key-index_row [data-testid="stColumn"]:last-child { flex: 0 0 2.6rem !important; min-width: 2.6rem !important; width: 2.6rem !important; }
 /* Small round refresh button, unlike the index switch */
-.st-key-refresh_btn { display: flex; justify-content: flex-end; }
-.st-key-refresh_btn button {
+[class*="st-key-refresh_btn"] { display: flex; justify-content: flex-end; }
+[class*="st-key-refresh_btn"] button {
   width: 2.6rem; height: 2.6rem; min-height: 0; padding: 0; border-radius: 50%;
   border: 1px solid rgba(61,220,151,.45); background: radial-gradient(circle at 30% 30%, rgba(61,220,151,.28), rgba(61,220,151,.06));
   box-shadow: 0 0 14px rgba(61,220,151,.18); transition: transform .5s ease, box-shadow .2s ease;
 }
-.st-key-refresh_btn button:hover { transform: rotate(180deg); box-shadow: 0 0 20px rgba(61,220,151,.35); }
-.st-key-refresh_btn button:active { transform: rotate(360deg) scale(.92); }
-.st-key-refresh_btn button span[data-testid="stIconMaterial"] { color: var(--call); font-size: 1.35rem; }
-@media (prefers-reduced-motion: reduce) { .st-key-refresh_btn button { transition: none; } }
+[class*="st-key-refresh_btn"] button:hover { transform: rotate(180deg); box-shadow: 0 0 20px rgba(61,220,151,.35); }
+[class*="st-key-refresh_btn"] button:active { transform: rotate(360deg) scale(.92); }
+[class*="st-key-refresh_btn"] button span[data-testid="stIconMaterial"] { color: var(--call); font-size: 1.35rem; }
+@media (prefers-reduced-motion: reduce) { [class*="st-key-refresh_btn"] button { transition: none; } }
 
 /* ---------- day trend strip ---------- */
 .daytrend {
@@ -368,9 +368,6 @@ CSS = """
    made it look frozen right when you were about to press a button */
 [data-stale="true"], .stale-element, [data-testid="stAppViewBlockContainer"] [data-stale="true"] *
   { opacity: 1 !important; transition: none !important; }
-/* Switching tabs: leftovers from the other section are hidden at once instead of lingering unstyled */
-[data-stale="true"]:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty),
-.stale-element:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty) { display: none !important; }
 .movers { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px;
   margin: .6rem 0 1rem; }
 .movers .mv-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; font-size: .95rem; }
@@ -1882,6 +1879,21 @@ def full_analysis(overall, timeframes):
 
 
 INDEX_THEMES = {
+    # Commodities: copper (oil, metals); Stocks: orchid (pink-purple). Not green / red (profit / loss) and not NIFTY's blue
+    "COMMODITIES": {
+        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(251, 146, 60, 0.22), transparent 62%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(234, 179, 8, 0.14), transparent 60%),"
+               "radial-gradient(800px 600px at 50% 115%, rgba(194, 65, 12, 0.10), transparent 60%),"
+               "linear-gradient(180deg, #1A120C 0%, #110C09 100%)"),
+        "accent": "#FB923C", "rgb": "251,146,60",
+    },
+    "STOCKS": {
+        "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(217, 70, 239, 0.24), transparent 62%),"
+               "radial-gradient(900px 520px at 108% 6%, rgba(244, 114, 182, 0.14), transparent 60%),"
+               "radial-gradient(800px 600px at 50% 115%, rgba(192, 38, 211, 0.10), transparent 60%),"
+               "linear-gradient(180deg, #1C0F22 0%, #130A18 100%)"),
+        "accent": "#E879F9", "rgb": "232,121,249",
+    },
     # Green and red are kept for profit / loss only, so neither index uses them for its look
     "NIFTY": {
         "bg": ("radial-gradient(1100px 560px at 8% -12%, rgba(59, 130, 246, 0.26), transparent 62%),"
@@ -1914,11 +1926,11 @@ def index_theme(symbol):
         f"button[kind='segmented_controlActive'] {{ border-color: {a} !important;"
         f" color: {a} !important; background: rgba({rgb},.14) !important; }}"
         # round refresh button and left-pane arrows
-        f".st-key-refresh_btn button, [data-testid='stExpandSidebarButton'], [data-testid='stSidebarCollapseButton'] button"
+        f"[class*='st-key-refresh_btn'] button, [data-testid='stExpandSidebarButton'], [data-testid='stSidebarCollapseButton'] button"
         f" {{ border-color: rgba({rgb},.45) !important;"
         f" background: radial-gradient(circle at 30% 30%, rgba({rgb},.28), rgba({rgb},.06)) !important;"
         f" box-shadow: 0 0 14px rgba({rgb},.18) !important; }}"
-        f".st-key-refresh_btn button span, [data-testid='stExpandSidebarButton'] span,"
+        f"[class*='st-key-refresh_btn'] button span, [data-testid='stExpandSidebarButton'] span,"
         f" [data-testid='stSidebarCollapseButton'] button span {{ color: {a} !important; }}"
     )
     return f"<style>{css}</style>"
@@ -2556,3 +2568,11 @@ def other_positions(rows, symbol):
         "font-variant-numeric: tabular-nums; } .other-pos .op-pl { text-align: right; font-variant-numeric: tabular-nums; "
         "white-space: nowrap; }</style>",
     )
+
+
+# Only on Index F&O: leftovers from the Commodities / Stocks tabs are hidden at once instead of lingering
+# unstyled. (Not global: on those tabs it hid their own cards for a moment on every refresh: the blinking.)
+INDEX_ONLY_CSS = """<style>
+[data-stale="true"]:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty),
+.stale-element:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty) { display: none !important; }
+</style>"""
