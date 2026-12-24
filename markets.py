@@ -224,14 +224,19 @@ def _prev_closes(provider, syms, today, per_read=40):
         have = {}
     new = 0
     for s_ in syms:
-        if s_ in have or new >= per_read:
+        if (s_ in have and (have[s_] is None or "ma20" in have[s_])) or new >= per_read:
             continue
         v = None
         try:
             d = provider.candles("NSE", "CASH", f"NSE-{s_}", 1440, 30)
             d = d[pd.to_datetime(d["timestamp"]).dt.date.astype(str) < today]
             if len(d) >= 2:
-                v = {"prev": float(d["close"].iloc[-1]), "atr": round(_atr(d, 14), 2)}
+                c = d["close"].astype(float)
+                v = {"prev": float(c.iloc[-1]), "atr": round(_atr(d, 14), 2),
+                     # the trend before today, from Groww's daily candles
+                     "ma20": round(float(c.tail(20).mean()), 2),
+                     "chg5": round((c.iloc[-1] / c.iloc[-6] - 1) * 100, 2) if len(c) >= 6 else None,
+                     "chg20": round((c.iloc[-1] / c.iloc[0] - 1) * 100, 2), "days": int(len(c))}
         except Exception:
             v = None
         have[s_] = v
@@ -291,7 +296,19 @@ def stocks(provider, now):
         up = sum(1 for h in hits if h["tone"] > 0)
         down = sum(1 for h in hits if h["tone"] < 0)
         nside = 1 if up > down else -1 if down > up else 0
+        # Trend before today (daily candles): +1 up, -1 down, 0 mixed. Up = last close above its 20-day
+        # average and higher than 5 days ago; down mirrored
+        trend = 0
+        if dd.get("ma20") and dd.get("chg5") is not None:
+            if dd["prev"] > dd["ma20"] and dd["chg5"] > 0:
+                trend = 1
+            elif dd["prev"] < dd["ma20"] and dd["chg5"] < 0:
+                trend = -1
+        side_hits = [h for h in hits if h["tone"] == (1 if up > down else -1 if down > up else 0)]
+        causes = [h for h in side_hits if h.get("kind") == "cause"]
         row = {"old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
+               "trend": trend, "chg5": dd.get("chg5"), "chg20": dd.get("chg20"), "ma20": dd.get("ma20"),
+               "has_cause": bool(causes),
                "symbol": s, "name": names.get(s, s), "ltp": ltp, "open": o, "high": hi, "low": lo, "pos": pos,
                "from_open": from_open, "chg_pct": (ltp / pc - 1) * 100 if pc else None, "chart": chart,
                "news_side": nside, "headlines": hits[:3]}
@@ -303,6 +320,21 @@ def stocks(provider, now):
             stop = min(stop, ltp - room) if chart == 1 else max(stop, ltp + room)
             row.update(action="BUY" if chart == 1 else "SELL", stop=stop, atr_day=atr_d, **levels(ltp, stop, chart))
             row["risk_pct"] = abs(ltp - stop) / ltp * 100
+            # How strong: a headline with a reason (not just a price report) and the trend before today
+            # pointing the same way each add a point
+            score = (1 if row["has_cause"] else 0) + (1 if trend == chart else -1 if trend == -chart else 0)
+            row["strength"] = "Strong" if score >= 2 else "Weaker" if score <= -1 or (score == 0 and not row["has_cause"]
+                                                                                       and trend != chart) else "Fair"
+            parts = ["news gives a reason" if row["has_cause"] else "news only reports the price move"]
+            if trend == chart:
+                parts.append(f"the trend before today agrees ({dd.get('chg5'):+.1f}% in 5 days, "
+                             f"{'above' if chart > 0 else 'below'} its 20-day average)")
+            elif trend == -chart:
+                parts.append(f"against the trend before today ({dd.get('chg5'):+.1f}% in 5 days, "
+                             f"{'below' if chart > 0 else 'above'} its 20-day average)")
+            else:
+                parts.append("no clear trend before today")
+            row["strength_why"] = "; ".join(parts)
         rows.append(row)
     for r in rows:                     # stop more than 3% away: too wide for an intraday trade
         if r.get("action") and r["risk_pct"] > MAX_RISK_PCT:
@@ -310,7 +342,8 @@ def stocks(provider, now):
                          f"{'low' if r['chart'] > 0 else 'high'} is {r['risk_pct']:.1f}% away: too wide a stop for intraday.")
             for k in ("action", "stop", "target", "risk_pct"):
                 r.pop(k, None)
-    trades = sorted([r for r in rows if r.get("action")], key=lambda r: -abs(r["from_open"]))
+    rank = {"Strong": 0, "Fair": 1, "Weaker": 2}
+    trades = sorted([r for r in rows if r.get("action")], key=lambda r: (rank.get(r.get("strength"), 1), -abs(r["from_open"])))
     watch = sorted([r for r in rows if r["headlines"] and not r.get("action")], key=lambda r: -abs(r["from_open"]))
     movers = sorted(rows, key=lambda r: -abs(r["from_open"]))[:10]
     return {"trades": trades[:12], "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),

@@ -177,6 +177,9 @@ def stock_card(r):
         f'<span>vs yesterday {_pct(r.get("chg_pct"))}</span><span>day {fmt(r["low"])} – {fmt(r["high"])}</span></div>',
         (f'<div class="facts" style="color:var(--wait)">The news is from before yesterday\'s close: the market may '
          "already have priced it in, so treat this trade as weaker.</div>" if r.get("old_news_only") and r.get("action") else ""),
+        (f'<div class="facts"><span><b style="color:{ {"Strong": "var(--call)", "Weaker": "var(--wait)"}.get(r["strength"], "var(--text)") }">'
+         f'{r["strength"]} trade</b></span><span style="color:var(--muted)">{escape(r.get("strength_why", ""))}</span></div>'
+         if r.get("action") and r.get("strength") else ""),
         lv,
         (f'<div class="facts" style="color:var(--muted)">{escape(r["note"])}</div>' if r.get("note") else ""),
         _heads(r.get("headlines"), 3),
@@ -268,7 +271,10 @@ def stocks_page(provider, now, bell=None):
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
                 "company (or its NSE filing) from the last 24 h and today's chart point the same way. Stop at today's low (high), "
-                "but at least half the stock's normal daily range away; target 1.5× the risk."
+                "but at least half the stock's normal daily range away; target 1.5× the risk. Each trade is graded Strong / Fair / "
+                "Weaker: a headline that gives a reason (results, orders, approvals, ratings…) rather than just reporting the "
+                "price, and the trend before today (Groww's daily candles: 5-day change, 20-day average) pointing the same "
+                "way make it stronger."
                 f'  {"Updates every minute." if open_ else "Market closed: this is the last session."} '
                 "Place orders in the Groww app.</p>", unsafe_allow_html=True)
 
