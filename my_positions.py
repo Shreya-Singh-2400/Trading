@@ -26,6 +26,38 @@ INDICES = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX
 _MEM = {}
 
 
+def premium_at(prem_now, u_now, u_level, strike, expiry, typ, now, r=0.065):
+    """The option's premium if the underlying moves from u_now to u_level today: Black-Scholes with the
+    volatility implied by the premium now (time to expiry unchanged). None if it can't be worked out."""
+    import math
+    from datetime import datetime
+    try:
+        exp = datetime.strptime(str(expiry)[:10], "%Y-%m-%d").replace(hour=15, minute=30)
+        t = max((exp - now.replace(tzinfo=None)).total_seconds(), 3600) / (365 * 24 * 3600)
+    except ValueError:
+        return None
+    ncdf = lambda x: 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+    def price(sp, sig):
+        d1 = (math.log(sp / strike) + (r + sig * sig / 2) * t) / (sig * math.sqrt(t))
+        d2 = d1 - sig * math.sqrt(t)
+        if typ == "CE":
+            return sp * ncdf(d1) - strike * math.exp(-r * t) * ncdf(d2)
+        return strike * math.exp(-r * t) * ncdf(-d2) - sp * ncdf(-d1)
+
+    lo, hi = 0.01, 5.0
+    if not (price(u_now, lo) <= prem_now <= price(u_now, hi)):
+        return None
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if price(u_now, mid) < prem_now:
+            lo = mid
+        else:
+            hi = mid
+    v = price(u_level, (lo + hi) / 2)
+    return round(max(v, 0.05) * 20) / 20     # whole 5-paise ticks
+
+
 def _refs(today):
     path = CACHE / f"mypos_ref_{today}.json"
     try:
@@ -41,6 +73,7 @@ def _read(provider, kind):
         return hit[1]
     rows, err = [], None
     segs = ("CASH", "FNO") if kind == "stocks" else ("COMMODITY",)
+    good = _MEM.setdefault(f"good_{kind}", {})
     for seg in segs:
         try:
             # The provider object can outlive a code update (Streamlit keeps it until a full restart),
@@ -48,10 +81,14 @@ def _read(provider, kind):
             import data_provider
             fn = getattr(provider, "segment_positions", None) or (
                 lambda sg: data_provider.GrowwDataProvider.segment_positions(provider, sg))
-            for r in fn(seg):
-                rows.append(dict(r, segment=seg))
+            got = [dict(r, segment=seg) for r in fn(seg)]
+            good[seg] = got
         except Exception as exc:
-            err = f"Couldn't read your {seg.lower()} positions from Groww: {str(exc)[:120]}"
+            # A failed read (often Groww's rate limit) keeps the last good list, so cards don't vanish and return
+            got = good.get(seg, [])
+            if seg not in good:
+                err = f"Couldn't read your {seg.lower()} positions from Groww: {str(exc)[:120]}"
+        rows += got
     _MEM[kind] = (time.time(), (rows, err))
     return rows, err
 
@@ -86,12 +123,18 @@ def read(provider, kind, now):
     seg_ex = {}
     for it in items:
         seg_ex.setdefault((it["segment"], it.get("exchange") or ("MCX" if it["segment"] == "COMMODITY" else "NSE")), []).append(it["trading_symbol"])
+    last_px = _MEM.setdefault("px", {})
     ltp = {}
     for (seg, ex), syms in seg_ex.items():
         try:
             ltp.update(provider.ltps(seg, ex, syms))
         except Exception:
             pass
+    for k_ in [it["trading_symbol"] for it in items]:
+        if ltp.get(k_):
+            last_px[k_] = ltp[k_]
+        elif last_px.get(k_):
+            ltp[k_] = last_px[k_]
     und_sym = {}
     if kind == "stocks":
         for it in items:
@@ -113,6 +156,17 @@ def read(provider, kind, now):
         ulast = provider.ltps(useg, uex, usyms) if usyms else {}
     except Exception:
         ulast = {}
+    for k_ in usyms:
+        if ulast.get(k_):
+            last_px["u_" + k_] = ulast[k_]
+        elif last_px.get("u_" + k_):
+            ulast[k_] = last_px["u_" + k_]
+    last_bar = _MEM.setdefault("bars", {})
+    for k_ in usyms:
+        if bars.get(k_):
+            last_bar[k_] = bars[k_]
+        elif last_bar.get(k_):
+            bars[k_] = last_bar[k_]
     atrs = {}
     if kind == "stocks":
         try:
@@ -188,7 +242,11 @@ def read(provider, kind, now):
         else:
             v, why = "HOLD", (f"{name} needs to {'rise' if side > 0 else 'fall'} to {lv['t1']:,.2f} for Target 1; "
                               f"exit if it {'falls below' if side > 0 else 'rises above'} {stop:,.2f}.")
-        pos.update(verdict=v, why=why, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
+        prem = {}
+        if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry"):
+            for nm, lvl in (("stop", stop), ("t1", lv["t1"]), ("target", lv["target"]), ("entry", entry)):
+                prem[nm] = premium_at(p_now, u, lvl, float(it["strike"]), it["expiry"], it["type"], now)
+        pos.update(verdict=v, why=why, prem=prem, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
                    ref_note=(None if it["type"] in ("EQ", "FUT") else
                              f"Levels are on {name}'s price; {entry:,.2f} was its price when the dashboard first saw this position."))
         out.append(pos)

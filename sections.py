@@ -19,7 +19,7 @@ CSS = """
 <style>
 .stApp::before { content: none !important; }   /* no index watermark on these pages */
 /* leftovers from Index F&O while this page draws */
-[data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-col_head, .pos, .ticket, .fc),
+[data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-col_head, .pos:not(.mine), .ticket, .fc),
 .st-key-main_grid[data-stale="true"], .st-key-index_row[data-stale="true"] { display: none !important; }
 [class*="st-key-secrefresh_"] p.sec-note { margin: 0 !important; padding: 0 !important; }
 [class*="st-key-secrefresh_"] [data-testid="stMarkdownContainer"] { margin: 0; }
@@ -344,7 +344,7 @@ def _my_positions(provider, kind):
     """'Your positions' on this tab: live P&L, stop, targets and a Hold / Exit verdict; alerts when it changes."""
     from data_provider import now_ist
     from ui_theme import VERDICT_STYLE, VERDICT_SHORT, VERDICT_HELP
-    r = _bg(f"mypos_{kind}", lambda: my_positions.read(provider, kind, now_ist()), max_age=3)
+    r = _bg(f"mypos_{kind}", lambda: my_positions.read(provider, kind, now_ist()), max_age=4)
     if not r:
         return
     pos = r.get("positions") or []
@@ -377,12 +377,23 @@ def _my_positions(provider, kind):
         if p.get("stop") is not None:
             un = escape(p["underlying"])
             gt, lt = (">", "<") if p["side"] > 0 else ("<", ">")
+            pr = p.get("prem") or {}
+            sign = 1 if qty > 0 else -1
+
+            def at(k):     # the option's premium at that level, and what it means against your price
+                v = pr.get(k)
+                if v is None or not p.get("avg"):
+                    return ""
+                ch = (v / p["avg"] - 1) * 100 * sign
+                col = "var(--call)" if ch > 0 else "var(--put)" if ch < 0 else "var(--muted)"
+                return (f'<small style="margin-top:2px">≈ ₹{fmt(v)} premium '
+                        f'<span style="color:{col}">({ch:+.0f}%)</span></small>')
             lvl = ('<div class="row">'
-                   f'<div><small>Stop</small><strong>{un} {lt} {fmt(p["stop"])}</strong></div>'
-                   f'<div><small>Target 1{" (reached)" if p.get("t1_hit") else ""}</small><strong>{un} {gt} {fmt(p["t1"])}</strong></div>'
-                   f'<div><small>Target 2</small><strong>{un} {gt} {fmt(p["target"])}</strong></div>'
+                   f'<div><small>Stop</small><strong>{un} {lt} {fmt(p["stop"])}</strong>{at("stop")}</div>'
+                   f'<div><small>Target 1{" (reached)" if p.get("t1_hit") else ""}</small><strong>{un} {gt} {fmt(p["t1"])}</strong>{at("t1")}</div>'
+                   f'<div><small>Target 2</small><strong>{un} {gt} {fmt(p["target"])}</strong>{at("target")}</div>'
                    f'<div><small>{un} now</small><strong>{fmt(p["u"])}</strong></div></div>')
-        body = (f'<div class="pos" style="--tone:{tone}">'
+        body = (f'<div class="pos mine" style="--tone:{tone}">'
                 f'<div class="head"><span class="name">{escape(name)}</span><span class="vbox">'
                 f'<span class="verdict" title="{escape(VERDICT_HELP.get(v, ""))}">{word}</span>'
                 f'<em class="vmean">{escape(VERDICT_SHORT.get(v, ""))}</em></span></div>'
@@ -395,7 +406,8 @@ def _my_positions(provider, kind):
                 + (f'{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)' if pnl is not None else "–")
                 + '</strong></div></div>' + lvl
                 + f'<p class="sec-note" style="margin:6px 0 0"><b style="color:{tone}">{word}:</b> {escape(p.get("why", ""))}</p>'
-                + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])}</p>' if p.get("ref_note") else "")
+                + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])} '
+                   + ("Premiums are estimates from the option's current price (Black-Scholes, today's implied volatility).</p>" if p.get("prem") else "</p>") if p.get("ref_note") else "")
                 + '<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">Exit or set a stop-loss in the Groww app.</p></div>')
         with cols[i % 2]:
             st.markdown(body, unsafe_allow_html=True)
