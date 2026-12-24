@@ -76,11 +76,20 @@ st.markdown(ui.CSS, unsafe_allow_html=True)
 # PASSWORD (set APP_PASSWORD in .env; required when opened from outside home)
 # ============================================================
 
+@st.cache_resource
+def _boot_id():
+    """Different on every start of the dashboard (see ui.RELOAD_ON_RESTART)."""
+    return f"{time.time():.0f}"
+
+
 def require_password():
     expected = os.getenv("APP_PASSWORD", "").strip()
     if not expected or st.session_state.get("signed_in"):
         return
 
+    # A tab left open across a restart reloads cleanly; and nothing from an earlier page shows under the card
+    st.html(ui.RELOAD_ON_RESTART.replace("BOOT_ID", _boot_id()) +
+            '<style>[data-stale="true"] { display: none !important; }</style>', unsafe_allow_javascript=True)
     # A narrow card in the middle of the page: a centre column, so it's centred whatever the page layout
     _, mid, _ = st.columns([1, 2.2, 1])
     box = mid.container(key="signin_box")
@@ -210,9 +219,8 @@ section = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], key="se
 if section != "Index F&O":
     import sections
     st.session_state.pop("index_pick", None)     # re-seeded from index_choice when Index F&O opens again
-    with st.container(key="page_css"):
-        st.markdown(ui.index_theme("COMMODITIES" if section == "Commodities" else "STOCKS"), unsafe_allow_html=True)
-        st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)
+    st.markdown(ui.index_theme("COMMODITIES" if section == "Commodities" else "STOCKS") + ui.CSS_ONLY, unsafe_allow_html=True)
+    st.html(ui.SCROLL_KEEP + ui.RELOAD_ON_RESTART.replace("BOOT_ID", _boot_id()), unsafe_allow_javascript=True)
     if provider.name == "dummy":
         st.info("Commodities and Stocks need live Groww data (DATA_MODE=groww).")
     elif section == "Commodities":
@@ -247,11 +255,13 @@ with st.container(key="index_row"):
 
 # A different background per index, so it's obvious which one you're looking at. These only add styles
 # and scripts, so they sit in a hidden box (each would otherwise add a gap above the "Updated" line)
-with st.container(key="page_css"):
-    st.markdown(ui.index_theme(symbol), unsafe_allow_html=True)
-    st.markdown(ui.INDEX_ONLY_CSS, unsafe_allow_html=True)
-    st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
-    st.html(ui.SCROLL_KEEP, unsafe_allow_javascript=True)      # tabs don't make the page jump
+# Styles and scripts only: each is marked CSS_ONLY and hidden, so they add no gaps. They stay separate
+# elements in a fixed order (wrapping them in a box made the live section draw into the wrong places)
+st.markdown(ui.index_theme(symbol) + ui.CSS_ONLY, unsafe_allow_html=True)
+st.markdown(ui.INDEX_ONLY_CSS + ui.CSS_ONLY, unsafe_allow_html=True)
+st.html(ui.ALERTS_UNLOCK, unsafe_allow_javascript=True)   # sound / notifications on at the first click
+st.html(ui.SCROLL_KEEP + ui.RELOAD_ON_RESTART.replace("BOOT_ID", _boot_id()),
+        unsafe_allow_javascript=True)      # tabs don't make the page jump; a reconnected old tab reloads
 pause_box = st.container()   # always there, so the live sections below keep their place
 if not auto:
     pause_box.warning("Live updates are paused: positions, stops and alerts aren't being checked. "
@@ -1086,7 +1096,7 @@ def live_view():
     cut = line.index("</p>") + 4
     # Refresh sits at the start of the "Updated …" line, the same as on Commodities and Stocks
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="asof_row"):
-        if st.button("", icon=":material/refresh:", key="refresh_btn", help="Refresh now"):
+        if st.button("", icon=":material/refresh:", key="refresh_btn"):
             # A flag, not an argument: the live section re-runs on its own every few seconds and
             # Streamlit re-uses the arguments of the last full run, so passing "refresh=True" made
             # every later re-run read Groww again in the foreground (slow, and the tabs lagged).

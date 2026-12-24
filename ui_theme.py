@@ -113,7 +113,13 @@ CSS = """
 /* Small round refresh button, unlike the index switch */
 .st-key-asof_row p.asof { margin: 0 !important; padding: 0 !important; }
 .st-key-asof_row [data-testid="stMarkdownContainer"] { margin: 0; }
-.st-key-page_css { display: none !important; }   /* styles and scripts only: no gaps in the layout */
+[data-testid="stElementContainer"]:has(.css-only) { display: none !important; }   /* styles / scripts only: no gaps */
+/* Switching Index F&O / Commodities / Stocks: hide the old page at once and say it's loading */
+body.tr-switching .st-key-main_grid, body.tr-switching .st-key-index_row, body.tr-switching .st-key-asof_row,
+body.tr-switching [class*="st-key-secrefresh_"], body.tr-switching .stk, body.tr-switching .cmd, body.tr-switching .pos,
+body.tr-switching .sec-note, body.tr-switching .sec-h, body.tr-switching .sec-empty { visibility: hidden !important; }
+body.tr-switching .st-key-section::after { content: "Loading…"; display: block; margin-top: 1.2rem; color: var(--muted);
+  font-size: .95rem; }
 [class*="st-key-refresh_btn"] { display: flex; justify-content: flex-end; }
 [class*="st-key-refresh_btn"] button {
   width: 2.6rem; height: 2.6rem; min-height: 0; padding: 0; border-radius: 50%;
@@ -2169,7 +2175,7 @@ def alert_script(message, urgent=True, nonce="", sound=None):
 # Sound and notifications are ON by default. Browsers only allow sound (and the notification
 # question) after the person has clicked or tapped the page once, so the first click anywhere
 # switches them on; nothing to press. The switches in the left pane are remembered per browser.
-ALERTS_UNLOCK = """
+ALERTS_UNLOCK = """<span class="css-only"></span>
 <script>
 (() => {
   if (window.__tradingUnlock) return;
@@ -2537,7 +2543,43 @@ def forecast_trade_head(rec):
 # Keeps the page where it is when a tab (NIFTY / BANKNIFTY, Forecast / Scalp / ...) is clicked:
 # the tab's content is rebuilt, and while it is, the browser can jump the page. For 2.5 s after
 # the click the scroll position is held, unless you scroll yourself.
-SCROLL_KEEP = """
+CSS_ONLY = '<span class="css-only"></span>'
+
+# After the dashboard restarts (the shortcut, an update), a tab that was already open reconnects with
+# leftovers of the old run, which showed a white page or misplaced cards. Each server start has its own
+# id: a tab that saw a different one reloads itself once, cleanly.
+RELOAD_ON_RESTART = """<span class="css-only"></span>
+<script>
+(() => {
+  const id = "BOOT_ID";
+  if (window.__trBoot && window.__trBoot !== id) { location.reload(); return; }
+  window.__trBoot = id;
+})();
+</script>"""
+
+SCROLL_KEEP = """<span class="css-only"></span>
+<script>
+(() => {
+  // Index F&O / Commodities / Stocks: hide the old page the moment a tab is clicked, until the new one is drawn
+  if (window.__trSwitch) return;
+  window.__trSwitch = true;
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest && e.target.closest(".st-key-section button");
+    if (!b || b.getAttribute("kind") === "segmented_controlActive" || b.getAttribute("aria-checked") === "true") return;
+    const want = b.innerText.trim(), t0 = performance.now();
+    document.body.classList.add("tr-switching");
+    const done = () => {
+      const on = [...document.querySelectorAll(".st-key-section button")].find(x =>
+        x.getAttribute("aria-checked") === "true" || x.getAttribute("kind") === "segmented_controlActive");
+      const ready = on && on.innerText.trim() === want && !document.querySelector('[data-stale="true"]');
+      if ((ready && performance.now() - t0 > 300) || performance.now() - t0 > 10000) {
+        document.body.classList.remove("tr-switching");
+      } else { setTimeout(done, 150); }
+    };
+    setTimeout(done, 300);
+  }, true);
+})();
+</script>
 <script>
 (() => {
   if (window.__tradingScrollKeep) return;

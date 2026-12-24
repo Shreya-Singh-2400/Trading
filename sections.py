@@ -268,7 +268,7 @@ def _refresh_row(keys, label):
     got = [j["res"][k][0] for k in keys if k in j["res"]]
     busy = any(k in j["futs"] or k in j["force"] for k in keys)
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"secrefresh_{label}"):
-        if st.button("", icon=":material/refresh:", key=f"refresh_btn_{label}", help="Refresh now"):
+        if st.button("", icon=":material/refresh:", key=f"refresh_btn_{label}"):
             j["force"].update(keys)        # fresh reads start now; the current results stay on screen meanwhile
             st.rerun(scope="fragment")
         st.markdown(f'<p class="sec-note" style="margin:0">'
