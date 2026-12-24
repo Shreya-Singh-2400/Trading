@@ -87,8 +87,18 @@ def _tone_mark(t):
 def _heads(items, n=4):
     if not items:
         return ""
+    def ai_tag(h):
+        a = h.get("ai")
+        if not a:
+            return ""
+        d = {"up": "up", "down": "down"}.get(a["dir"], "no clear effect")
+        bits = [f"AI: {d}", ("strength " + str(a["strength"])) if a["strength"] else "",
+                "gives a reason" if a["reason"] else "price report only", "already priced in" if a["priced_in"] else ""]
+        return (f'<span class="tm" style="display:block">{escape(" · ".join(b for b in bits if b))}'
+                + (f' — {escape(a["why"])}' if a.get("why") else "") + "</span>")
     lis = "".join(f'<li>{_tone_mark(h["tone"])}<a href="{escape(h.get("link") or "#")}" target="_blank" rel="noopener">'
-                  f'{escape(h["title"])}</a><span class="tm">{escape(h.get("source", ""))} {escape(h.get("time", ""))}</span></li>'
+                  f'{escape(h["title"])}</a><span class="tm">{escape(h.get("source", ""))} {escape(h.get("time", ""))}</span>'
+                  f'{ai_tag(h)}</li>'
                   for h in items[:n])
     return f"<ul>{lis}</ul>"
 
@@ -175,6 +185,11 @@ def stock_card(r):
         f'<span class="act">{word if r.get("action") else ""}</span></div>',
         f'<div class="facts"><span>₹<b>{fmt(r["ltp"])}</b></span><span>from open {_pct(r["from_open"])}</span>'
         f'<span>vs yesterday {_pct(r.get("chg_pct"))}</span><span>day {fmt(r["low"])} – {fmt(r["high"])}</span></div>',
+        (f'<div class="facts"><span><b style="color:{"var(--call)" if r["early"] > 0 else "var(--put)"}">Early: news strong '
+         f'({"up" if r["early"] > 0 else "down"}), waiting for the chart</b></span><span style="color:var(--muted)">'
+         f'{escape(r.get("early_why", ""))}. You\'ll get an alert when it starts moving.</span></div>' if r.get("early") else ""),
+        (f'<div class="facts" style="color:var(--call)"><b>Moving now: it was on the early list.</b></div>'
+         if r.get("was_early") and r.get("action") else ""),
         (f'<div class="facts" style="color:var(--wait)">The news is from before yesterday\'s close: the market may '
          "already have priced it in, so treat this trade as weaker.</div>" if r.get("old_news_only") and r.get("action") else ""),
         (f'<div class="facts"><span><b style="color:{ {"Strong": "var(--call)", "Weaker": "var(--wait)"}.get(r["strength"], "var(--text)") }">'
@@ -302,6 +317,8 @@ def stocks_page(provider, now, bell=None):
                     f'at {escape(r["asof"])}.'
                     + (f' News: {escape(r["news_error"])}.' if r.get("news_error") else "")
                     + (f' NSE: {escape(r["filings_error"])}.' if r.get("filings_error") else "") + "</p>", unsafe_allow_html=True)
+        if r.get("ai_status"):
+            st.markdown(f'<p class="sec-note">{escape(r["ai_status"])}</p>', unsafe_allow_html=True)
         mr = r.get("model")
         st.markdown('<p class="sec-note">' + (escape(f'{mr["message"]} Trained {mr["trained"]} on {mr.get("stocks", "?")} stocks.')
                     if mr and mr.get("message") else "Stock model: not trained yet (runs with the 15:45 retrain, or "
@@ -316,7 +333,7 @@ def stocks_page(provider, now, bell=None):
                 st.markdown('<div class="sec-empty">None right now. When a stock in the news also moves that way on the '
                             "chart, it shows here.</div>", unsafe_allow_html=True)
         with right:
-            st.markdown('<div class="sec-h">In the news, chart not confirming</div>', unsafe_allow_html=True)
+            st.markdown('<div class="sec-h">In the news, chart not confirming (early ones first)</div>', unsafe_allow_html=True)
             if r["watch"]:
                 for t in r["watch"][:8]:
                     st.markdown(stock_card(t), unsafe_allow_html=True)
@@ -446,7 +463,8 @@ def _current_trades():
                                                f"at ₹{fmt(c['ltp'])}, stop ₹{fmt(c['stop'])}.")
     r = (j["res"].get("stocks") or (0, None))[1] or {}
     for t in r.get("trades") or []:
-        out[f"stk|{t['symbol']}|{t['action']}"] = (f"{t['symbol']}: {'Buy call / buy' if t['action'] == 'BUY' else 'Buy put / sell'} intraday "
+        out[f"stk|{t['symbol']}|{t['action']}"] = (("Moving now (was on the early list): " if t.get("was_early") else "")
+                                                   + f"{t['symbol']}: {'Buy call / buy' if t['action'] == 'BUY' else 'Buy put / sell'} intraday "
                                                    f"at ₹{fmt(t['ltp'])}, stop ₹{fmt(t['stop'])}, target ₹{fmt(t['target'])}.")
     return out
 

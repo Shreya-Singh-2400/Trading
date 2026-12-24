@@ -145,6 +145,28 @@ def build(hist):
     return X
 
 
+def with_ai(X, extra_dates=()):
+    """Join the AI's pre-open news reading per stock and day (ai_news log): ai_news = signed strength of
+    headlines with a reason, ai_n = how many. 0 where there was none. Returns (X, days of AI log)."""
+    import ai_news
+    sessions = sorted(set(pd.to_datetime(X["date"]).tolist()) | set(pd.to_datetime(list(extra_dates)).tolist()))
+    try:
+        a = ai_news.daily_features(sessions)
+    except Exception:
+        a = pd.DataFrame(columns=["date", "symbol", "ai_news", "ai_n"])
+    days = int(a["date"].nunique()) if len(a) else 0
+    if len(a):
+        a["date"] = pd.to_datetime(a["date"])
+        X = X.merge(a, on=["date", "symbol"], how="left")
+    else:
+        X = X.assign(ai_news=np.nan, ai_n=np.nan)
+    X[["ai_news", "ai_n"]] = X[["ai_news", "ai_n"]].fillna(0)
+    return X, days
+
+
+AI_MIN_DAYS = 30     # days of AI news log before the model may use it
+
+
 # ---------------- training ----------------
 
 def train(provider=None, today=None):
@@ -168,10 +190,12 @@ def train(provider=None, today=None):
         REPORT.write_text(json.dumps(rep, indent=1))
         print(rep["message"])
         return rep
+    X, ai_days = with_ai(X)
+    feats = FEATURES + (["ai_news", "ai_n"] if ai_days >= AI_MIN_DAYS else [])
     X = X.sort_values("date").reset_index(drop=True)
     dates = X["date"].values
     y = X["y"].values.astype(int)
-    F = X[FEATURES].replace([np.inf, -np.inf], np.nan).values
+    F = X[feats].replace([np.inf, -np.inf], np.nan).values
     preds, mask = forecast.walk_forward(F, y, dates, n_folds=4)
     scores = {}
     for k, p in preds.items():
@@ -186,14 +210,21 @@ def train(provider=None, today=None):
     edge = bool(low is not None and low > MIN_EDGE)
     kinds = ("logistic", "trees") if best == "blend" else (best,)
     models = {k: forecast._fit(k, F, y) for k in kinds}
-    joblib.dump({"models": models, "features": FEATURES, "kind": best}, MODEL)
+    joblib.dump({"models": models, "features": feats, "kind": best}, MODEL)
+    # How often the AI's pre-open news direction matched the day (close vs open), on all logged days
+    has = X["ai_n"] > 0
+    ai_hit = float(((X.loc[has, "ai_news"] > 0) == (X.loc[has, "y"] == 1)).mean()) if has.sum() else None
+    ai_line = (f" AI news (pre-open, {int(has.sum())} cases over {ai_days} days): direction right {ai_hit:.0%}"
+               + ("; used as a model feature." if "ai_news" in feats else f"; joins the model after {AI_MIN_DAYS} days.")
+               if ai_hit is not None else " AI news: no logged pre-open news yet.")
     rep = {"trained": str(today), "rows": int(len(X)), "stocks": int(X["symbol"].nunique()),
            "from": str(pd.Timestamp(dates[0]).date()), "to": str(pd.Timestamp(dates[-1]).date()),
            "model": best, "auc": scores, "auc_low5": low, "hit_rate": round(hit, 3),
            "base_rate_up": round(float(y[m].mean()), 3), "test_days": test_days, "edge": edge,
            "message": (f"Stock model ({best}): AUC {scores[best]:.3f} on {test_days} unseen days "
                        f"(worst case {low:.3f}); right {hit:.0%} of the time. "
-                       + ("Used in the trade grade." if edge else "No proven edge, so the grade ignores it."))}
+                       + ("Used in the trade grade." if edge else "No proven edge, so the grade ignores it.") + ai_line),
+           "features": feats, "ai_days": ai_days, "ai_hit": ai_hit}
     REPORT.write_text(json.dumps(rep, indent=1))
     print(rep["message"])
     return rep
@@ -232,6 +263,8 @@ def live_probs(today_bars, today):
                                                           "high": np.nan, "low": np.nan, "close": np.nan}])],
                                        ignore_index=True)
             X = build(add)
+            if "ai_news" in bundle["features"]:
+                X, _ = with_ai(X, [pd.Timestamp(today)])
             X = X[X["date"] == pd.Timestamp(today)]
             F = X[bundle["features"]].replace([np.inf, -np.inf], np.nan).values
             ps = np.mean([m.predict_proba(F)[:, 1] for m in bundle["models"].values()], axis=0) if len(X) else []
