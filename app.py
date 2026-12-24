@@ -1137,6 +1137,17 @@ def live_view():
     with col_r:
         with st.container(key="col_right"):
             st.html(ui.col_head("monitoring", "Market pulse", "Breadth, movers and the day so far"))
+            # Before the open (and after the close, for tomorrow): overnight global cues. Always an element
+            # here (empty during the session), so the live section below keeps its place
+            _now = now_ist()
+            gc_html = ""
+            if _now.weekday() >= 5 or f"{_now:%H:%M}" < "09:15" or f"{_now:%H:%M}" >= "15:30":
+                import global_cues
+                import sections
+                gc = sections._bg("global_cues", global_cues.get, max_age=300)
+                if gc is not None:
+                    gc_html = ui.before_open(gc, global_cues.read(gc)[2], _now)
+            st.markdown(gc_html, unsafe_allow_html=True)
             nxt = ui.next_event_line(result.get("news"))
             if nxt:
                 st.markdown(nxt, unsafe_allow_html=True)
