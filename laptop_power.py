@@ -79,6 +79,33 @@ DAILY_FILE = Path(__file__).with_name(".shutdown_daily.json")
 DAILY_DAYS = "MON,TUE,WED,THU,FRI"
 
 
+# The task starts Windows' 2-minute countdown and then watches the clock. If the laptop goes to sleep
+# during those 2 minutes (lid closed), Windows would otherwise resume the countdown on every wake,
+# showing "shutting down in 2 minutes" the next morning. After a sleep (the clock jumps 30 s+), the
+# watcher cancels it instead.
+WATCH_PS = ("$s='{msg}'; shutdown.exe /s /t 120 /c $s; $last=Get-Date; $end=$last.AddSeconds(125); "
+            "while((Get-Date) -lt $end){{ Start-Sleep -Seconds 3; $n=Get-Date; "
+            "if(($n-$last).TotalSeconds -gt 30){{ shutdown.exe /a; break }}; $last=$n }}")
+
+
+def _daily_action():
+    ps = WATCH_PS.format(msg="Trading dashboard: daily shutdown in 2 minutes. Run shutdown /a to cancel.")
+    return f'powershell.exe -NoProfile -WindowStyle Hidden -Command "{ps}"'
+
+
+def refresh_daily_task():
+    """Re-create the daily task with the current action (older versions used a bare 2-minute countdown)."""
+    hhmm = daily_time()
+    if not hhmm or not supported():
+        return
+    marker = DAILY_FILE.with_name(".shutdown_daily_v2")
+    if marker.exists():
+        return
+    ok, _ = daily_on(hhmm)
+    if ok:
+        marker.write_text("1")
+
+
 def daily_time():
     """'16:00' if the daily shutdown is on, else None."""
     try:
@@ -92,7 +119,7 @@ def daily_on(hhmm="16:00"):
         return False, "Shutdown only works on the Windows laptop running the dashboard."
     result = _run([
         "schtasks", "/Create", "/TN", TASK_NAME, "/SC", "WEEKLY", "/D", DAILY_DAYS,
-        "/ST", hhmm, "/TR", "shutdown.exe /s /t 120", "/F",
+        "/ST", hhmm, "/TR", _daily_action(), "/F",
     ])
     if result.returncode != 0:
         return False, (result.stderr or result.stdout or "Windows refused to create the task.").strip()
