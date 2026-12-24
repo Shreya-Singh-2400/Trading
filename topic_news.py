@@ -151,7 +151,7 @@ def commodity(key):
     if f"{key}_WORLD" in FEEDS:
         urls.append(("Google News (world)", _google(FEEDS[f"{key}_WORLD"])))
     data, err, _ = news._cached(f"news_{key.lower()}", 600, lambda: _fetch(urls))
-    return _recent(data, 24, 15), err
+    return _recent(data, 24, 30 if f"{key}_WORLD" not in FEEDS else 40), err
 
 
 def stocks():
@@ -161,14 +161,30 @@ def stocks():
     return _recent(data, 24, 120), err
 
 
+def _weight(h):
+    """How much one headline counts. Read by the AI: its strength (1-3), x1.5 if it gives a reason,
+    x0.5 if it only reports the price, x0.5 if already priced in. Keyword-read: 1."""
+    a = h.get("ai")
+    if not a:
+        return 1.0
+    w = max(a.get("strength") or 0, 1) * (1.5 if a.get("reason") else 0.5)
+    return w * (0.5 if a.get("priced_in") else 1.0)
+
+
 def mood(headlines, last_hours=8):
-    """Net tone of the recent headlines: (+1/-1/0, up count, down count)."""
+    """Net tone of the recent headlines, weighted (see _weight):
+    (+1/-1/0, up count, down count, details) where details has the weights and reason counts."""
     cutoff = time.time() - last_hours * 3600
     recent = [h for h in headlines if not h.get("ts") or h["ts"] >= cutoff]
-    up = sum(1 for h in recent if h["tone"] > 0)
-    down = sum(1 for h in recent if h["tone"] < 0)
-    side = 1 if up >= down + 2 or (up and not down) else -1 if down >= up + 2 or (down and not up) else 0
-    return side, up, down
+    ups = [h for h in recent if h["tone"] > 0]
+    downs = [h for h in recent if h["tone"] < 0]
+    uw, dw = sum(map(_weight, ups)), sum(map(_weight, downs))
+    side = 1 if (uw - dw >= 1.5 or (uw >= 1 and not dw)) else -1 if (dw - uw >= 1.5 or (dw >= 1 and not uw)) else 0
+    det = {"up_w": round(uw, 1), "down_w": round(dw, 1),
+           "up_reason": sum(1 for h in ups if (h.get("ai") or {}).get("reason")),
+           "down_reason": sum(1 for h in downs if (h.get("ai") or {}).get("reason")),
+           "ai": any(h.get("ai") for h in recent), "n": len(recent)}
+    return side, len(ups), len(downs), det
 
 
 # ============================================================

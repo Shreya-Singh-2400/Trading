@@ -140,11 +140,13 @@ def commodity(provider, key, now):
             lab = ai.get(h["title"])
             if lab and lab["about"] and key not in lab["about"]:
                 continue                                  # the AI says it isn't about this commodity
-            read.append(ai_news.apply(h, lab, key) or h if lab and lab["about"] else h)
+            if lab:      # the AI's reading of direction / reason, even when it names no commodity
+                h = dict(h, tone={"up": 1, "down": -1}.get(lab["dir"], 0), kind="cause" if lab["reason"] else "report", ai=lab)
+            read.append(h)
         heads = read
     except Exception:
         pass
-    nside, nup, ndown = topic_news.mood(heads)
+    nside, nup, ndown, ndet = topic_news.mood(heads)
     try:
         nxt, live_ev, _ = topic_news.events_for(key, now)
     except Exception:
@@ -163,7 +165,7 @@ def commodity(provider, key, now):
     lv = levels(ltp, stop, 1 if action == "BUY_CALL" else -1) if stop else {}
     target = lv.get("target")
     out.update(lv)
-    why = _commodity_why(chart, nside, nup, ndown)
+    why = _commodity_why(chart, nside, nup, ndown, ndet)
     if live_ev and action != "NO_TRADE":     # prices jump both ways around big scheduled data
         action, stop, target = "NO_TRADE", None, None
         for k in ("entry", "chase", "t1"):
@@ -188,13 +190,20 @@ def commodity(provider, key, now):
     return out
 
 
-def _commodity_why(chart, nside, nup, ndown):
+def _commodity_why(chart, nside, nup, ndown, det=None):
     c = {1: "the price is rising (above today's open, near the day's high, up over 15 min)",
          -1: "the price is falling (below today's open, near the day's low, down over 15 min)",
          0: "the price has no clear direction today"}[chart]
-    n = (f"news leans up ({nup} up vs {ndown} down headlines, last 8 h)" if nside == 1 else
-         f"news leans down ({ndown} down vs {nup} up headlines, last 8 h)" if nside == -1 else
-         f"news is mixed ({nup} up, {ndown} down)" if (nup or ndown) else "no clear news")
+    det = det or {}
+    if det.get("ai"):
+        # weighted by the AI's reading: headlines with a reason count more than price reports
+        ur, dr = det.get("up_reason", 0), det.get("down_reason", 0)
+        tally = (f"{nup} up ({ur} with a reason) vs {ndown} down ({dr} with a reason); "
+                 f"weighted {det.get('up_w', 0):g} vs {det.get('down_w', 0):g}, last 8 h")
+    else:
+        tally = f"{nup} up vs {ndown} down headlines, last 8 h"
+    n = (f"news leans up ({tally})" if nside == 1 else f"news leans down ({tally})" if nside == -1 else
+         f"news is mixed ({tally})" if (nup or ndown) else "no clear news")
     if chart and chart == nside:
         return f"News and chart agree: {n}, and {c}."
     if chart and nside and chart != nside:
