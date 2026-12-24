@@ -2430,6 +2430,9 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
         elif vkey == "WATCH" and p.get("notes"):
             key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> '
                        f'{escape(short_exit(plain(p["notes"][0])))} Not an exit yet; keep the stop in place.</div>')
+        dn = _decay_note(p)
+        if dn:
+            key.append(f'<div class="act" style="color:var(--wait)"><b>Time decay:</b> {escape(dn)}</div>')
         if p.get("add"):
             a = p["add"]
             key.append(f'<div class="act add-line"><b style="color:var(--call)">Add 1 lot?</b> {escape(a["why"])}. '
@@ -2569,6 +2572,19 @@ def contract_name(sym):
     u, _, mon, wk_m, wk_d, strike, side = m.groups()
     when = _MONTHS.get(mon, mon) if mon else f"{int(wk_d)} {_WEEK_MONTH.get(wk_m, wk_m)}"
     return f"{u} {when} {strike} {side}"
+
+
+def _decay_note(p):
+    """Near expiry: what holding a bought option to the next session costs if the index stays put."""
+    try:
+        import decay
+        from data_provider import now_ist
+        if (p.get("quantity") or 0) <= 0:
+            return ""
+        o = decay.overnight(p.get("ltp"), p.get("spot"), float(p.get("strike") or 0), p.get("expiry"), p.get("side"), now_ist())
+        return decay.warning(o, "call" if p.get("side") == "CE" else "put")
+    except Exception:
+        return ""
 
 
 def _prem_vs_buy(prem, avg):
