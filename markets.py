@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import config
 import instruments
 import topic_news
 
@@ -274,6 +275,73 @@ def _prev_closes(provider, syms, today, per_read=40):
 _EARLY = {}      # symbol -> (date, side): stocks put on the early list today
 
 
+def _suggest_contracts(provider, trades, now):
+    """For each stock trade: the option to use (strike nearest the price, an expiry with 3+ sessions left),
+    its premium now, what it costs a lot, and its rough premium at the stop and targets. Also the strike
+    beyond which an option barely gains on this trade (past Target 2)."""
+    import my_positions
+    df = instruments.load(provider)
+    picks = {}
+    for t in trades:
+        typ = "CE" if t["action"] == "BUY" else "PE"
+        c = instruments.stock_option(df, t["symbol"], t["ltp"], typ, now.date())
+        if c:
+            picks[t["symbol"]] = dict(c, type=typ)
+    if not picks:
+        return
+    # Budget candidates: strikes from the price out to Target 2 (further ones barely gain on this trade)
+    tmap = {t["symbol"]: t for t in trades}
+    for sym, c in picks.items():
+        t = tmap[sym]
+        lo, hi = sorted((t["ltp"], t.get("target") or t["ltp"]))
+        c["cands"] = [(ts, k) for ts, k in c.pop("chain", []) if lo - 1 <= k <= hi or ts == c["trading_symbol"]]
+    want = sorted({ts for c in picks.values() for ts, _ in c["cands"]} | {c["trading_symbol"] for c in picks.values()})
+    prem = {}
+    for i in range(0, len(want), 50):
+        try:
+            prem.update(provider.ltps("FNO", "NSE", want[i:i + 50]))
+        except Exception:
+            pass
+    for t in trades:
+        c = picks.get(t["symbol"])
+        if not c:
+            continue
+        p = prem.get(c["trading_symbol"])
+        c["premium"] = p
+        if p and c["lot"]:
+            c["cost"] = round(p * c["lot"])
+        if p:
+            for k in ("stop", "t1", "target"):
+                lvl = t.get(k)
+                if lvl:
+                    c[f"at_{k}"] = my_positions.premium_at(p, t["ltp"], lvl, c["strike"], c["expiry"].isoformat(),
+                                                           c["type"], now)
+        c["too_far"] = t.get("target")   # strikes past Target 2 gain little on this trade
+        # Within budget: the strike nearest the price whose one lot fits, that still moves with the stock
+        # (delta at least CHEAPEST_DELTA) and isn't past Target 2
+        c["budget"] = config.STOCK_BUDGET
+        fit = None
+        cheapest = None
+        for ts, k in sorted(c.pop("cands", []), key=lambda x: abs(x[1] - t["ltp"])):
+            pk = prem.get(ts)
+            if not (pk and c["lot"]):
+                continue
+            d = my_positions.delta_of(pk, t["ltp"], k, c["expiry"].isoformat(), c["type"], now)
+            if d is not None and abs(d) < config.CHEAPEST_DELTA:
+                continue
+            cost = pk * c["lot"]
+            if cheapest is None or cost < cheapest[2]:
+                cheapest = (ts, k, cost)
+            if cost <= config.STOCK_BUDGET:
+                fit = {"trading_symbol": ts, "strike": k, "premium": pk, "cost": round(cost),
+                       "at_t1": my_positions.premium_at(pk, t["ltp"], t["t1"], k, c["expiry"].isoformat(), c["type"], now)
+                       if t.get("t1") else None}
+                break
+        c["fit"] = fit
+        c["cheapest_ok"] = round(cheapest[2]) if cheapest else None
+        t["contract"] = c
+
+
 def priced_in(hits, side, ltp, dd, now):
     """Has the market already moved on this news? The move since the last close before the oldest
     headline that points this way, in the stock's normal daily ranges (ATR).
@@ -440,6 +508,11 @@ def stocks(provider, now):
     watch = sorted([r for r in rows if r["headlines"] and not r.get("action")],
                    key=lambda r: (0 if r.get("early") else 1, -abs(r["from_open"])))
     movers = sorted(rows, key=lambda r: -abs(r["from_open"]))[:10]
-    return {"model": mrep, "trades": trades[:12], "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
+    trades = trades[:12]
+    try:
+        _suggest_contracts(provider, trades, now)
+    except Exception:
+        pass
+    return {"model": mrep, "trades": trades, "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
             "news_count": len(heads) - len(filings), "filings_count": len(filings), "filings_error": filings_err,
             "news_error": news_err, "asof": now.strftime("%H:%M"), "ai_status": ai_news.status()}

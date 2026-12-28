@@ -178,6 +178,46 @@ def commodity_card(c):
     )
 
 
+def _contract_box(r):
+    """Which option to use for this trade, what it costs, and where it would be at the stop and targets."""
+    c = r.get("contract")
+    if not c:
+        return ""
+    kind = "call" if c["type"] == "CE" else "put"
+    exp = c["expiry"].strftime("%d %b")
+    why = (f"nearest strike to the price, {exp} expiry ({c['sessions']} sessions left)" if c["sessions"] >= 3 else
+           f"{exp} expiry")
+    prem = (f'premium ₹{fmt(c["premium"])}' + (f' · 1 lot ({c["lot"]:,}) ≈ ₹{c["cost"]:,}' if c.get("cost") else "")
+            if c.get("premium") else "premium not read yet")
+    at = " · ".join(f'{n} ≈ ₹{fmt(c[k])}' for k, n in (("at_stop", "at stop"), ("at_t1", "Target 1"), ("at_target", "Target 2"))
+                    if c.get(k) is not None)
+    b = c.get("budget")
+    if b:
+        f = c.get("fit")
+        if f and f["trading_symbol"] == c["trading_symbol"]:
+            fit_line = f"Fits your ₹{b:,.0f} a lot."
+        elif f:
+            fit_line = (f"Within ₹{b:,.0f} a lot: {r['symbol']} {f['strike']:g} {c['type']} at ₹{fmt(f['premium'])} "
+                        f"(1 lot ≈ ₹{f['cost']:,}" + (f", ≈ ₹{fmt(f['at_t1'])} at Target 1" if f.get("at_t1") else "") +
+                        "). Further from the price, so it gains less per point.")
+        else:
+            cheap = c.get("cheapest_ok")
+            fit_line = (f"Nothing worth using fits ₹{b:,.0f} a lot" + (f" (the cheapest that still follows the stock costs "
+                        f"≈ ₹{cheap:,} a lot)" if cheap else "") + ": skip this one, or trade the shares in a size you're "
+                        "comfortable with.")
+    else:
+        fit_line = ""
+    far = c.get("too_far")
+    avoid = (f'Avoid strikes {"above" if c["type"] == "CE" else "below"} {fmt(far)} (Target 2) or the expiry ending '
+             "in under 3 sessions: they barely gain on this trade and lose fast to time.") if far else ""
+    return (f'<div class="facts" style="flex-direction:column;align-items:flex-start;gap:2px">'
+            f'<span><b>Suggested contract: {escape(r["symbol"])} {c["strike"]:g} {c["type"]}</b> '
+            f'<span style="color:var(--muted)">({escape(why)}) · {escape(prem)}</span></span>'
+            + (f'<span style="color:var(--muted)">{kind.capitalize()} premium {escape(at)} (estimates)</span>' if at else "")
+            + (f'<span>{escape(fit_line)}</span>' if fit_line else "")
+            + (f'<span style="color:var(--wait)">{escape(avoid)}</span>' if avoid else "") + "</div>")
+
+
 def _priced_line(r):
     """Has the market already priced the news in? Checked against the price since the headline."""
     p = r.get("priced")
@@ -219,6 +259,7 @@ def stock_card(r):
          f'{r["strength"]} trade</b></span><span style="color:var(--muted)">{escape(r.get("strength_why", ""))}</span></div>'
          if r.get("action") and r.get("strength") else ""),
         lv,
+        _contract_box(r) if r.get("action") else "",
         (f'<div class="facts" style="color:var(--muted)">{escape(r["note"])}</div>' if r.get("note") else ""),
         _heads(r.get("headlines"), 3),
         "</div>",
@@ -505,6 +546,8 @@ def _my_positions(provider, kind, fast=False):
                 + (f'{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)' if pnl is not None else "–")
                 + '</strong></div></div>' + lvl
                 + f'<p class="sec-note" style="margin:6px 0 0"><b style="color:{tone}">{word}:</b> {escape(p.get("why", ""))}</p>'
+                + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Out of reach:</b> {escape(p["reach"])}</p>'
+                   if p.get("reach") else "")
                 + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Before {escape(p.get("ahead", "the cut-off").replace(" ahead", ""))}:</b> no need to exit now, '
                    f'but be out by {p.get("deadline") or "the cut-off"} today. {escape(p["decay"])}</p>'
                    if p.get("decay") else "")
