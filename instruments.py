@@ -123,3 +123,28 @@ def describe(df, trading_symbol):
             "strike": r.get("strike_price"), "expiry": str(r.get("expiry_date") or "")[:10],
             "lot": r.get("lot_size"), "segment": str(r.get("segment") or "").upper(),
             "exchange": str(r.get("exchange") or "").upper()}
+
+
+def stock_option(df, underlying, price, typ, today, min_sessions=3):
+    """The contract to use for a stock trade: the strike nearest the price (CE or PE), in the nearest expiry
+    that still has at least `min_sessions` trading sessions left (else the next one).
+    {trading_symbol, strike, expiry (date), lot, sessions} or None."""
+    if df is None or "underlying_symbol" not in df or not price:
+        return None
+    import decay
+    d = df[(_upper(df["exchange"]) == "NSE") & (_upper(df.get("segment", pd.Series("", index=df.index))) == "FNO")
+           & (_upper(df["underlying_symbol"]) == underlying.upper()) & (_upper(df["instrument_type"]) == typ)]
+    if "expiry_date" in d:
+        d = d[d["expiry_date"] >= pd.Timestamp(today).normalize()]
+    if d.empty:
+        return None
+    for exp in sorted(d["expiry_date"].dropna().unique()):
+        e = pd.Timestamp(exp).date()
+        left = decay.sessions_left(today, e)
+        if left >= min_sessions or exp == sorted(d["expiry_date"].dropna().unique())[-1]:
+            o = d[d["expiry_date"] == exp].copy()
+            o["dist"] = (o["strike_price"].astype(float) - float(price)).abs()
+            r = o.sort_values("dist").iloc[0]
+            return {"trading_symbol": r["trading_symbol"], "strike": float(r["strike_price"]), "expiry": e,
+                    "lot": int(float(r.get("lot_size") or 0)) or None, "sessions": left}
+    return None
