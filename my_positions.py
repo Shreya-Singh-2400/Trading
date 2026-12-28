@@ -260,14 +260,35 @@ def read(provider, kind, now):
                 prem[nm] = premium_at(p_now, u, lvl, float(it["strike"]), it["expiry"], it["type"], now)
         # Premium stop, scaled to how far the option is from its strike (25 / 40 / 50%): whichever comes first
         pstop = pstop_pct = dlt = None
+        pstop_why = ""
         if it["type"] in ("CE", "PE") and p_now and it["avg"] and bought:
             dlt = delta_of(p_now, u, float(it.get("strike") or 0), it.get("expiry"), it["type"], now) if it.get("strike") else None
-            pstop_pct = stop_review.stop_pct(dlt)
+            pstop_pct, pstop_why = stop_review.stop_for(dlt)
             pstop = round(it["avg"] * (1 - pstop_pct / 100) * 20) / 20
+            # Near expiry (2 sessions or fewer): lock in gains, since the premium melts fast. Up 15% at best:
+            # the stop moves to your price; up 30%: half the best gain is kept
+            try:
+                from datetime import date as _date
+                near = decay.sessions_left(now.date(), _date.fromisoformat(str(it.get("expiry"))[:10])) <= 2
+            except ValueError:
+                near = False
+            if near:
+                ref["peak_p"] = max(ref.get("peak_p", 0), p_now)
+                changed = True
+                best = ref["peak_p"] / it["avg"] - 1
+                lock = (it["avg"] + 0.5 * (ref["peak_p"] - it["avg"])) if best >= 0.30 else it["avg"] if best >= 0.15 else None
+                if lock:
+                    lock = round(lock * 20) / 20
+                    if lock > pstop:
+                        pstop, pstop_why = lock, (f"profit lock: it was up {best:.0%} at best"
+                                                  + (", half of that kept" if best >= 0.30 else ", stop at your price"))
+                        pstop_pct = round((1 - pstop / it["avg"]) * 100)
             stop_review.track(sym, it["avg"], p_now, dlt)
             if p_now <= pstop and v != "EXIT":
-                v, why = "EXIT", (f"The premium (₹{p_now:,.2f}) fell to the premium stop ₹{pstop:,.2f}, {pstop_pct}% below "
-                                  "your price: exit.")
+                v, why = "EXIT", (f"The premium (₹{p_now:,.2f}) fell to the premium stop ₹{pstop:,.2f} ({pstop_why}): exit.")
+            elif "profit lock" in pstop_why and v == "HOLD":
+                v, why = "TIGHTEN", (f"Lock the gain ({pstop_why.replace('profit lock: ', '')}). Set your stop-loss in Groww at ₹{pstop:,.2f} "
+                                     f"and exit if the call falls back to it.").replace("call", "put" if it["type"] == "PE" else "call")
         # Time decay near expiry: what holding to the next session costs if the price stays put
         dnote, o = "", None
         if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry") and bought:
@@ -306,7 +327,7 @@ def read(provider, kind, now):
         # separate deadline (out by the cut-off, not now), and turns to Exit only from 15:00 / 23:00
         deadline = ("15:15" if kind == "stocks" else "23:15") if dnote and v != "EXIT" else ""
         ahead = ("holiday ahead" if o["holiday"] else "weekend ahead" if o["gap_days"] > 1 else "expiry close") if deadline else ""
-        pos.update(verdict=v, why=why, prem=prem, pstop=pstop, pstop_pct=pstop_pct, reach=reach, exp_rule=exp_rule, decay=dnote if v != "EXIT" else "", deadline=deadline, ahead=ahead, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
+        pos.update(verdict=v, why=why, prem=prem, pstop=pstop, pstop_pct=pstop_pct, pstop_why=pstop_why, reach=reach, exp_rule=exp_rule, decay=dnote if v != "EXIT" else "", deadline=deadline, ahead=ahead, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
                    ref_note=(None if it["type"] in ("EQ", "FUT") else
                              f"Levels are on {name}'s price; {entry:,.2f} was its price when the dashboard first saw this position."))
         out.append(pos)

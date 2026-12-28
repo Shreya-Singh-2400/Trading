@@ -112,7 +112,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
                 break
         if avg:
             # Scaled to how far the option is from its strike (25 / 40 / 50%), see stop_review.py
-            item["premium_stop_pct"] = stop_review.stop_pct(delta)
+            item["premium_stop_pct"], item["premium_stop_why"] = stop_review.stop_for(delta)
             item["premium_stop"] = round(avg * (1 - item["premium_stop_pct"] / 100), 2)
 
         reasons_exit, reasons_watch, reasons_hold = [], [], []

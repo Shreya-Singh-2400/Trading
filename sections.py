@@ -545,7 +545,9 @@ def _my_positions(provider, kind, fast=False):
                 if p.get("pstop"):
                     stop_cell = stop_cell[:-len("</div>")] + (
                         f'<small style="margin-top:2px;color:var(--put)">or premium ₹{fmt(p["pstop"])} '
-                        f'(−{p["pstop_pct"]}%), whichever first</small></div>')
+                        + (f'(−{p["pstop_pct"]}%' if p["pstop_pct"] > 0 else f'(+{-p["pstop_pct"]}%')
+                        + (f', {escape(p.get("pstop_why", ""))}' if p.get("pstop_why") else "")
+                        + '), whichever first</small></div>')
                 lvl = ('<div class="row">' + stop_cell + cell(t1n, "t1", gt, p["t1"])
                        + cell("Target 2", "target", gt, p["target"])
                        + f'<div><small>{un} now</small><strong>{fmt(p["u"])}</strong></div></div>')
