@@ -208,6 +208,17 @@ def _contract_box(r):
     else:
         fit_line = ""
     far = c.get("too_far")
+    exp_note = ""
+    try:
+        import decay
+        from data_provider import now_ist
+        _today = now_ist().date()
+        if c["expiry"] and c["sessions"] >= 3:
+            exp_note = ("This month's contracts expire within 2 sessions: Groww may block new buys near the strike "
+                        "(they can end in the money and need delivery) and closes open stock options after 1:00 PM on "
+                        "expiry day, so next month's is suggested.") if c.get("skipped_near") else ""
+    except Exception:
+        pass
     avoid = (f'Avoid strikes {"above" if c["type"] == "CE" else "below"} {fmt(far)} (Target 2) or the expiry ending '
              "in under 3 sessions: they barely gain on this trade and lose fast to time.") if far else ""
     return (f'<div class="facts" style="flex-direction:column;align-items:flex-start;gap:2px">'
@@ -215,7 +226,8 @@ def _contract_box(r):
             f'<span style="color:var(--muted)">({escape(why)}) · {escape(prem)}</span></span>'
             + (f'<span style="color:var(--muted)">{kind.capitalize()} premium {escape(at)} (estimates)</span>' if at else "")
             + (f'<span>{escape(fit_line)}</span>' if fit_line else "")
-            + (f'<span style="color:var(--wait)">{escape(avoid)}</span>' if avoid else "") + "</div>")
+            + (f'<span style="color:var(--wait)">{escape(avoid)}</span>' if avoid else "")
+            + (f'<span style="color:var(--muted)">{escape(exp_note)}</span>' if exp_note else "") + "</div>")
 
 
 def _priced_line(r):
@@ -259,7 +271,9 @@ def stock_card(r):
          f'{r["strength"]} trade</b></span><span style="color:var(--muted)">{escape(r.get("strength_why", ""))}</span></div>'
          if r.get("action") and r.get("strength") else ""),
         lv,
-        _contract_box(r) if r.get("action") else "",
+        (f'<div class="facts" style="color:var(--put)"><b>F&amp;O ban today:</b> NSE allows no new futures or options '
+         f'positions in {escape(r["symbol"])} (only exits). The shares trade normally.</div>' if r.get("fo_ban") else
+         _contract_box(r) if r.get("action") else ""),
         (f'<div class="facts" style="color:var(--muted)">{escape(r["note"])}</div>' if r.get("note") else ""),
         _heads(r.get("headlines"), 3),
         "</div>",
@@ -399,6 +413,12 @@ def stocks_page(provider, now, bell=None):
                     f'at {escape(r["asof"])}.'
                     + (f' News: {escape(r["news_error"])}.' if r.get("news_error") else "")
                     + (f' NSE: {escape(r["filings_error"])}.' if r.get("filings_error") else "") + "</p>", unsafe_allow_html=True)
+        fb = r.get("fo_ban") or {}
+        st.markdown('<p class="sec-note">' + (
+            f'F&amp;O ban list ({escape(fb.get("date", ""))}): {escape(", ".join(fb["symbols"]))}: only exits allowed in their '
+            'futures and options.' if fb.get("symbols") else
+            ("NSE's F&amp;O ban list couldn't be read just now; check it before buying stock options." if fb.get("error")
+             else "No stocks in the F&amp;O ban list today.")) + "</p>", unsafe_allow_html=True)
         if r.get("ai_status"):
             st.markdown(f'<p class="sec-note">{escape(r["ai_status"])}</p>', unsafe_allow_html=True)
         mr = r.get("model")
@@ -546,6 +566,8 @@ def _my_positions(provider, kind, fast=False):
                 + (f'{"+" if pnl >= 0 else "−"}₹{abs(pnl):,.0f} ({p["pnl_pct"]:+.1f}%)' if pnl is not None else "–")
                 + '</strong></div></div>' + lvl
                 + f'<p class="sec-note" style="margin:6px 0 0"><b style="color:{tone}">{word}:</b> {escape(p.get("why", ""))}</p>'
+                + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Expiry day:</b> {escape(p["exp_rule"])}</p>'
+                   if p.get("exp_rule") else "")
                 + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Out of reach:</b> {escape(p["reach"])}</p>'
                    if p.get("reach") else "")
                 + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Before {escape(p.get("ahead", "the cut-off").replace(" ahead", ""))}:</b> no need to exit now, '

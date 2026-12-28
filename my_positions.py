@@ -284,6 +284,17 @@ def read(provider, kind, now):
                    f"(premium about ₹{prem['stop']:,.2f})"
                    + (f" or the {kind_} falls to ₹{pstop:,.2f} ({pstop_pct}% below your price), whichever comes first."
                       if pstop else "."))
+        # Stock options: Groww closes open ones after 1:00 PM on expiry day (they can need delivery of shares)
+        exp_rule = ""
+        if kind == "stocks" and it["type"] in ("CE", "PE") and it.get("expiry"):
+            try:
+                from datetime import date as _date
+                e = _date.fromisoformat(str(it["expiry"])[:10])
+                if decay.sessions_left(now.date(), e) <= 2:
+                    exp_rule = (f"Groww closes open stock options after 1:00 PM on expiry day ({e:%a %d %b}) and may "
+                                "block new buys near the strike before then.")
+            except ValueError:
+                pass
         # A strike past Target 2 barely gains even if the trade works
         reach = ""
         if it["type"] in ("CE", "PE") and it.get("strike"):
@@ -295,7 +306,7 @@ def read(provider, kind, now):
         # separate deadline (out by the cut-off, not now), and turns to Exit only from 15:00 / 23:00
         deadline = ("15:15" if kind == "stocks" else "23:15") if dnote and v != "EXIT" else ""
         ahead = ("holiday ahead" if o["holiday"] else "weekend ahead" if o["gap_days"] > 1 else "expiry close") if deadline else ""
-        pos.update(verdict=v, why=why, prem=prem, pstop=pstop, pstop_pct=pstop_pct, reach=reach, decay=dnote if v != "EXIT" else "", deadline=deadline, ahead=ahead, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
+        pos.update(verdict=v, why=why, prem=prem, pstop=pstop, pstop_pct=pstop_pct, reach=reach, exp_rule=exp_rule, decay=dnote if v != "EXIT" else "", deadline=deadline, ahead=ahead, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
                    ref_note=(None if it["type"] in ("EQ", "FUT") else
                              f"Levels are on {name}'s price; {entry:,.2f} was its price when the dashboard first saw this position."))
         out.append(pos)
