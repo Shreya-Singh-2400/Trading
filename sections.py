@@ -134,7 +134,9 @@ def _plan(x, unit_note="", exit_by="15:15"):
     word = "above" if side > 0 else "below"
     return html(
         '<div class="plan">',
-        f'<div><small>{buy} now{escape(unit_note)}</small>₹{fmt(x["entry"])}<em>don\'t chase {word} ₹{fmt(x["chase"])}</em></div>',
+        (f'<div><small>Enter only {word}{escape(unit_note)}</small>₹{fmt(x["entry"])}<em>after it breaks today\'s '
+         f'{"high" if side > 0 else "low"}; not {word} ₹{fmt(x["chase"])}</em></div>' if x.get("entry_above") else
+         f'<div><small>{buy} now{escape(unit_note)}</small>₹{fmt(x["entry"])}<em>don\'t chase {word} ₹{fmt(x["chase"])}</em></div>'),
         f'<div class="bad"><small>Stop-loss ({abs(x["stop"] / x["entry"] - 1) * 100:.1f}% away)</small>₹{fmt(x["stop"])}'
         f'<em>exit at once if hit</em></div>',
         f'<div class="good"><small>Target 1</small>₹{fmt(x["t1"])}<em>book half, move stop to entry</em></div>',
