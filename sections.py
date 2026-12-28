@@ -18,9 +18,11 @@ ACTION = {"BUY_CALL": ("Buy call", "var(--call)"), "BUY_PUT": ("Buy put", "var(-
 CSS = """
 <style>
 .stApp::before { content: none !important; }   /* no index watermark on these pages */
-/* leftovers from Index F&O while this page draws */
-[data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-col_head, .pos:not(.mine), .ticket, .fc),
-.st-key-main_grid[data-stale="true"], .st-key-index_row[data-stale="true"] { display: none !important; }
+/* leftovers from Index F&O while this page draws. This page never draws these, so they're hidden outright
+   (not only once marked stale, which can take a moment) */
+.st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .st-key-refresh_btn,
+[data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .pos:not(.mine), .ticket, .fc)
+{ display: none !important; }
 [class*="st-key-secrefresh_"] p.sec-note { margin: 0 !important; padding: 0 !important; }
 [class*="st-key-secrefresh_"] [data-testid="stMarkdownContainer"] { margin: 0; }
 .sec-note { color: var(--muted); font-size: .86rem; margin: -.2rem 0 1rem; }
