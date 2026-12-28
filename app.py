@@ -395,6 +395,12 @@ def fetch(force=False):
                 _refresh_in_background(symbol)
             return st.session_state[cache_key]
     else:
+        warm = bg["results"].get(symbol)
+        if not (force or have) and warm and time.time() - warm[0] < 300:
+            # read in the background while the other index was on screen: use it straight away
+            st.session_state[cache_key] = warm[1]
+            st.session_state[stamp_key] = warm[0]
+            return warm[1]
         snap = None if (force or have) else _load_snapshot(symbol)
         if snap is not None:
             # Opening: show the last saved read at once (its time is on the "Updated" line) and read
@@ -1137,6 +1143,12 @@ def live_view():
     # always there. The positions section re-runs on its own every few seconds and finds its place by
     # position on the page: if an element came and went above it, it would draw into the wrong spot
     # (this is what put a position card over the bell).
+    # Keep the other index warm, so switching NIFTY <-> BANKNIFTY shows its data at once
+    for _other in config.SYMBOLS:
+        if _other != symbol and provider.name != "dummy":
+            _w = _background()["results"].get(_other)
+            if (not _w or time.time() - _w[0] > 240) and cache_key in st.session_state:   # every 4 min
+                _refresh_in_background(_other)
     if force and cache_key in st.session_state:
         # Refresh button: read in the background (the button spins meanwhile) instead of making the page wait
         _refresh_in_background(symbol)
