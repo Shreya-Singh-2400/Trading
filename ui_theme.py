@@ -119,6 +119,11 @@ CSS = """
 body.tr-switching .st-key-main_grid, body.tr-switching .st-key-index_row, body.tr-switching .st-key-asof_row,
 body.tr-switching [class*="st-key-secrefresh_"], body.tr-switching .stk, body.tr-switching .cmd, body.tr-switching .pos,
 body.tr-switching .sec-note, body.tr-switching .sec-h, body.tr-switching .sec-empty { visibility: hidden !important; }
+/* Switching NIFTY / BANKNIFTY: hide the old index's page at once until the new one is drawn */
+body.tr-idx-switching .st-key-main_grid, body.tr-idx-switching .st-key-asof_row,
+body.tr-idx-switching [data-stale="true"] { visibility: hidden !important; }
+body.tr-idx-switching .st-key-index_row::after { content: "Loading…"; display: block; margin-top: 1rem;
+  color: var(--muted); font-size: .95rem; }
 body.tr-switching .st-key-section::after { content: "Loading…"; display: block; margin-top: 1.2rem; color: var(--muted);
   font-size: .95rem; }
 [class*="st-key-refresh_btn"] { display: flex; justify-content: flex-end; }
@@ -2565,16 +2570,20 @@ SCROLL_KEEP = """<span class="css-only"></span>
   if (window.__trSwitch) return;
   window.__trSwitch = true;
   document.addEventListener("pointerdown", (e) => {
-    const b = e.target.closest && e.target.closest(".st-key-section button");
+    const sec = e.target.closest && e.target.closest(".st-key-section button");
+    const idx = e.target.closest && e.target.closest(".st-key-index_pick button");
+    const b = sec || idx;
     if (!b || b.getAttribute("kind") === "segmented_controlActive" || b.getAttribute("aria-checked") === "true") return;
+    const group = sec ? ".st-key-section button" : ".st-key-index_pick button";
+    const cls = sec ? "tr-switching" : "tr-idx-switching";
     const want = b.innerText.trim(), t0 = performance.now();
-    document.body.classList.add("tr-switching");
+    document.body.classList.add(cls);
     const done = () => {
-      const on = [...document.querySelectorAll(".st-key-section button")].find(x =>
+      const on = [...document.querySelectorAll(group)].find(x =>
         x.getAttribute("aria-checked") === "true" || x.getAttribute("kind") === "segmented_controlActive");
       const ready = on && on.innerText.trim() === want && !document.querySelector('[data-stale="true"]');
       if ((ready && performance.now() - t0 > 300) || performance.now() - t0 > 10000) {
-        document.body.classList.remove("tr-switching");
+        document.body.classList.remove(cls);
       } else { setTimeout(done, 150); }
     };
     setTimeout(done, 300);
