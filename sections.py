@@ -20,6 +20,9 @@ CSS = """
 .stApp::before { content: none !important; }   /* no index watermark on these pages */
 /* leftovers from Index F&O while this page draws. This page never draws these, so they're hidden outright
    (not only once marked stale, which can take a moment) */
+/* and anything else left over (charts, news...): a stale element that holds none of this page's own parts */
+[data-stale="true"]:not(:has(.sec-note, .sec-h, .sec-empty, .cmd, .stk, .pos.mine, .facts, [class*="st-key-secrefresh_"],
+  .st-key-alerts_bell, .st-key-section, .brand)):not(.st-key-alerts_bell):not([class*="st-key-secrefresh_"]),
 .st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .st-key-refresh_btn,
 [data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .pos:not(.mine), .ticket, .fc)
 { display: none !important; }
