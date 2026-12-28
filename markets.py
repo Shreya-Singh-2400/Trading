@@ -275,6 +275,45 @@ def _prev_closes(provider, syms, today, per_read=40):
 _EARLY = {}      # symbol -> (date, side): stocks put on the early list today
 
 
+_PAUSE = {}
+
+
+def _pause_stop(provider, r, now):
+    """When today's low (high) is too far for an intraday stop: the low (high) of the last hour of 5-minute
+    candles, if it's 0.4-3% away. Entry only on a break of today's high (low). Returns the fields to set."""
+    import pandas as pd
+    key = (r["symbol"], now.strftime("%H:%M")[:4])          # read again at most every 10 minutes
+    if key not in _PAUSE:
+        try:
+            c = provider.candles("NSE", "CASH", f"NSE-{r['symbol']}", 5, 1)
+            ts = pd.to_datetime(c["timestamp"])
+            if getattr(ts.dt, "tz", None) is not None:
+                ts = ts.dt.tz_localize(None)
+            _PAUSE[key] = c[ts.dt.date == now.date()].tail(12)
+        except Exception:
+            _PAUSE[key] = None
+    c = _PAUSE[key]
+    if c is None or len(c) < 4:
+        return None
+    side = r["chart"]
+    ltp = r["ltp"]
+    stop = float(c["low"].min()) if side > 0 else float(c["high"].max())
+    risk = (ltp - stop) * side / ltp * 100
+    if not 0.4 <= risk <= MAX_RISK_PCT:
+        return None
+    trigger = r["high"] if side > 0 else r["low"]
+    entry = max(trigger, ltp) if side > 0 else min(trigger, ltp)
+    lv = levels(entry, stop, side)
+    risk_e = (entry - stop) * side / entry * 100
+    if risk_e > MAX_RISK_PCT:
+        return None
+    return dict(stop=stop, risk_pct=risk_e, entry_above=trigger, pause_stop=True, **lv,
+                note=(f"Today's {'low' if side > 0 else 'high'} is {r['risk_pct']:.1f}% away, so the stop is under the "
+                      f"latest pause instead ({stop:,.2f}, the last hour's {'low' if side > 0 else 'high'}). "
+                      f"Enter only {'above' if side > 0 else 'below'} {trigger:,.2f} (today's "
+                      f"{'high' if side > 0 else 'low'}): the move has to carry on first."))
+
+
 def _suggest_contracts(provider, trades, now):
     """For each stock trade: the option to use (strike nearest the price, an expiry with 3+ sessions left),
     its premium now, what it costs a lot, and its rough premium at the stop and targets. Also the strike
@@ -501,6 +540,12 @@ def stocks(provider, now):
         rows.append(row)
     for r in rows:                     # stop more than 3% away: too wide for an intraday trade
         if r.get("action") and r["risk_pct"] > MAX_RISK_PCT:
+            # Try the low (high) of the latest pause instead: the last hour of 5-minute candles. Then the
+            # trade is only taken on a break of today's high (low), with the stop under that pause
+            p = _pause_stop(provider, r, now)
+            if p:
+                r.update(p)
+                continue
             r["note"] = (f"News and chart agree ({'up' if r['chart'] > 0 else 'down'}), but today's "
                          f"{'low' if r['chart'] > 0 else 'high'} is {r['risk_pct']:.1f}% away: too wide a stop for intraday.")
             for k in ("action", "stop", "target", "risk_pct"):

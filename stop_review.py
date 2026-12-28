@@ -32,6 +32,18 @@ def stop_pct(delta):
     return 25 if d >= 0.35 else 40 if d >= 0.15 else 50
 
 
+ADAPT_AFTER = 30     # finished trades before the stop % follows what has worked best on your trades
+
+
+def stop_for(delta):
+    """(premium stop %, why): the best % from the stop check once it has ADAPT_AFTER finished trades,
+    else the distance-from-strike scale."""
+    s = summary()
+    if s["n"] >= ADAPT_AFTER and s.get("best"):
+        return s["best"], f"best on your last {s['n']} trades"
+    return stop_pct(delta), "for how far it is from the strike"
+
+
 def bucket(delta):
     p = stop_pct(delta)
     return {25: "near the strike", 40: "moderately far", 50: "far out"}[p]
@@ -66,9 +78,12 @@ def track(symbol, avg, ltp, delta=None):
 
 
 def summary():
-    """{'n': closed trades, 'by_pct': {pct: average result %}, 'best': pct or None}"""
-    d = _load()
+    """{'n': closed trades, 'by_pct': {pct: average result %}, 'best': pct or None} (worked out once a minute)"""
     now = time.time()
+    hit = _MEM.get("summary")
+    if hit and now - hit[0] < 60:
+        return hit[1]
+    d = _load()
     closed = [r for r in d.values() if r.get("last") and now - r.get("seen", now) > 3600]
     out = {"n": len(closed), "by_pct": {}, "best": None}
     if not closed:
@@ -81,6 +96,7 @@ def summary():
         out["by_pct"][pct] = round(sum(res) / len(res), 1)
     if out["n"] >= MIN_TRADES:
         out["best"] = max(out["by_pct"], key=out["by_pct"].get)
+    _MEM["summary"] = (now, out)
     return out
 
 
