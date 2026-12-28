@@ -283,6 +283,8 @@ def _suggest_contracts(provider, trades, now):
     df = instruments.load(provider)
     picks = {}
     for t in trades:
+        if t.get("fo_ban"):
+            continue                       # no new F&O positions allowed today
         typ = "CE" if t["action"] == "BUY" else "PE"
         c = instruments.stock_option(df, t["symbol"], t["ltp"], typ, now.date())
         if c:
@@ -503,8 +505,18 @@ def stocks(provider, now):
                          f"{'low' if r['chart'] > 0 else 'high'} is {r['risk_pct']:.1f}% away: too wide a stop for intraday.")
             for k in ("action", "stop", "target", "risk_pct"):
                 r.pop(k, None)
+    # NSE's F&O ban list: no new F&O positions in these today (shares still trade)
+    try:
+        import fo_ban
+        ban = fo_ban.get()
+    except Exception as exc:
+        ban = {"symbols": [], "error": str(exc)[:100]}
+    banned = set(ban.get("symbols") or [])
+    for r in rows:
+        r["fo_ban"] = r["symbol"] in banned
     rank = {"Strong": 0, "Fair": 1, "Weaker": 2}
-    trades = sorted([r for r in rows if r.get("action")], key=lambda r: (rank.get(r.get("strength"), 1), -abs(r["from_open"])))
+    trades = sorted([r for r in rows if r.get("action")],
+                    key=lambda r: (r["fo_ban"], rank.get(r.get("strength"), 1), -abs(r["from_open"])))
     watch = sorted([r for r in rows if r["headlines"] and not r.get("action")],
                    key=lambda r: (0 if r.get("early") else 1, -abs(r["from_open"])))
     movers = sorted(rows, key=lambda r: -abs(r["from_open"]))[:10]
@@ -513,6 +525,6 @@ def stocks(provider, now):
         _suggest_contracts(provider, trades, now)
     except Exception:
         pass
-    return {"model": mrep, "trades": trades, "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
+    return {"model": mrep, "fo_ban": ban, "trades": trades, "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
             "news_count": len(heads) - len(filings), "filings_count": len(filings), "filings_error": filings_err,
             "news_error": news_err, "asof": now.strftime("%H:%M"), "ai_status": ai_news.status()}
