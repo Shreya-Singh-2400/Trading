@@ -492,6 +492,32 @@ def _save_raw(name, data):
         pass
 
 
+def _open_avg_from_realised(row, open_qty, num):
+    """
+    Average price of the open quantity the way Groww shows it, from the position row alone: Groww's
+    realised P&L is first-in first-out, so the cost of what was sold = sell value - realised P&L, and
+    what's left of the buy cost belongs to the open lots. Works however many times you went in and out.
+    None if the row doesn't have what's needed.
+    """
+    buy_q = num(row, "credit_quantity") + num(row, "carry_forward_credit_quantity")
+    sell_q = num(row, "debit_quantity") + num(row, "carry_forward_debit_quantity")
+    if open_qty <= 0 or sell_q <= 0 or "realised_pnl" not in row:
+        return None
+    buy_cost = (num(row, "credit_quantity") * num(row, "credit_price")
+                + num(row, "carry_forward_credit_quantity") * num(row, "carry_forward_credit_price", "net_carry_forward_price"))
+    sell_value = (num(row, "debit_quantity") * num(row, "debit_price")
+                  + num(row, "carry_forward_debit_quantity") * num(row, "carry_forward_debit_price"))
+    try:
+        realised = float(row.get("realised_pnl"))
+    except (TypeError, ValueError):
+        return None
+    left = buy_cost - (sell_value - realised)
+    if not buy_q or left <= 0:
+        return None
+    avg = left / open_qty
+    return round(avg, 2) if avg > 0 else None
+
+
 def _fifo_open_avg(row, fills, open_qty, num):
     """
     Average price of the open quantity, first-in first-out: lots carried in from earlier days
@@ -927,9 +953,12 @@ class GrowwDataProvider(BaseDataProvider):
             if has_split and sell_q > 0 and qty > 0:
                 # Part was sold earlier: average price of the lots still open (first-in, first-out),
                 # the way the Groww app shows it
-                if fills is None:
-                    fills = self._today_fills()
-                avg = _fifo_open_avg(row, fills.get(symbol) or [], qty, num) or avg
+                avg2 = _open_avg_from_realised(row, qty, num)
+                if avg2 is None:
+                    if fills is None:
+                        fills = self._today_fills()
+                    avg2 = _fifo_open_avg(row, fills.get(symbol) or [], qty, num)
+                avg = avg2 or avg
             out.append({
                 "trading_symbol": symbol,
                 "quantity": float(qty),
@@ -969,9 +998,12 @@ class GrowwDataProvider(BaseDataProvider):
             if qty:
                 avg = num(row, "net_price")
                 if has_split and sell_q > 0 and qty > 0:
-                    if fills is None:
-                        fills = self._today_fills()
-                    avg = _fifo_open_avg(row, fills.get(sym) or [], qty, num) or avg
+                    avg2 = _open_avg_from_realised(row, qty, num)
+                    if avg2 is None:
+                        if fills is None:
+                            fills = self._today_fills()
+                        avg2 = _fifo_open_avg(row, fills.get(sym) or [], qty, num)
+                    avg = avg2 or avg
                 open_rows.append((sym, qty, avg))
         unrealised, priced, ltps = 0.0, True, {}
         if open_rows:
@@ -1136,11 +1168,14 @@ class GrowwDataProvider(BaseDataProvider):
             if not sym or not qty:
                 continue
             avg = num(row, "net_price")
-            if has_split and segment == "FNO" and sell_q > 0 and qty > 0:
-                try:
-                    avg = _fifo_open_avg(row, self._today_fills().get(sym) or [], qty, num) or avg
-                except Exception:
-                    pass
+            if has_split and sell_q > 0 and qty > 0:
+                avg2 = _open_avg_from_realised(row, qty, num)
+                if avg2 is None and segment == "FNO":
+                    try:
+                        avg2 = _fifo_open_avg(row, self._today_fills().get(sym) or [], qty, num)
+                    except Exception:
+                        avg2 = None
+                avg = avg2 or avg
             if not avg:   # sold short: the sell price is the entry
                 avg = num(row, "debit_price", "credit_price")
             out.append({"trading_symbol": sym, "exchange": str(row.get("exchange") or "").upper(),
