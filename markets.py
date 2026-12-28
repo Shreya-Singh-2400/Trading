@@ -318,10 +318,10 @@ def stocks(provider, now):
     except Exception as exc:
         filings, filings_err = [], str(exc)[:120]
     heads = heads + filings
-    # News from the last 24 h counts; anything before the previous close is marked, because the
-    # market may already have traded it in yesterday's session
+    # News from the last 24 h counts, and after a weekend or holiday everything since the last trading
+    # day's 09:00; anything before the previous close is marked (and checked: has the price moved on it?)
     last_close = topic_news.since_last_close(now)
-    day_ago = now.timestamp() - 24 * 3600
+    day_ago = min(now.timestamp() - 24 * 3600, topic_news.since_prev_session_open(now))
     heads = [dict(h, before_close=bool(h.get("ts") and h["ts"] < last_close))
              for h in heads if not h.get("ts") or h["ts"] >= day_ago]
     # The AI reads each headline once (in the background): which stocks it's really about, which way,
