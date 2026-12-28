@@ -198,6 +198,20 @@ def _breakout_card(b):
     )
 
 
+def _groww_stop_line(p):
+    """The stop-loss you placed in Groww for this contract, if any."""
+    g = p.get("groww_stop")
+    if g and g.get("stop"):
+        kind = {"SL": "SL", "SL_M": "SL-M", "GTT": "GTT", "OCO": "OCO"}.get(str(g.get("kind", "")).upper(), g.get("kind", "SL"))
+        diff = (g["stop"] / p["avg"] - 1) * 100 if p.get("avg") else None
+        return (f'<p class="sec-note" style="margin:6px 0 0"><b>Groww stop-loss:</b> ₹{fmt(g["stop"])} ({escape(str(kind))}'
+                + (f', {diff:+.0f}% vs your price' if diff is not None else "")
+                + (f', qty {int(float(g["quantity"])):,}' if g.get("quantity") else "") + ") placed</p>")
+    if p.get("groww_stop_known"):
+        return '<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Groww stop-loss:</b> not placed</p>'
+    return ""
+
+
 def _contract_box(r):
     """Which option to use for this trade, what it costs, and where it would be at the stop and targets."""
     c = r.get("contract")
@@ -603,6 +617,7 @@ def _my_positions(provider, kind, fast=False):
                    if p.get("decay") else "")
                 + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])} '
                    + ("Premiums are estimates from the option's current price (Black-Scholes, today's implied volatility).</p>" if p.get("prem") else "</p>") if p.get("ref_note") else "")
+                + _groww_stop_line(p)
                 + '<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">Exit or set a stop-loss in the Groww app.</p></div>')
         with cols[i % 2]:
             st.markdown(body, unsafe_allow_html=True)
