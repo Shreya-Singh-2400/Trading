@@ -1,3 +1,4 @@
+import html as _html
 """
 Headlines for the Commodities and Stocks sections, with a simple word-based tone:
   +1 a headline that usually pushes the price up, -1 one that usually pushes it down, 0 unclear.
@@ -67,7 +68,7 @@ def _fetch(urls):
                     ts = email.utils.parsedate_to_datetime(when).timestamp() if when else None
                 except (TypeError, ValueError):
                     ts = None
-                items.append({"source": source, "title": title, "link": (it.findtext("link") or "").strip(), "ts": ts})
+                items.append({"source": source, "title": _html.unescape(_html.unescape(title)), "link": (it.findtext("link") or "").strip(), "ts": ts})
         except Exception as exc:
             errors.append(f"{source}: {str(exc)[:80]}")
     if not items:
