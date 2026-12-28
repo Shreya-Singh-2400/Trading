@@ -295,13 +295,23 @@ def read(provider, kind, now):
                                 "block new buys near the strike before then.")
             except ValueError:
                 pass
-        # A strike past Target 2 barely gains even if the trade works
+        # A strike past Target 2 is "out of reach" only when it would gain little even if the trade works:
+        # under +30% at Target 2 (estimated), or close to expiry. A month-out option can still gain plenty.
         reach = ""
-        if it["type"] in ("CE", "PE") and it.get("strike"):
+        if it["type"] in ("CE", "PE") and it.get("strike") and bought:
             k = float(it["strike"])
-            if (it["type"] == "CE" and bought and k > lv["target"]) or (it["type"] == "PE" and bought and k < lv["target"]):
-                reach = (f"The strike ({k:g}) is past Target 2 ({lv['target']:,.2f}): even if {name} gets there, this "
-                         f"{'call' if it['type'] == 'CE' else 'put'} gains little. A strike near the price follows the move.")
+            past = (it["type"] == "CE" and k > lv["target"]) or (it["type"] == "PE" and k < lv["target"])
+            gain_t2 = (prem["target"] / it["avg"] - 1) * 100 if prem.get("target") and it["avg"] else None
+            try:
+                from datetime import date as _date
+                close = decay.sessions_left(now.date(), _date.fromisoformat(str(it.get("expiry"))[:10])) <= 5
+            except ValueError:
+                close = False
+            if past and (close or (gain_t2 is not None and gain_t2 < 30)):
+                reach = (f"The strike ({k:g}) is past Target 2 ({lv['target']:,.2f})"
+                         + (f": even there this {'call' if it['type'] == 'CE' else 'put'} would be up only about "
+                            f"{gain_t2:.0f}%" if gain_t2 is not None else "")
+                         + (" and expiry is close" if close else "") + ". A strike near the price follows the move.")
         # The verdict stays Hold / Book profit / Exit like the index cards; a near-expiry option gets a
         # separate deadline (out by the cut-off, not now), and turns to Exit only from 15:00 / 23:00
         deadline = ("15:15" if kind == "stocks" else "23:15") if dnote and v != "EXIT" else ""
