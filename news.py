@@ -125,7 +125,7 @@ def _ago(ts):
 
 def _fetch_ff():
     import requests
-    r = requests.get(FF_URL, headers=UA, timeout=10)
+    r = requests.get(FF_URL, headers=UA, timeout=(3, 8))
     if r.status_code == 429:
         raise RuntimeError("Forex Factory says too many requests; trying again later")
     r.raise_for_status()
@@ -137,7 +137,7 @@ def _nse_session():
     s = requests.Session()
     s.headers.update(UA)
     s.headers["Referer"] = NSE_HOME + "/"
-    s.get(NSE_HOME, timeout=10)       # sets the cookies NSE's API wants
+    s.get(NSE_HOME, timeout=(3, 5))       # sets the cookies NSE's API wants
     return s
 
 
@@ -145,7 +145,7 @@ def _fetch_nse(symbol_key):
     s = _nse_session()
     out = {"holidays": [], "announcements": []}
 
-    r = s.get(NSE_HOLIDAYS, timeout=10)
+    r = s.get(NSE_HOLIDAYS, timeout=(3, 5))
     r.raise_for_status()
     out["holidays"] = [
         {"date": h.get("tradingDate"), "name": h.get("description")}
@@ -154,7 +154,7 @@ def _fetch_nse(symbol_key):
 
     for sym in HEAVYWEIGHTS.get(symbol_key, []):
         try:
-            r = s.get(NSE_ANNOUNCEMENTS.format(sym=sym), timeout=10)
+            r = s.get(NSE_ANNOUNCEMENTS.format(sym=sym), timeout=(3, 5))
             r.raise_for_status()
             for a in (r.json() or [])[:3]:
                 out["announcements"].append({
@@ -177,7 +177,7 @@ def _fetch_headlines():
     items, errors = [], []
     for source, url in HEADLINE_FEEDS:
         try:
-            r = requests.get(url, headers=UA, timeout=10)
+            r = requests.get(url, headers=UA, timeout=(3, 8))
             r.raise_for_status()
             root = ET.fromstring(r.content)
             for it in root.iter("item"):

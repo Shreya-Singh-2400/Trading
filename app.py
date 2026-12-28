@@ -16,6 +16,7 @@ import hmac
 from datetime import timedelta
 import os
 import threading
+from pathlib import Path
 import time
 
 import pandas as pd
@@ -75,6 +76,32 @@ st.markdown(ui.CSS, unsafe_allow_html=True)
 # ============================================================
 # PASSWORD (set APP_PASSWORD in .env; required when opened from outside home)
 # ============================================================
+
+import timing
+timing.install()      # slow web requests and Groww calls go to .cache/slow_<date>.log
+
+
+@st.cache_resource
+def _desktop_shortcut():
+    """Once: a "Trading" shortcut on the Windows desktop with the T icon (static/trading.ico) that runs
+    start_dashboard.bat. Done from here rather than in the .bat, which is being read while it updates."""
+    if os.name != "nt":
+        return
+    here = Path(__file__).resolve().parent
+    ps = ("$d=[Environment]::GetFolderPath('Desktop'); $l=Join-Path $d 'Trading.lnk'; "
+          "if(-not (Test-Path $l)){ $s=(New-Object -ComObject WScript.Shell).CreateShortcut($l); "
+          f"$s.TargetPath='{here / 'start_dashboard.bat'}'; $s.WorkingDirectory='{here}'; "
+          f"$s.IconLocation='{here / 'static' / 'trading.ico'}'; $s.Description='Trading dashboard'; $s.Save() }}")
+    try:
+        import subprocess
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception:
+        pass
+
+
+_desktop_shortcut()
+
 
 @st.cache_resource
 def _boot_id():
@@ -290,9 +317,12 @@ def _refresh_in_background(sym):
 
         def work():
             try:
+                t0 = time.time()
                 res = run_live_analysis(provider, sym)
+                timing.note(f"full read {sym}", time.time() - t0)
                 bg["results"][sym] = (time.time(), res)
                 bg["errors"].pop(sym, None)
+                _save_snapshot(sym, res)
             except Exception as exc:   # shown on the page at the next re-run
                 bg["errors"][sym] = (time.time(), exc)
 
@@ -311,6 +341,34 @@ def _show_refresh_error(exc):
                    f"Showing the last read{when}; it tries again on its own.", icon=":material/wifi_off:")
     else:
         st.warning(f"Couldn't refresh just now; showing the last read{when}. Groww said: {text[:200]}")
+
+
+SNAP_DIR = Path(__file__).resolve().parent / ".cache"
+
+
+def _save_snapshot(sym, result):
+    """The last full read, kept on disk so the next start can show it at once (background thread)."""
+    def work():
+        import pickle
+        try:
+            SNAP_DIR.mkdir(exist_ok=True)
+            tmp = SNAP_DIR / f"last_read_{sym}.tmp"
+            tmp.write_bytes(pickle.dumps({"saved": time.time(), "result": result}))
+            tmp.replace(SNAP_DIR / f"last_read_{sym}.pkl")
+        except Exception:
+            pass
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _load_snapshot(sym, max_age_h=72):
+    import pickle
+    try:
+        d = pickle.loads((SNAP_DIR / f"last_read_{sym}.pkl").read_bytes())
+        if time.time() - d["saved"] < max_age_h * 3600:
+            return d["result"]
+    except Exception:
+        pass
+    return None
 
 
 def fetch(force=False):
@@ -337,10 +395,21 @@ def fetch(force=False):
                 _refresh_in_background(symbol)
             return st.session_state[cache_key]
     else:
+        snap = None if (force or have) else _load_snapshot(symbol)
+        if snap is not None:
+            # Opening: show the last saved read at once (its time is on the "Updated" line) and read
+            # fresh data in the background; the refresh arc spins until it's in
+            st.session_state[cache_key] = snap
+            st.session_state[stamp_key] = 0
+            _refresh_in_background(symbol)
+            return snap
         try:
+            t0 = time.time()
             with st.spinner("Reading the market from Groww…"):
                 result = run_live_analysis(provider, symbol)
+            timing.note(f"full read {symbol} (first)", time.time() - t0)
             bg["results"][symbol] = (time.time(), result)
+            _save_snapshot(symbol, result)
         except Exception as exc:
             if have:   # keep showing the last good read
                 _show_refresh_error(exc)
