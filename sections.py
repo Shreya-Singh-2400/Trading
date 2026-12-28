@@ -289,14 +289,20 @@ def commodities_page(provider, now, bell=None):
                 "Updates every minute. Place orders in the Groww app.</p>", unsafe_allow_html=True)
 
     @st.fragment(run_every=5)
-    def _live():
-        from data_provider import now_ist
-        first = not markets.instruments.CACHE.exists()
+    def _head():
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
         alert_new_trades()
         if bell:
             bell()
-        _my_positions(provider, "commodities")
+
+    @st.fragment(run_every=POS_EVERY)
+    def _pos():
+        _my_positions(provider, "commodities", fast=True)      # your positions: every 2 s
+
+    @st.fragment(run_every=5)
+    def _live():
+        from data_provider import now_ist
+        first = not markets.instruments.CACHE.exists()
         st.markdown('<div class="sec-h" style="margin-top:1rem">Trades: news and chart</div>', unsafe_allow_html=True)
         cols = st.columns(2, gap="medium")
         for i, key in enumerate(markets.COMMODITIES):
@@ -305,6 +311,8 @@ def commodities_page(provider, now, bell=None):
                     max_age=55 if open_ else 900)
             with cols[i % 2]:
                 st.markdown(commodity_card(c) if c else _loading(name, first), unsafe_allow_html=True)
+    _head()
+    _pos()
     _live()
 
 
@@ -312,7 +320,8 @@ def stocks_page(provider, now, bell=None):
     st.markdown(CSS, unsafe_allow_html=True)
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
-                "company (or its NSE filing) from the last 24 h and today's chart point the same way. Stop at today's low (high), "
+                "company (or its NSE filing) from the last 24 h (after a weekend or holiday: since the last trading day) and "
+                "today's chart point the same way. Stop at today's low (high), "
                 "but at least half the stock's normal daily range away; target 1.5× the risk. Each trade is graded Strong / Fair / "
                 "Weaker: a headline that gives a reason (results, orders, approvals, ratings…) rather than just reporting the "
                 "price, and the trend before today (Groww's daily candles: 5-day change, 20-day average) pointing the same "
@@ -321,13 +330,19 @@ def stocks_page(provider, now, bell=None):
                 "Place orders in the Groww app.</p>", unsafe_allow_html=True)
 
     @st.fragment(run_every=5)
-    def _live():
-        from data_provider import now_ist
+    def _head():
         _refresh_row(["stocks"], "stk")
         alert_new_trades()
         if bell:
             bell()
-        _my_positions(provider, "stocks")
+
+    @st.fragment(run_every=POS_EVERY)
+    def _pos():
+        _my_positions(provider, "stocks", fast=True)      # your positions: every 2 s
+
+    @st.fragment(run_every=5)
+    def _live():
+        from data_provider import now_ist
         r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
         if r is None:
             first = not markets.instruments.CACHE.exists()
@@ -369,6 +384,8 @@ def stocks_page(provider, now, bell=None):
             rows = "".join(f'<li><b>{escape(m["symbol"])}</b> {_pct(m["from_open"])} <span class="tm">₹{fmt(m["ltp"])}'
                            f'{" · in the news" if m["headlines"] else ""}</span></li>' for m in r["movers"])
             st.markdown(f'<div class="stk" style="--tone:var(--line)"><ul>{rows}</ul></div>', unsafe_allow_html=True)
+    _head()
+    _pos()
     _live()
 
 
@@ -397,11 +414,22 @@ def _alert(text, urgent=False):
     st.html(alert_script(text, urgent=urgent, nonce=_t.time(), sound=SECTION_CHIME), unsafe_allow_javascript=True)
 
 
-def _my_positions(provider, kind):
-    """'Your positions' on this tab: live P&L, stop, targets and a Hold / Exit verdict; alerts when it changes."""
+POS_EVERY = 2       # seconds between position checks on Commodities / Stocks
+
+
+def _my_positions(provider, kind, fast=False):
+    """'Your positions' on this tab: live P&L, stop, targets and a Hold / Exit verdict; alerts when it changes.
+    fast: read now (a few small Groww calls, its own section every 2 s); else the last background read."""
     from data_provider import now_ist
     from ui_theme import VERDICT_STYLE, VERDICT_SHORT, VERDICT_HELP
-    r = _bg(f"mypos_{kind}", lambda: my_positions.read(provider, kind, now_ist()), max_age=4)
+    if fast:
+        try:
+            r = my_positions.read(provider, kind, now_ist())
+            st.session_state[f"mypos_last_{kind}"] = r
+        except Exception:
+            r = st.session_state.get(f"mypos_last_{kind}")      # a failed read keeps the last good one
+    else:
+        r = _bg(f"mypos_{kind}", lambda: my_positions.read(provider, kind, now_ist()), max_age=4)
     if not r:
         return
     pos = r.get("positions") or []

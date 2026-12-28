@@ -81,7 +81,7 @@ def _refs(today):
 def _read(provider, kind):
     """Raw positions for this tab, cached 3 s (the tab refreshes every 5 s)."""
     hit = _MEM.get(kind)
-    if hit and time.time() - hit[0] < 3:
+    if hit and time.time() - hit[0] < 1.5:
         return hit[1]
     rows, err = [], None
     segs = ("CASH", "FNO") if kind == "stocks" else ("COMMODITY",)

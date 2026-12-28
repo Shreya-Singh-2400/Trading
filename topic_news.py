@@ -121,14 +121,32 @@ def _when(ts):
     return t.strftime("%d %b %H:%M")
 
 
-def since_last_close(now):
-    """Epoch of the previous session's close (15:30 on the last weekday before today): news before it
-    was already traded in that session."""
+def _prev_session(day):
+    """The last trading day before `day` (weekends and NSE holidays skipped)."""
     from datetime import timedelta
-    d = now.date() - timedelta(days=1)
-    while d.weekday() >= 5:
+    try:
+        import decay
+        hol = decay.holidays()
+    except Exception:
+        hol = set()
+    d = day - timedelta(days=1)
+    while d.weekday() >= 5 or d.isoformat() in hol:
         d -= timedelta(days=1)
+    return d
+
+
+def since_last_close(now):
+    """Epoch of the previous session's close (15:30 on the last trading day before today): news before it
+    was already traded in that session."""
+    d = _prev_session(now.date())
     return datetime(d.year, d.month, d.day, 15, 30, tzinfo=news.IST).timestamp()
+
+
+def since_prev_session_open(now):
+    """Epoch of the previous session's 09:00: after a weekend or holiday the news window reaches back to the
+    last trading day instead of only 24 h."""
+    d = _prev_session(now.date())
+    return datetime(d.year, d.month, d.day, 9, 0, tzinfo=news.IST).timestamp()
 
 
 def _recent(items, hours=24, limit=40):
@@ -158,7 +176,7 @@ def stocks():
     """(headlines with tone, error) about Indian stocks. Refreshed at most every 10 minutes."""
     data, err, _ = news._cached("news_stocks", 600,
                                 lambda: _fetch(STOCK_FEEDS + [("Google News", _google(FEEDS["STOCKS"]))]))
-    return _recent(data, 24, 120), err
+    return _recent(data, 120, 160), err
 
 
 def _weight(h):
@@ -251,4 +269,4 @@ def _fetch_filings():
 def nse_filings():
     """(latest company announcements filed on NSE, error). Refreshed at most every 15 minutes."""
     data, err, _ = news._cached("nse_filings", 900, _fetch_filings)
-    return _recent(data, 24, 300), err
+    return _recent(data, 120, 400), err

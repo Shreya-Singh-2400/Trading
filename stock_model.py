@@ -261,6 +261,11 @@ def live_probs(today_bars, today):
     rep = report()
     if not rep or not MODEL.exists():
         return {}, rep
+    # A model from before the missing-open fix (AUC ~1.0, a leak) gives meaningless numbers: show none
+    best = max((rep.get("auc") or {"x": 0.5}).values())
+    if best >= 0.75 or not 0.3 <= (rep.get("base_rate_up") or 0.5) <= 0.7:
+        return {}, dict(rep, message="Stock model: the last training used faulty daily data; it is retrained "
+                                     "after today's close (15:45). Until then it isn't shown.")
     key = (str(today), sum(1 for b in today_bars.values() if (b or {}).get("open")))   # redo once opens arrive
     if _CACHE.get("key") != key:
         try:
