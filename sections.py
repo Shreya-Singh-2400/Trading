@@ -209,9 +209,26 @@ def _groww_stop_line(p):
     if g and g.get("stop"):
         kind = {"SL": "SL", "SL_M": "SL-M", "GTT": "GTT", "OCO": "OCO"}.get(str(g.get("kind", "")).upper(), g.get("kind", "SL"))
         diff = (g["stop"] / p["avg"] - 1) * 100 if p.get("avg") else None
+        try:
+            q = abs(float(g.get("quantity") or p["quantity"]))
+        except (TypeError, ValueError):
+            q = abs(p["quantity"])
+        sign = 1 if p["quantity"] > 0 else -1
+        total = (g["stop"] - p["avg"]) * q * sign if p.get("avg") else None
+        more = (g["stop"] - p["ltp"]) * q * sign if p.get("ltp") else None
+
+        def rs(v):
+            return f'{"+" if v >= 0 else "−"}₹{abs(v):,.0f}'
+        if total is not None and total < 0:
+            hit = (f' If it\'s hit: <b style="color:var(--put)">{rs(total)}</b> on this trade'
+                   + (f' ({rs(more)} from here)' if more is not None and more < 0 else "") + ", before charges.")
+        elif total is not None:
+            hit = f' If it\'s hit: <b style="color:var(--call)">{rs(total)}</b> locked in, before charges.'
+        else:
+            hit = ""
         return (f'<p class="sec-note" style="margin:6px 0 0"><b>Groww stop-loss:</b> ₹{fmt(g["stop"])} ({escape(str(kind))}'
                 + (f', {diff:+.0f}% vs your price' if diff is not None else "")
-                + (f', qty {int(float(g["quantity"])):,}' if g.get("quantity") else "") + ") placed</p>")
+                + (f', qty {int(q):,}' if q else "") + ") placed." + hit + "</p>")
     if p.get("groww_stop_known"):
         return '<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Groww stop-loss:</b> not placed</p>'
     return ""
