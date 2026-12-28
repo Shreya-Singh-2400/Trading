@@ -124,7 +124,9 @@ def _per_stock(d):
     f["gap"] = o / pc - 1
     f["atr_pct"] = atr / pc
     f["y"] = (c > o).astype(float)                    # closed above its open
-    f.loc[c == o, "y"] = np.nan
+    # No answer where the open or close is missing (Groww's daily candles leave the open empty on many
+    # days) or unchanged: counting those as "didn't rise" taught the model that a missing open means down
+    f.loc[(c == o) | o.isna() | c.isna(), "y"] = np.nan
     return f
 
 
@@ -183,7 +185,7 @@ def train(provider=None, today=None):
     print(f"Stocks: {len(syms)} F&O stocks; reading daily candles from Groww...")
     update_history(provider, syms, today)
     X = build(load_history(set(syms)))
-    X = X[X["date"] < pd.Timestamp(today)].dropna(subset=["y", "ret20", "d_ma50", "atr_pct"])
+    X = X[X["date"] < pd.Timestamp(today)].dropna(subset=["y", "gap", "ret20", "d_ma50", "atr_pct"])
     if len(X) < 5000:
         rep = {"trained": str(today), "edge": False, "rows": int(len(X)),
                "message": "Not enough daily history yet to train the stock model."}
@@ -196,6 +198,16 @@ def train(provider=None, today=None):
     dates = X["date"].values
     y = X["y"].values.astype(int)
     F = X[feats].replace([np.inf, -np.inf], np.nan).values
+    base = float(y.mean())
+    if not 0.3 <= base <= 0.7:
+        # a healthy market closes above its open roughly half the days; far from that means bad data
+        rep = {"trained": str(today), "edge": False, "rows": int(len(X)), "base_rate_up": round(base, 3),
+               "message": f"Stock model not trained: the daily candles look wrong ({base:.0%} of days closed above "
+                          "their open, expected about half). The grade ignores it."}
+        REPORT.write_text(json.dumps(rep, indent=1))
+        MODEL.unlink(missing_ok=True)
+        print(rep["message"])
+        return rep
     preds, mask = forecast.walk_forward(F, y, dates, n_folds=4)
     scores = {}
     for k, p in preds.items():
@@ -207,7 +219,7 @@ def train(provider=None, today=None):
     low = forecast.day_bootstrap_auc(y[m], preds[best][m], dates[m])
     hit = float(((preds[best][m] > 0.5) == y[m]).mean())
     test_days = len(set(dates[m]))
-    edge = bool(low is not None and low > MIN_EDGE)
+    edge = bool(low is not None and low == low and low > MIN_EDGE and scores[best] < 0.75)   # >0.75 = a leak, not skill
     kinds = ("logistic", "trees") if best == "blend" else (best,)
     models = {k: forecast._fit(k, F, y) for k in kinds}
     joblib.dump({"models": models, "features": feats, "kind": best}, MODEL)
@@ -222,7 +234,7 @@ def train(provider=None, today=None):
            "model": best, "auc": scores, "auc_low5": low, "hit_rate": round(hit, 3),
            "base_rate_up": round(float(y[m].mean()), 3), "test_days": test_days, "edge": edge,
            "message": (f"Stock model ({best}): AUC {scores[best]:.3f} on {test_days} unseen days "
-                       f"(worst case {low:.3f}); right {hit:.0%} of the time. "
+                       f"(worst case {(low if low == low else 0):.3f}); right {hit:.0%} of the time. "
                        + ("Used in the trade grade." if edge else "No proven edge, so the grade ignores it.") + ai_line),
            "features": feats, "ai_days": ai_days, "ai_hit": ai_hit}
     REPORT.write_text(json.dumps(rep, indent=1))
