@@ -186,6 +186,16 @@ def read(provider, kind, now):
         except Exception:
             atrs = {}
 
+    # Stop-losses you placed in the Groww app (SL / SL-M / GTT / OCO on F&O contracts)
+    ext = {}
+    if any(it["segment"] == "FNO" for it in items):
+        try:
+            import data_provider
+            fn = getattr(provider, "external_stops", None) or (
+                lambda: data_provider.GrowwDataProvider.external_stops(provider))
+            ext = fn() or {}
+        except Exception:
+            ext = {}
     path, refs = _refs(today)
     changed = False
     out = []
@@ -196,7 +206,8 @@ def read(provider, kind, now):
         b = bars.get(us) or {}
         if it["type"] in ("EQ", "FUT") and p_now:
             u = u or p_now
-        pos = {**it, "ltp": p_now, "u": u, "u_sym": us}
+        pos = {**it, "ltp": p_now, "u": u, "u_sym": us, "groww_stop": ext.get(sym),
+               "groww_stop_known": it["segment"] == "FNO"}
         if p_now and it["avg"]:
             pos["pnl"] = (p_now - it["avg"]) * it["quantity"]
             pos["pnl_pct"] = (p_now / it["avg"] - 1) * 100 * (1 if it["quantity"] > 0 else -1)
