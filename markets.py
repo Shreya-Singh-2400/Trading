@@ -493,7 +493,7 @@ def stocks(provider, now):
         side_hits = [h for h in hits if h["tone"] == (1 if up > down else -1 if down > up else 0)]
         causes = [h for h in side_hits if h.get("kind") == "cause"]
         pin = priced_in(hits, nside, ltp, dd, now) if nside else None
-        row = {"priced": pin, "early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
+        row = {"news_side": nside, "priced": pin, "early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
                "old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
                "trend": trend, "chg5": dd.get("chg5"), "chg20": dd.get("chg20"), "ma20": dd.get("ma20"),
                "has_cause": bool(causes),
@@ -511,6 +511,14 @@ def stocks(provider, now):
             # How strong: a headline with a reason (not just a price report) and the trend before today
             # pointing the same way each add a point
             score = (1 if row["has_cause"] else 0) + (1 if trend == chart else -1 if trend == -chart else 0)
+            # Late: it has already moved about a full normal day's range from the open, so the easy part is likely done
+            atr_d = dd.get("atr")
+            if atr_d and o:
+                moved = (ltp - o) * chart / atr_d
+                if moved >= 0.9:
+                    row["late"] = (f"Late: already {row['from_open']:+.1f}% from the open, about {moved:.1f}× a normal "
+                                   "day's move: the easy part is likely done.")
+                    score -= 1
             if pin and pin["state"] == "priced":
                 score -= 1                     # it has already moved a full normal day its way since the news
             if pin and pin["state"] == "not_yet":
@@ -570,6 +578,11 @@ def stocks(provider, now):
         _suggest_contracts(provider, trades, now)
     except Exception:
         pass
-    return {"model": mrep, "fo_ban": ban, "trades": trades, "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
+    try:
+        import breakout
+        breaks = breakout.check(provider, rows, now, levels)
+    except Exception:
+        breaks = []
+    return {"model": mrep, "fo_ban": ban, "breakouts": breaks, "trades": trades, "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
             "news_count": len(heads) - len(filings), "filings_count": len(filings), "filings_error": filings_err,
             "news_error": news_err, "asof": now.strftime("%H:%M"), "ai_status": ai_news.status()}
