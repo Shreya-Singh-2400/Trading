@@ -180,6 +180,24 @@ def commodity_card(c):
     )
 
 
+def _breakout_card(b):
+    up = b["side"] > 0
+    tone = "var(--call)" if up else "var(--put)"
+    state = ("still beyond it" if b.get("still") else "back inside the range: wait or skip")
+    plan = _plan(dict(b, action="BUY" if up else "SELL")) if b.get("still") else ""
+    heads = "".join(f'<li>{escape(h["title"])}</li>' for h in b.get("headlines") or [])
+    return html(
+        f'<div class="stk" style="--tone:{tone}">',
+        f'<div class="top"><span class="nm">{escape(b["symbol"])} <span class="co">{escape(b.get("name", ""))}</span></span>'
+        f'<span class="act" style="color:{tone}">{"Breakout up" if up else "Breakdown"} at {escape(b["at"])}</span></div>',
+        f'<div class="facts"><span>₹{fmt(b["ltp"])}</span><span style="color:var(--muted)">opening range '
+        f'₹{fmt(b["range_lo"])}–₹{fmt(b["range_hi"])} (09:15–09:45) · crossed at ₹{fmt(b["price_at"])} · {state}</span></div>',
+        plan,
+        f'<ul>{heads}</ul>' if heads else "",
+        "</div>",
+    )
+
+
 def _contract_box(r):
     """Which option to use for this trade, what it costs, and where it would be at the stop and targets."""
     c = r.get("contract")
@@ -269,6 +287,8 @@ def stock_card(r):
         (f'<div class="facts" style="color:var(--call)"><b>Moving now: it was on the early list.</b></div>'
          if r.get("was_early") and r.get("action") else ""),
         _priced_line(r) if r.get("action") or r.get("early") else "",
+        (f'<div class="facts" style="color:var(--wait)"><b>{escape(r["late"].split(":")[0])}:</b>'
+         f'{escape(r["late"].split(":", 1)[1])}</div>' if r.get("late") and r.get("action") else ""),
         (f'<div class="facts"><span><b style="color:{ {"Strong": "var(--call)", "Weaker": "var(--wait)"}.get(r["strength"], "var(--text)") }">'
          f'{r["strength"]} trade</b></span><span style="color:var(--muted)">{escape(r.get("strength_why", ""))}</span></div>'
          if r.get("action") and r.get("strength") else ""),
@@ -400,7 +420,7 @@ def stocks_page(provider, now, bell=None):
     @st.fragment(run_every=5)
     def _live():
         from data_provider import now_ist
-        r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if open_ else 900)
+        r = _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=25 if open_ else 900)
         if r is None:
             first = not markets.instruments.CACHE.exists()
             extra = escape(FIRST_NOTE) if first else ""
@@ -429,6 +449,12 @@ def stocks_page(provider, now, bell=None):
                     "Until then the grade uses the news and the trend before today only.") + "</p>", unsafe_allow_html=True)
         left, right = st.columns([1.2, 1], gap="medium")
         with left:
+            if r.get("breakouts"):
+                st.markdown('<div class="sec-h">Breakouts now: news stock leaving its opening range</div>',
+                            unsafe_allow_html=True)
+                for b in r["breakouts"]:
+                    with st.container(key=f"stk_brk_{b['symbol']}"):
+                        st.markdown(_breakout_card(b), unsafe_allow_html=True)
             st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
             if r["trades"]:
                 for t in r["trades"]:
@@ -597,6 +623,11 @@ def _current_trades():
         out[f"stk|{t['symbol']}|{t['action']}"] = (("Moving now (was on the early list): " if t.get("was_early") else "")
                                                    + f"{t['symbol']}: {'Buy call / buy' if t['action'] == 'BUY' else 'Buy put / sell'} intraday "
                                                    f"at ₹{fmt(t['ltp'])}, stop ₹{fmt(t['stop'])}, target ₹{fmt(t['target'])}.")
+    for b in r.get("breakouts") or []:
+        out[f"brk|{b['symbol']}|{b['side']}"] = (
+            f"Breakout: {b['symbol']} {'above' if b['side'] > 0 else 'below'} its opening range "
+            f"(₹{fmt(b['level'])}) at {b['at']}, news {'up' if b['side'] > 0 else 'down'}. "
+            f"Entry ~₹{fmt(b['price_at'])}, stop ₹{fmt(b['stop'])}, target ₹{fmt(b['target'])}.")
     return out
 
 
