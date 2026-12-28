@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import config
 import instruments
 import topic_news
 
@@ -288,10 +289,19 @@ def _suggest_contracts(provider, trades, now):
             picks[t["symbol"]] = dict(c, type=typ)
     if not picks:
         return
-    try:
-        prem = provider.ltps("FNO", "NSE", [c["trading_symbol"] for c in picks.values()])
-    except Exception:
-        prem = {}
+    # Budget candidates: strikes from the price out to Target 2 (further ones barely gain on this trade)
+    tmap = {t["symbol"]: t for t in trades}
+    for sym, c in picks.items():
+        t = tmap[sym]
+        lo, hi = sorted((t["ltp"], t.get("target") or t["ltp"]))
+        c["cands"] = [(ts, k) for ts, k in c.pop("chain", []) if lo - 1 <= k <= hi or ts == c["trading_symbol"]]
+    want = sorted({ts for c in picks.values() for ts, _ in c["cands"]} | {c["trading_symbol"] for c in picks.values()})
+    prem = {}
+    for i in range(0, len(want), 50):
+        try:
+            prem.update(provider.ltps("FNO", "NSE", want[i:i + 50]))
+        except Exception:
+            pass
     for t in trades:
         c = picks.get(t["symbol"])
         if not c:
@@ -307,6 +317,28 @@ def _suggest_contracts(provider, trades, now):
                     c[f"at_{k}"] = my_positions.premium_at(p, t["ltp"], lvl, c["strike"], c["expiry"].isoformat(),
                                                            c["type"], now)
         c["too_far"] = t.get("target")   # strikes past Target 2 gain little on this trade
+        # Within budget: the strike nearest the price whose one lot fits, that still moves with the stock
+        # (delta at least CHEAPEST_DELTA) and isn't past Target 2
+        c["budget"] = config.STOCK_BUDGET
+        fit = None
+        cheapest = None
+        for ts, k in sorted(c.pop("cands", []), key=lambda x: abs(x[1] - t["ltp"])):
+            pk = prem.get(ts)
+            if not (pk and c["lot"]):
+                continue
+            d = my_positions.delta_of(pk, t["ltp"], k, c["expiry"].isoformat(), c["type"], now)
+            if d is not None and abs(d) < config.CHEAPEST_DELTA:
+                continue
+            cost = pk * c["lot"]
+            if cheapest is None or cost < cheapest[2]:
+                cheapest = (ts, k, cost)
+            if cost <= config.STOCK_BUDGET:
+                fit = {"trading_symbol": ts, "strike": k, "premium": pk, "cost": round(cost),
+                       "at_t1": my_positions.premium_at(pk, t["ltp"], t["t1"], k, c["expiry"].isoformat(), c["type"], now)
+                       if t.get("t1") else None}
+                break
+        c["fit"] = fit
+        c["cheapest_ok"] = round(cheapest[2]) if cheapest else None
         t["contract"] = c
 
 

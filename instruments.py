@@ -145,6 +145,7 @@ def stock_option(df, underlying, price, typ, today, min_sessions=3):
             o = d[d["expiry_date"] == exp].copy()
             o["dist"] = (o["strike_price"].astype(float) - float(price)).abs()
             r = o.sort_values("dist").iloc[0]
+            chain = [(x["trading_symbol"], float(x["strike_price"])) for _, x in o.sort_values("strike_price").iterrows()]
             return {"trading_symbol": r["trading_symbol"], "strike": float(r["strike_price"]), "expiry": e,
-                    "lot": int(float(r.get("lot_size") or 0)) or None, "sessions": left}
+                    "lot": int(float(r.get("lot_size") or 0)) or None, "sessions": left, "chain": chain}
     return None
