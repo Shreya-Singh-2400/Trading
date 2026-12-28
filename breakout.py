@@ -62,6 +62,29 @@ def opening_range(provider, sym, now):
     return rng
 
 
+def _first_cross(provider, sym, hi, lo, side, now):
+    """("HH:MM", epoch) of the first completed 5-minute candle after 09:45 that closed beyond the range,
+    "now" if none has yet (it's crossing in the current candle), or None if the candles couldn't be read."""
+    if _STATE.get("reads", 0) >= PER_SCAN:
+        return None
+    _STATE["reads"] = _STATE.get("reads", 0) + 1
+    try:
+        import pandas as pd
+        c = provider.candles("NSE", "CASH", f"NSE-{sym}", 5, 1)
+        ts = pd.to_datetime(c["timestamp"])
+        if getattr(ts.dt, "tz", None) is not None:
+            ts = ts.dt.tz_localize(None)
+        c = c.assign(t=ts)
+        c = c[(c["t"].dt.date == now.date()) & (c["t"].dt.strftime("%H:%M") >= "09:45")]
+        beyond = c[c["close"] > hi] if side > 0 else c[c["close"] < lo]
+        if beyond.empty:
+            return "now"
+        t = beyond["t"].iloc[0]
+        return t.strftime("%H:%M"), datetime(t.year, t.month, t.day, t.hour, t.minute).timestamp()
+    except Exception:
+        return None
+
+
 def check(provider, rows, now, levels):
     """Breakouts among news stocks: [{symbol, side, level, at, entry, stop, t1, target, ...}], newest first."""
     out = []
@@ -78,6 +101,21 @@ def check(provider, rows, now, levels):
         crossed = ltp > hi if side > 0 else ltp < lo
         key = (r["symbol"], side)
         ev = _STATE["events"].get(key)
+        inside = _STATE.setdefault("inside", set())
+        if not crossed:
+            inside.add(r["symbol"])
+        if crossed and not ev and r["symbol"] not in inside:
+            # Already beyond the range the first time this stock is seen today (e.g. the dashboard opened
+            # late): find when it actually crossed, from the 5-minute candles, instead of calling it "now"
+            when = _first_cross(provider, r["symbol"], hi, lo, side, now)
+            if when is None:
+                continue                      # read on a later scan (candle reads are limited per scan)
+            if when != "now":
+                _STATE["events"][key] = dict(symbol=r["symbol"], at=when[0], ts=when[1], old=True)
+                inside.add(r["symbol"])       # don't flag it again today
+                continue
+        if ev and ev.get("old"):
+            continue
         if crossed and not ev:
             level = hi if side > 0 else lo
             stop = lo if side > 0 else hi
