@@ -368,16 +368,19 @@ def stocks_page(provider, now, bell=None):
         with left:
             st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
             if r["trades"]:
-                for t in r["trades"]:
-                    st.markdown(stock_card(t), unsafe_allow_html=True)
+                for t in _uniq(r["trades"]):
+                    # keyed by stock: each card updates in place (no second copy while the section re-draws)
+                    with st.container(key=f"stk_trade_{t['symbol']}"):
+                        st.markdown(stock_card(t), unsafe_allow_html=True)
             else:
                 st.markdown('<div class="sec-empty">None right now. When a stock in the news also moves that way on the '
                             "chart, it shows here.</div>", unsafe_allow_html=True)
         with right:
             st.markdown('<div class="sec-h">In the news, chart not confirming (early ones first)</div>', unsafe_allow_html=True)
             if r["watch"]:
-                for t in r["watch"][:8]:
-                    st.markdown(stock_card(t), unsafe_allow_html=True)
+                for t in _uniq(r["watch"])[:8]:
+                    with st.container(key=f"stk_watch_{t['symbol']}"):
+                        st.markdown(stock_card(t), unsafe_allow_html=True)
             else:
                 st.markdown('<div class="sec-empty">No F&amp;O stock named in today\'s headlines.</div>', unsafe_allow_html=True)
             st.markdown('<div class="sec-h">Biggest moves since the open</div>', unsafe_allow_html=True)
@@ -412,6 +415,16 @@ def _alert(text, urgent=False):
     del log[20:]
     st.toast(text, icon=":material/notifications_active:", duration="long")
     st.html(alert_script(text, urgent=urgent, nonce=_t.time(), sound=SECTION_CHIME), unsafe_allow_javascript=True)
+
+
+def _uniq(rows):
+    """One row per stock (keyed cards need unique names)."""
+    seen, out = set(), []
+    for r in rows:
+        if r["symbol"] not in seen:
+            seen.add(r["symbol"])
+            out.append(r)
+    return out
 
 
 POS_EVERY = 2       # seconds between position checks on Commodities / Stocks
