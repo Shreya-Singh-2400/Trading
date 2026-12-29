@@ -232,8 +232,46 @@ def _groww_stop_line(p):
                 + (f', {diff:+.0f}% vs your price' if diff is not None else "")
                 + (f', qty {int(q):,}' if q else "") + ") placed." + hit + "</p>")
     if p.get("groww_stop_known"):
-        return '<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Groww stop-loss:</b> not placed</p>'
+        return ('<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Groww stop-loss:</b> not placed. '
+                + _sl_order_hint(p) + '</p>')
     return ""
+
+
+def _tick(v):
+    return round(max(v, 0.05) * 20) / 20
+
+
+def _sl_order_hint(p):
+    """The SL order to place in Groww for this position: the card's stop as the trigger, a limit a little past it.
+    Groww refuses a sell stop at or above the current price (a buy stop at or below it), so that case says so."""
+    q, ltp = p.get("quantity") or 0, p.get("ltp")
+    if not q or not ltp:
+        return ""
+    long_ = q > 0
+    if p.get("type") in ("EQ", "FUT"):
+        trig = p.get("stop")
+    else:
+        cands = [v for v in ((p.get("prem") or {}).get("stop"), p.get("pstop")) if v]
+        trig = (max(cands) if long_ else min(cands)) if cands else None   # whichever is hit first
+    if not trig:
+        return ""
+    trig = _tick(trig)
+    side = "Sell" if long_ else "Buy"
+    if (long_ and trig >= ltp) or (not long_ and trig <= ltp):
+        return (f'The card\'s stop (₹{trig:,.2f}) is already {"above" if long_ else "below"} the price (₹{ltp:,.2f}), '
+                f'so Groww won\'t accept it as a stop-loss: the card\'s rule says exit.')
+    gap = _tick(max(trig * 0.03, 0.05))
+    lim = _tick(trig - gap if long_ else trig + gap)
+    loss = (trig - p["avg"]) * q if p.get("avg") else None
+    if loss is None:
+        tail = ""
+    elif abs(loss) < 1:
+        tail = " If it's hit: about breakeven, before charges."
+    else:
+        tail = (f' If it\'s hit: about <b style="color:var(--{"put" if loss < 0 else "call"})">'
+                f'{"−" if loss < 0 else "+"}₹{abs(loss):,.0f}</b> on this trade, before charges.')
+    return (f'Place: <b>{side} SL, trigger ₹{trig:,.2f}, limit ₹{lim:,.2f}</b>, qty {abs(int(q)):,} '
+            f'(the limit sits a little past the trigger so it fills on a fast move).' + tail)
 
 
 def _contract_box(r):
