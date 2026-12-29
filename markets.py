@@ -570,9 +570,16 @@ def stocks(provider, now):
     banned = set(ban.get("symbols") or [])
     for r in rows:
         r["fo_ban"] = r["symbol"] in banned
+        # A banned stock can't be traded in options today, so it isn't a trade: it goes to the
+        # "chart not confirming" pane, with what the news and chart said kept as a note
+        if r["fo_ban"] and r.get("action"):
+            r["note"] = (f"News and chart agree ({'up' if r['action'] == 'BUY' else 'down'}): it would be a trade, "
+                         f"but the F&O ban blocks new options today.")
+            for k in ("action", "stop", "target", "t1", "entry", "risk_pct", "strength", "strength_why", "late"):
+                r.pop(k, None)
     rank = {"Strong": 0, "Fair": 1, "Weaker": 2}
     trades = sorted([r for r in rows if r.get("action")],
-                    key=lambda r: (r["fo_ban"], rank.get(r.get("strength"), 1), -abs(r["from_open"])))
+                    key=lambda r: (rank.get(r.get("strength"), 1), -abs(r["from_open"])))
     watch = sorted([r for r in rows if r["headlines"] and not r.get("action")],
                    key=lambda r: (0 if r.get("early") else 1, -abs(r["from_open"])))
     movers = sorted(rows, key=lambda r: -abs(r["from_open"]))[:10]
@@ -583,7 +590,7 @@ def stocks(provider, now):
         pass
     try:
         import breakout
-        breaks = breakout.check(provider, rows, now, levels)
+        breaks = breakout.check(provider, [r for r in rows if not r.get("fo_ban")], now, levels)
     except Exception:
         breaks = []
     return {"model": mrep, "fo_ban": ban, "breakouts": breaks, "trades": trades, "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),
