@@ -118,7 +118,8 @@ CSS = """
 /* Switching Index F&O / Commodities / Stocks: hide the old page at once and say it's loading */
 body.tr-switching .st-key-main_grid, body.tr-switching .st-key-index_row, body.tr-switching .st-key-asof_row,
 body.tr-switching [class*="st-key-secrefresh_"], body.tr-switching .stk, body.tr-switching .cmd, body.tr-switching .pos,
-body.tr-switching .sec-note, body.tr-switching .sec-h, body.tr-switching .sec-empty { visibility: hidden !important; }
+body.tr-switching .sec-note, body.tr-switching .sec-h, body.tr-switching .sec-empty,
+body.tr-switching [data-testid="stExpander"], body.tr-switching .col-head { visibility: hidden !important; }
 /* Switching NIFTY / BANKNIFTY: hide the old index's page at once until the new one is drawn */
 body.tr-idx-switching .st-key-main_grid, body.tr-idx-switching .st-key-asof_row,
 body.tr-idx-switching [data-stale="true"] { visibility: hidden !important; }
@@ -435,8 +436,9 @@ body.tr-switching .st-key-section::after { content: "Loading…"; display: block
 .mv-pre small { color: var(--muted); display: block; }
 .mv-pre .spark { margin-top: .3rem; display: block; }
 .setups { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; margin: 0 0 1rem; }
-.setups .mv-head { display: flex; justify-content: space-between; font-size: .95rem; }
-.setups .mv-head span { color: var(--muted); }
+.setups .mv-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+  gap: .3rem .8rem; font-size: .95rem; }
+.setups .mv-head span { color: var(--muted); font-size: .84rem; }
 .setups ul { list-style: none; margin: .5rem 0 0; padding: 0; }
 .setups li { display: grid; grid-template-columns: auto 1fr; gap: .7rem; align-items: start; padding: .45rem 0;
   border-top: 1px solid rgba(255,255,255,.05); font-size: .93rem; line-height: 1.45; }
