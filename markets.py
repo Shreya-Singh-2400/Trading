@@ -495,6 +495,9 @@ def stocks(provider, now):
         pin = priced_in(hits, nside, ltp, dd, now) if nside else None
         row = {"news_side": nside, "priced": pin, "early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
                "old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
+               # the AI read every headline as already priced in (a separate thing from the news being old)
+               "ai_priced_in": bool(hits) and all(h.get("ai_priced_in") for h in hits)
+                               and not all(h.get("before_close") for h in hits),
                "trend": trend, "chg5": dd.get("chg5"), "chg20": dd.get("chg20"), "ma20": dd.get("ma20"),
                "has_cause": bool(causes),
                "symbol": s, "name": names.get(s, s), "ltp": ltp, "open": o, "high": hi, "low": lo, "pos": pos,

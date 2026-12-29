@@ -305,6 +305,9 @@ def _priced_line(r):
     if r.get("old_news_only"):
         return ('<div class="facts" style="color:var(--wait)">The news is from before yesterday\'s close and the move since '
                 "can't be checked yet: the market may already have priced it in, so treat this trade as weaker.</div>")
+    if r.get("ai_priced_in"):
+        return ('<div class="facts" style="color:var(--wait)">The AI reads this news as already priced in (it reports a move '
+                "that has happened, with no new reason), so treat this trade as weaker.</div>")
     return ""
 
 
