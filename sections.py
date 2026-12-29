@@ -7,6 +7,7 @@ from html import escape
 
 import streamlit as st
 
+import ask
 import markets
 import my_positions
 from ui_theme import fmt, html
@@ -75,6 +76,8 @@ CSS = """
   border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
+[class*="st-key-ask_"] button{min-height:0;padding:0 .2rem;margin:-.35rem 0 .2rem;font-size:.82rem;opacity:.85}
+[class*="st-key-ask_"] button:hover{opacity:1}
 </style>
 """
 
@@ -453,6 +456,7 @@ def _refresh_row(keys, label):
 
 def commodities_page(provider, now, bell=None):
     st.markdown(CSS, unsafe_allow_html=True)
+    ask.dialog(provider)
     open_ = markets.mcx_open(now)
     st.markdown(f'<p class="sec-note">MCX, nearest futures contract. News: Google News per commodity (crude also gets '
                 f'world news: Trump, Iran, Gulf shipping, sanctions) and Forex Factory\'s calendar (no trade 15 min before to '
@@ -482,7 +486,10 @@ def commodities_page(provider, now, bell=None):
             c = _bg(f"cmd_{key}", lambda key=key: markets.commodity(provider, key, now_ist()),
                     max_age=55 if open_ else 900)
             with cols[i % 2]:
-                st.markdown(commodity_card(c) if c else _loading(name, first), unsafe_allow_html=True)
+                with st.container(key=f"cmd_card_{key}"):
+                    st.markdown(commodity_card(c) if c else _loading(name, first), unsafe_allow_html=True)
+                    if c:
+                        ask.button("trade", f"cmd_{key}", name, c, "commodities")
     _head()
     _pos()
     _live()
@@ -490,6 +497,7 @@ def commodities_page(provider, now, bell=None):
 
 def stocks_page(provider, now, bell=None):
     st.markdown(CSS, unsafe_allow_html=True)
+    ask.dialog(provider)
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
                 "company (or its NSE filing) from the last 24 h (after a weekend or holiday: since the last trading day) and "
@@ -550,10 +558,13 @@ def stocks_page(provider, now, bell=None):
                 for b in r["breakouts"]:
                     with st.container(key=f"stk_brk_{b['symbol']}"):
                         st.markdown(_breakout_card(b), unsafe_allow_html=True)
+                        ask.button("trade", f"brk_{b['symbol']}", f"{b['symbol']} breakout", b, "stocks")
             st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
             if r["trades"]:
                 for t in r["trades"]:
-                    st.markdown(stock_card(t), unsafe_allow_html=True)
+                    with st.container(key=f"stk_trade_{t['symbol']}"):
+                        st.markdown(stock_card(t), unsafe_allow_html=True)
+                        ask.button("trade", f"trade_{t['symbol']}", t["symbol"], t, "stocks")
             else:
                 st.markdown('<div class="sec-empty">None right now. When a stock in the news also moves that way on the '
                             "chart, it shows here.</div>", unsafe_allow_html=True)
@@ -561,7 +572,9 @@ def stocks_page(provider, now, bell=None):
             st.markdown('<div class="sec-h">In the news, chart not confirming (early ones first)</div>', unsafe_allow_html=True)
             if r["watch"]:
                 for t in r["watch"][:8]:
-                    st.markdown(stock_card(t), unsafe_allow_html=True)
+                    with st.container(key=f"stk_watch_{t['symbol']}"):
+                        st.markdown(stock_card(t), unsafe_allow_html=True)
+                        ask.button("trade", f"watch_{t['symbol']}", t["symbol"], t, "stocks")
             else:
                 st.markdown('<div class="sec-empty">No F&amp;O stock named in today\'s headlines.</div>', unsafe_allow_html=True)
             st.markdown('<div class="sec-h">Biggest moves since the open</div>', unsafe_allow_html=True)
@@ -755,7 +768,9 @@ def _my_positions(provider, kind, fast=False):
                 + _groww_stop_line(p)
                 + '<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">Exit or set a stop-loss in the Groww app.</p></div>')
         with cols[i % 2]:
-            st.markdown(body, unsafe_allow_html=True)
+            with st.container(key=f"pos_card_{kind}_{i}"):
+                st.markdown(body, unsafe_allow_html=True)
+                ask.button("position", f"pos_{p['trading_symbol']}", name, p, kind)
 
 
 def _current_trades():

@@ -47,7 +47,7 @@ WORDING = ("\n\nWording: use 'call' and 'put' only for the option types (a call 
            "'trade call', 'your call', 'no call', 'close call'): say 'suggestion', 'decision' or 'choice' instead.")
 
 
-def chat_stream(system: str, messages: list, max_tokens: int = 2500):
+def chat_stream(system: str, messages: list, max_tokens: int = 2500, model: str = None):
     """Yield the reply piece by piece, so the first words show within a second or two
     instead of after the whole answer is written."""
 
@@ -62,7 +62,7 @@ def chat_stream(system: str, messages: list, max_tokens: int = 2500):
 
         client = anthropic.Anthropic()
         kwargs = dict(
-            model=config.ANTHROPIC_MODEL,
+            model=model or config.ANTHROPIC_MODEL,
             max_tokens=max_tokens,
             # Cached for a few minutes, so follow-up questions on the same
             # analysis skip re-reading it and answer sooner.
@@ -71,7 +71,7 @@ def chat_stream(system: str, messages: list, max_tokens: int = 2500):
         )
         # Newer models think before answering by default, which uses up the token
         # budget and delays the first word. Short answers here don't need it.
-        no_think = _no_thinking(config.ANTHROPIC_MODEL)
+        no_think = _no_thinking(model or config.ANTHROPIC_MODEL)
         if no_think:
             kwargs["thinking"] = no_think
         try:
