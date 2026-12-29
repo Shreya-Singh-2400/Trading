@@ -232,8 +232,62 @@ def _groww_stop_line(p):
                 + (f', {diff:+.0f}% vs your price' if diff is not None else "")
                 + (f', qty {int(q):,}' if q else "") + ") placed." + hit + "</p>")
     if p.get("groww_stop_known"):
-        return '<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Groww stop-loss:</b> not placed</p>'
+        return ('<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Groww stop-loss:</b> not placed. '
+                + _sl_order_hint(p) + '</p>')
     return ""
+
+
+def _breakeven_line(p):
+    """Bought and in profit, with room above your price: set (or raise) the Groww stop to lock a no-loss trade."""
+    t = p.get("be_trig")
+    if not t:
+        return ""
+    q = abs(int(p["quantity"]))
+    lim = _tick(t - 0.05)
+    keep = (lim - p["avg"]) * q
+    g = (p.get("groww_stop") or {}).get("stop")
+    act = (f"Raise your Groww stop-loss from ₹{g:,.2f} to" if g else "Set a Groww stop-loss:")
+    return (f'<p class="sec-note" style="margin:6px 0 0"><b style="color:var(--call)">Lock it at no loss:</b> '
+            f'it\'s up {p.get("pnl_pct", 0):.0f}%. {act} <b>Sell SL, trigger ₹{t:,.2f}, limit ₹{lim:,.2f}</b>, qty {q:,}. '
+            f'If it\'s hit you keep about {"+" if keep >= 0 else "−"}₹{abs(keep):,.0f} before charges (the trigger sits a '
+            f'little above your ₹{p["avg"]:,.2f} to cover them). Possible only while the price stays above ₹{t:,.2f}.</p>')
+
+
+def _tick(v):
+    return round(max(v, 0.05) * 20) / 20
+
+
+def _sl_order_hint(p):
+    """The SL order to place in Groww for this position: the card's stop as the trigger, a limit a little past it.
+    Groww refuses a sell stop at or above the current price (a buy stop at or below it), so that case says so."""
+    q, ltp = p.get("quantity") or 0, p.get("ltp")
+    if not q or not ltp or p.get("be_trig"):
+        return ""            # in profit: the breakeven line says what to place
+    long_ = q > 0
+    if p.get("type") in ("EQ", "FUT"):
+        trig = p.get("stop")
+    else:
+        cands = [v for v in ((p.get("prem") or {}).get("stop"), p.get("pstop")) if v]
+        trig = (max(cands) if long_ else min(cands)) if cands else None   # whichever is hit first
+    if not trig:
+        return ""
+    trig = _tick(trig)
+    side = "Sell" if long_ else "Buy"
+    if (long_ and trig >= ltp) or (not long_ and trig <= ltp):
+        return (f'The card\'s stop (₹{trig:,.2f}) is already {"above" if long_ else "below"} the price (₹{ltp:,.2f}), '
+                f'so Groww won\'t accept it as a stop-loss: the card\'s rule says exit.')
+    gap = _tick(max(trig * 0.03, 0.05))
+    lim = _tick(trig - gap if long_ else trig + gap)
+    loss = (trig - p["avg"]) * q if p.get("avg") else None
+    if loss is None:
+        tail = ""
+    elif abs(loss) < 1:
+        tail = " If it's hit: about breakeven, before charges."
+    else:
+        tail = (f' If it\'s hit: about <b style="color:var(--{"put" if loss < 0 else "call"})">'
+                f'{"−" if loss < 0 else "+"}₹{abs(loss):,.0f}</b> on this trade, before charges.')
+    return (f'Place: <b>{side} SL, trigger ₹{trig:,.2f}, limit ₹{lim:,.2f}</b>, qty {abs(int(q)):,} '
+            f'(the limit sits a little past the trigger so it fills on a fast move).' + tail)
 
 
 def _contract_box(r):
@@ -544,6 +598,39 @@ def _alert(text, urgent=False):
     st.html(alert_script(text, urgent=urgent, nonce=_t.time(), sound=SECTION_CHIME), unsafe_allow_javascript=True)
 
 
+def portfolio_box(provider):
+    """All open positions together: P&L, loss if every stop hits, stops not placed, which way the book leans."""
+    import portfolio
+    from data_provider import now_ist
+    s = _bg("portfolio", lambda: portfolio.summary(provider, now_ist()), max_age=10)
+    if not s or not s.get("n"):
+        st.markdown('<div class="pf-empty"></div>', unsafe_allow_html=True)   # same element count every run
+        return
+
+    def rs(v, colour=True):
+        txt = f'{"+" if v >= 0 else "−"}₹{abs(v):,.0f}'
+        if not colour or abs(v) < 1:
+            return txt
+        return f'<b style="color:var(--{"call" if v > 0 else "put"})">{txt}</b>'
+    parts = [f'<b>All your open positions</b> (stocks, index, MCX): {s["n"]} · P&amp;L now {rs(s["pnl"])}',
+             (f'If every stop is hit: {rs(s["risk_trade"])} on these trades ({rs(s["risk_here"])} from here), before charges'
+              if s["risk_trade"] < 0 else
+              f'If every stop is hit: you\'d {"end about even" if s["risk_trade"] < 1 else "still keep " + rs(s["risk_trade"])} on these trades (giving back '
+              f'{rs(-s["risk_here"], colour=False).lstrip("+")} of the open gain), before charges')]
+    if s.get("no_stop"):
+        parts.append(f'<span style="color:var(--wait)">No Groww stop-loss on {s["no_stop"]} of {s["n"]}</span>')
+    lines = [" · ".join(parts[:1]), parts[1] + (" · " + parts[2] if len(parts) > 2 else "") + "."]
+    if s.get("estimated"):
+        lines.append(f'Index options without a Groww stop-loss are counted at {s.get("est_pct") or 25}% below your price '
+                     f'(an estimate; their cards are on the Index F&amp;O tab).')
+    lean = portfolio.lean_note(s)
+    if lean:
+        lines.append(f'<span style="color:var(--wait)"><b>One-way book:</b> {escape(lean)}</span>')
+    st.markdown('<div class="stk" style="--tone:var(--line);padding:.7rem 1rem;margin:0 0 .7rem">'
+                + "".join(f'<p class="sec-note" style="margin:2px 0">{x}</p>' for x in lines) + "</div>",
+                unsafe_allow_html=True)
+
+
 POS_EVERY = 2       # seconds between position checks on Commodities / Stocks
 
 
@@ -576,7 +663,15 @@ def _my_positions(provider, kind, fast=False):
                 word = VERDICT_STYLE.get(p["verdict"], ("Hold", ""))[0]
                 _alert(f"Your {k}: {word}. {p.get('why', '')}", urgent=p["verdict"] in ("EXIT", "BOOK_PROFIT"))
             seen[k] = p["verdict"]
+    be_seen = st.session_state.setdefault("mypos_be", {})
+    for p in pos:
+        k, on = p["trading_symbol"], bool(p.get("be_trig"))
+        if on and not be_seen.get(k):
+            _alert(f"Your {k} is up {p.get('pnl_pct', 0):.0f}%: lock it at no loss. Groww stop-loss: Sell SL, "
+                   f"trigger ₹{p['be_trig']:,.2f}, while the price is above it.")
+        be_seen[k] = on
     st.markdown('<div class="sec-h">Your positions</div>', unsafe_allow_html=True)
+    portfolio_box(provider)
     import stop_review
     st.markdown(f'<p class="sec-note" style="margin:0 0 .5rem">{escape(stop_review.line())}</p>', unsafe_allow_html=True)
     cols = st.columns(2, gap="medium")
@@ -607,7 +702,17 @@ def _my_positions(provider, kind, fast=False):
                             f'<span style="color:{col};font-size:.8rem">({ch:+.0f}%)</span></strong>'
                             f'<small style="margin-top:2px">when {un} {cmp_} {fmt(level)}</small></div>')
                 stop_cell = cell("Stop-loss", "stop", lt, p["stop"])
-                if p.get("pstop"):
+                ps = p.get("pstop")
+                if ps and ((qty > 0 and ps >= pr["stop"]) or (qty < 0 and ps <= pr["stop"])):
+                    # The premium stop comes first: it's the headline, the share-price stop goes under it
+                    ch = (ps / p["avg"] - 1) * 100 * sign
+                    col = "var(--call)" if ch > 0 else "var(--put)" if ch < 0 else "var(--muted)"
+                    stop_cell = (f'<div><small>Stop-loss (premium)</small><strong>₹{fmt(ps)} '
+                                 f'<span style="color:{col};font-size:.8rem">({ch:+.0f}%)</span></strong>'
+                                 f'<small style="margin-top:2px">{escape(p.get("pstop_why", "") or "premium stop")}</small>'
+                                 f'<small style="margin-top:2px;color:var(--muted)">or when {un} {lt} {fmt(p["stop"])} '
+                                 f'(premium about ₹{fmt(pr["stop"])}), whichever first</small></div>')
+                elif ps:
                     stop_cell = stop_cell[:-len("</div>")] + (
                         f'<small style="margin-top:2px;color:var(--put)">or premium ₹{fmt(p["pstop"])} '
                         + (f'(−{p["pstop_pct"]}%' if p["pstop_pct"] > 0 else f'(+{-p["pstop_pct"]}%')
@@ -646,6 +751,7 @@ def _my_positions(provider, kind, fast=False):
                    if p.get("decay") else "")
                 + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])} '
                    + ("Premiums are estimates from the option's current price (Black-Scholes, today's implied volatility).</p>" if p.get("prem") else "</p>") if p.get("ref_note") else "")
+                + _breakeven_line(p)
                 + _groww_stop_line(p)
                 + '<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">Exit or set a stop-loss in the Groww app.</p></div>')
         with cols[i % 2]:

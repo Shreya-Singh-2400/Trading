@@ -15,6 +15,7 @@ Book profit; Target 1 reached -> Tighten; chart turned against -> Consider exit;
 """
 
 import json
+import math
 import time
 from pathlib import Path
 
@@ -58,6 +59,24 @@ def premium_at(prem_now, u_now, u_level, strike, expiry, typ, now, r=0.065):
             hi = mid
     v = price(u_level, (lo + hi) / 2)
     return round(max(v, 0.05) * 20) / 20     # whole 5-paise ticks
+
+
+BE_CHARGES = {"opt": 0.02, "other": 0.002}   # trigger this far above your price covers brokerage and taxes
+
+
+def breakeven_trigger(it, p_now, groww_stop=None):
+    """For a bought position in profit: the stop trigger that makes it a no-loss trade after charges, while
+    the price is still at least one tick above it (Groww refuses a sell stop at or above the price). None
+    when that's no longer possible, or your Groww stop-loss is already at or above your price."""
+    q, avg = it.get("quantity") or 0, it.get("avg") or 0
+    if q <= 0 or not avg or not p_now:
+        return None
+    if groww_stop and (groww_stop.get("stop") or 0) >= avg:
+        return None
+    pad = BE_CHARGES["opt"] if it.get("type") in ("CE", "PE") else BE_CHARGES["other"]
+    trig = math.ceil(round(avg * (1 + pad) * 20, 6)) / 20
+    trig = max(trig, avg + 0.05)
+    return round(trig, 2) if p_now >= trig + 0.10 else None
 
 
 def delta_of(prem_now, u_now, strike, expiry, typ, now, r=0.065):
@@ -211,6 +230,7 @@ def read(provider, kind, now):
         if p_now and it["avg"]:
             pos["pnl"] = (p_now - it["avg"]) * it["quantity"]
             pos["pnl_pct"] = (p_now / it["avg"] - 1) * 100 * (1 if it["quantity"] > 0 else -1)
+            pos["be_trig"] = breakeven_trigger(it, p_now, ext.get(sym))
         if not u:
             pos.update(verdict="HOLD", why="No live price for the underlying yet.")
             out.append(pos)

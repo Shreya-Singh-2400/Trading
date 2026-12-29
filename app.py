@@ -608,6 +608,9 @@ def _positions_now(result, market_open, live):
                 pnl["total"] = round(pnl["realised"] + pnl["open"], 2)
                 pnl["live_at"] = time.strftime("%H:%M:%S")
     st.markdown(ui.fno_pnl_strip(pnl), unsafe_allow_html=True)
+    if provider.name != "dummy" and config.SHOW_POSITIONS:
+        import sections
+        sections.portfolio_box(provider)
     # Open F&O positions on other underlyings (SENSEX, the other index, ...): shown below this
     # index's positions, managed in Groww
     others_html = ""
