@@ -23,7 +23,8 @@ CSS = """
 /* and anything else left over (charts, news...): a stale element that holds none of this page's own parts */
 [data-stale="true"]:not(:has(.sec-note, .sec-h, .sec-empty, .cmd, .stk, .pos.mine, .facts, [class*="st-key-secrefresh_"],
   .st-key-alerts_bell, .st-key-section, .brand)):not(.st-key-alerts_bell):not([class*="st-key-secrefresh_"]),
-.st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .st-key-refresh_btn,
+.st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .st-key-refresh_btn, .st-key-news_fab,
+[data-stale="true"]:has(.st-key-news_fab),
 [data-testid="stExpander"], [data-testid="stElementContainer"]:has(> [data-testid="stExpander"]),
 [data-stale="true"]:has(.st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .pos:not(.mine), .ticket, .fc)
 { display: none !important; }
@@ -306,6 +307,9 @@ def _priced_line(r):
     if r.get("old_news_only"):
         return ('<div class="facts" style="color:var(--wait)">The news is from before yesterday\'s close and the move since '
                 "can't be checked yet: the market may already have priced it in, so treat this trade as weaker.</div>")
+    if r.get("ai_priced_in"):
+        return ('<div class="facts" style="color:var(--wait)">The AI reads this news as already priced in (it reports a move '
+                "that has happened, with no new reason), so treat this trade as weaker.</div>")
     return ""
 
 

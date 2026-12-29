@@ -177,7 +177,7 @@ def apply(hit, lab, symbol):
         return None
     tone = {"up": 1, "down": -1}.get(lab["dir"], 0)
     return dict(hit, tone=tone, kind="cause" if lab["reason"] else "report", ai=lab,
-                before_close=hit.get("before_close") or lab["priced_in"])
+                ai_priced_in=lab["priced_in"])
 
 
 # ---------- for the stock model: the AI's pre-open reading per stock and day ----------
