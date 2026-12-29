@@ -19,6 +19,7 @@ Headlines themselves don't change the call; the AI news brief and the chat
 read them and explain what they might mean.
 """
 
+import html as _html
 import json
 import os
 import time
@@ -189,7 +190,7 @@ def _fetch_headlines():
                     ts = email.utils.parsedate_to_datetime(when).timestamp() if when else None
                 except (TypeError, ValueError):
                     ts = None
-                items.append({"source": source, "title": title, "link": (it.findtext("link") or "").strip(), "ts": ts})
+                items.append({"source": source, "title": _html.unescape(_html.unescape(title)), "link": (it.findtext("link") or "").strip(), "ts": ts})
         except Exception as exc:
             errors.append(f"{source}: {str(exc)[:80]}")
     if not items:
