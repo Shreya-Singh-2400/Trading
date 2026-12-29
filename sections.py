@@ -641,7 +641,7 @@ def _my_positions(provider, kind, fast=False):
                    if p.get("exp_rule") else "")
                 + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Out of reach:</b> {escape(p["reach"])}</p>'
                    if p.get("reach") else "")
-                + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>Before {escape(p.get("ahead", "the cut-off").replace(" ahead", ""))}:</b> no need to exit now, '
+                + (f'<p class="sec-note" style="margin:6px 0 0;color:var(--wait)"><b>{"Expiry today" if "today" in p.get("ahead", "") else "Before " + escape(p.get("ahead", "the cut-off").replace(" ahead", ""))}:</b> no need to exit this minute, '
                    f'but be out by {p.get("deadline") or "the cut-off"} today. {escape(p["decay"])}</p>'
                    if p.get("decay") else "")
                 + (f'<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">{escape(p["ref_note"])} '
