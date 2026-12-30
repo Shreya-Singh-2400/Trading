@@ -2739,4 +2739,9 @@ def other_positions(rows, symbol):
 INDEX_ONLY_CSS = """<style>
 [data-stale="true"]:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty),
 .stale-element:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty) { display: none !important; }
+/* Parts that only exist on Commodities / Stocks (their "Ask Claude" buttons, cards, refresh row, chat) never
+   belong on this tab: hide any that linger for a moment after switching here */
+[class*="st-key-ask_"], [class*="st-key-stk_"], [class*="st-key-cmd_card_"], [class*="st-key-pos_card_"],
+[class*="st-key-secrefresh_"], [class*="st-key-refresh_btn_"], .checks
+  { display: none !important; }
 </style>"""
