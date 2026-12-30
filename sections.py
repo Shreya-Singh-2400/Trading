@@ -81,6 +81,9 @@ CSS = """
 [class*="st-key-stk_"]:has([class*="st-key-ask_"]) .stk,
 [class*="st-key-cmd_card_"]:has([class*="st-key-ask_"]) .cmd,
 [class*="st-key-pos_card_"]:has([class*="st-key-ask_"]) .pos { padding-bottom: 2.9rem !important; }
+/* the button's pull-up shortens its box, so give each card its own gap below (else cards almost touch) */
+[class*="st-key-stk_"]:has([class*="st-key-ask_"]), [class*="st-key-cmd_card_"]:has([class*="st-key-ask_"]),
+[class*="st-key-pos_card_"]:has([class*="st-key-ask_"]) { margin-bottom: 1.9rem; }
 [class*="st-key-stk_"] [class*="st-key-ask_"], [class*="st-key-cmd_card_"] [class*="st-key-ask_"],
 [class*="st-key-pos_card_"] [class*="st-key-ask_"] { margin-top: -3.6rem; padding-left: 1.2rem; position: relative; z-index: 2; }
 [class*="st-key-ask_"] button{min-height:0;padding:.1rem .6rem;font-size:.84rem;border-radius:999px;
