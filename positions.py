@@ -188,11 +188,15 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             if key == "btst":  # an overnight read shouldn't drive an intraday exit
                 continue
             action, lean = rec.get("action"), rec.get("direction")
-            backed = _backed(sym)
+            backed = _backed(f"{sym}@{avg}")
             if action == mine:
                 backed.setdefault(key, _now_hm())
+                lv = rec.get("levels") or {}
+                if isinstance(lv.get("stop"), (int, float)):
+                    # the signal's own stop (its latest while it still agrees): the trade's stop if you bought on it
+                    backed[f"{key}|stop"] = float(lv["stop"])
                 _save_backed()
-            elif key in backed and key != "forecast" and action != opposite:
+            elif key in backed and key != "forecast" and action != opposite and not item.get("signal_stop_hit"):
                 # The signal that backed this trade has gone (No new trade): say so on the card, the same as the bell
                 gone = names.get(key, key)
                 item["signal_gone"] = {"name": gone, "since": backed[key], "at": _now_hm()}
@@ -206,6 +210,22 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             elif lean == ("BEARISH" if bullish else "BULLISH") and key != "forecast":
                 # the forecast's lean only counts once it gives a real signal: without a proven edge it's a coin flip
                 leans.append(f"The {names.get(key, key)} read is leaning {'put' if bullish else 'call'}.")
+        # The stop of the signal you bought on: if it's tighter than the card's chart stop it becomes the stop
+        # (so the card, the SL button and the bell all use the same one), and if it's been crossed: exit
+        sig = [(names.get(k.split("|")[0], k.split("|")[0]), v) for k, v in _backed(f"{sym}@{avg}").items()
+               if k.endswith("|stop") and isinstance(v, (int, float)) and not k.startswith("forecast")]
+        if sig and isinstance(spot, (int, float)):
+            nm, lvl = (max(sig, key=lambda x: x[1]) if bullish else min(sig, key=lambda x: x[1]))   # tightest
+            cur = (item.get("stop") or {}).get("level")
+            if cur is None or (bullish and lvl > cur) or (not bullish and lvl < cur):
+                item["stop"] = {"level": lvl, "name": f"{nm} signal's stop"}
+            item["signal_stop"] = {"name": nm, "level": lvl}
+            if (bullish and spot <= lvl) or (not bullish and spot >= lvl):
+                item["stop_hit"] = item["signal_stop_hit"] = True
+                item.pop("signal_gone", None)
+                reasons_watch[:] = [r for r in reasons_watch if "backed this trade" not in r]
+                reasons_exit.insert(0, f"The {nm} signal you bought on hit its stop: {symbol} {spot:,.2f} is "
+                                       f"{'below' if bullish else 'above'} {lvl:,.2f}. Exit.")
         if leans and reasons_hold:
             # a read giving a buy in your direction outweighs another one only leaning against: hold, note the lean
             reasons_hold += [f"{n[:-1]}, but that's only a lean." for n in leans]
