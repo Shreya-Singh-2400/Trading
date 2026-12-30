@@ -550,7 +550,7 @@ def commodities_page(provider, now, bell=None):
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
         alert_new_trades(provider)
 
-    @st.fragment(run_every=POS_EVERY)
+    @st.fragment(run_every=_pos_every())
     def _pos():
         _my_positions(provider, "commodities", fast=True)      # your positions: every 2 s
 
@@ -597,7 +597,7 @@ def stocks_page(provider, now, bell=None):
         _refresh_row(["stocks"], "stk")
         alert_new_trades(provider)
 
-    @st.fragment(run_every=POS_EVERY)
+    @st.fragment(run_every=_pos_every())
     def _pos():
         _my_positions(provider, "stocks", fast=True)      # your positions: every 2 s
 
@@ -731,6 +731,12 @@ def portfolio_box(provider):
 
 
 POS_EVERY = 2       # seconds between position checks on Commodities / Stocks
+
+
+def _pos_every():
+    """Every second while Groww's live price stream is up (prices then cost no Groww call), else POS_EVERY."""
+    import live_feed
+    return 1 if live_feed.alive() else POS_EVERY
 
 
 def _my_positions(provider, kind, fast=False):
