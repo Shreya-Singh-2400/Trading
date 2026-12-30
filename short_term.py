@@ -57,6 +57,9 @@ def _session_gate(now, start, stop, label, real_clock):
 
     now = pd.Timestamp(now)
     t = (now.hour, now.minute)
+    if now.weekday() < 5 and _hhmm(config.MARKET_CLOSE) <= t < _hhmm(config.FNO_CLOSE):
+        return [], [f"The index stopped at {config.MARKET_CLOSE} (shares close then); options trade until "
+                    f"{config.FNO_CLOSE}. No new signals now: manage what's open."]
     if now.weekday() >= 5 or t < _hhmm(config.MARKET_OPEN) or t >= _hhmm(config.MARKET_CLOSE):
         return [], ["Market is closed; this is the read from the last completed candles."]
     if t < _hhmm(start):

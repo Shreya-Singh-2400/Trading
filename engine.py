@@ -597,12 +597,22 @@ def lead_context(provider, symbol_key, chain, daily, last_5m, stats, timeframes,
             ctx["premium_error"] = ("Groww didn't send the CALL and PUT premium candles just now"
                                     + (" (connection)" if err and any(w in err.lower() for w in ("connection", "timed out", "retries")) else "")
                                     + ". Trying again at the next refresh.")
-    elif pd.Timestamp(asof).weekday() < 5 and (9, 15) <= (pd.Timestamp(asof).hour, pd.Timestamp(asof).minute) < (15, 45):
+            if not _chain_hours():
+                ctx.pop("premium_error", None)        # after the close a missing read is expected: no note
+    elif _chain_hours():
         ctx["premium_error"] = "The option chain couldn't be read just now, so the CALL and PUT charts are missing. Trying again at the next refresh."
     return ctx
 
 
 _LAST_PREM = {}
+
+
+def _chain_hours():
+    """Now (the real clock, not the last candle's time) is within F&O trading hours."""
+    from data_provider import now_ist
+    t = now_ist()
+    close = tuple(int(x) for x in config.FNO_CLOSE.split(":"))
+    return t.weekday() < 5 and (9, 15) <= (t.hour, t.minute) < close
 
 
 def expiry_straddle(chain, stats, long_term, symbol_key, asof):

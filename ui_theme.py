@@ -947,7 +947,7 @@ def btst_timing_note(now):
     elif weekday and start <= hm <= stop:
         icon, tone, text = "✅", "go", (f"<b>BTST window is open ({config.BTST_START}–{config.BTST_STOP}).</b> "
                                         "This is the time to decide; the suggestion below is final for today.")
-    elif weekday and stop < hm < (15, 30):
+    elif weekday and stop < hm < tuple(int(x) for x in config.FNO_CLOSE.split(":")):
         icon, tone, text = "⌛", "wait", ("<b>BTST window has passed.</b> Buying now leaves little time to get a "
                                          "fair price before the close.")
     else:
