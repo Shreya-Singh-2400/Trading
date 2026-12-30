@@ -11,6 +11,7 @@ live analysis and backtests see identical indicator values for the same
 candle, and nothing after the "as of" time is ever used.
 """
 
+import time
 import pandas as pd
 
 import config
@@ -391,6 +392,7 @@ def run_live_analysis(provider, symbol_key, include_chain=True):
         "prev_day": ctx.get("prev_day"),
         "premium": ctx.get("premium"),
         "premium_charts": ctx.get("premium_charts"),
+        "premium_error": ctx.get("premium_error"),
         "spot_1m": one_min.tail(120).reset_index(drop=True) if one_min is not None and len(one_min) else None,
         "triangle": ctx.get("triangle"),
         "straddle": expiry_straddle(chain, stats, long_term, symbol_key, asof),
@@ -571,18 +573,36 @@ def lead_context(provider, symbol_key, chain, daily, last_5m, stats, timeframes,
     if rows is not None and not rows.empty and chain.get("underlying_ltp"):
         spot = float(chain["underlying_ltp"])
         atm = rows.iloc[(rows["strike"] - spot).abs().argsort().iloc[0]]
+        err = None
         try:
             ce = provider.get_option_candles(symbol_key, chain.get("expiry"), float(atm["strike"]), "CE")
             pe = provider.get_option_candles(symbol_key, chain.get("expiry"), float(atm["strike"]), "PE")
-        except Exception:
+        except Exception as exc:
             ce = pe = None
+            err = str(exc)
         if ce is not None and pe is not None and len(ce) and len(pe):
             ctx["premium"] = lead_rules.premium_read(ce, pe)
             ctx["premium_charts"] = {
                 "strike": float(atm["strike"]), "expiry": chain.get("expiry"),
                 "ce": ce.tail(400).reset_index(drop=True), "pe": pe.tail(400).reset_index(drop=True),
             }
+            _LAST_PREM[symbol_key] = (time.time(), ctx["premium"], ctx["premium_charts"])
+        else:
+            # Groww didn't send the premium candles this time: keep the last ones (up to 15 min) with a note,
+            # rather than the CALL and PUT charts vanishing
+            last = _LAST_PREM.get(symbol_key)
+            if last and time.time() - last[0] < 900:
+                ctx["premium"] = last[1]
+                ctx["premium_charts"] = dict(last[2], stale_at=time.strftime("%H:%M", time.localtime(last[0])))
+            ctx["premium_error"] = ("Groww didn't send the CALL and PUT premium candles just now"
+                                    + (" (connection)" if err and any(w in err.lower() for w in ("connection", "timed out", "retries")) else "")
+                                    + ". Trying again at the next refresh.")
+    elif pd.Timestamp(asof).weekday() < 5 and (9, 15) <= (pd.Timestamp(asof).hour, pd.Timestamp(asof).minute) < (15, 30):
+        ctx["premium_error"] = "The option chain couldn't be read just now, so the CALL and PUT charts are missing. Trying again at the next refresh."
     return ctx
+
+
+_LAST_PREM = {}
 
 
 def expiry_straddle(chain, stats, long_term, symbol_key, asof):
