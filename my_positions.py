@@ -326,8 +326,18 @@ def read(provider, kind, now):
             o = decay.overnight(p_now, u, float(it["strike"]), it["expiry"], it["type"], now,
                                 close_hm=(15, 30) if kind == "stocks" else (23, 30))
             dnote = decay.warning(o, "call" if it["type"] == "CE" else "put")
+        # Stock options on their expiry day: Groww closes open ones after 1:00 PM, so the cut-off is 12:45
+        # (not 15:15), and "held overnight" doesn't apply
+        exp_today = False
+        if kind == "stocks" and it["type"] in ("CE", "PE") and it.get("expiry"):
+            exp_today = str(it["expiry"])[:10] == now.strftime("%Y-%m-%d")
+        if exp_today:
+            dnote = "Expires today: Groww squares off open stock options after 1:00 PM, often at a poor price."
+            if v != "EXIT" and (now.hour, now.minute) >= (12, 30):
+                v, why = "EXIT", "Expiry today: exit now, before Groww closes it after 1:00 PM."
         cut = (15, 0) if kind == "stocks" else (23, 0)
-        if dnote and v in ("HOLD", "TIGHTEN", "CONSIDER_EXIT") and (now.hour, now.minute) >= cut and o["loss_pct"] >= 25:
+        if dnote and not exp_today and v in ("HOLD", "TIGHTEN", "CONSIDER_EXIT") and (now.hour, now.minute) >= cut \
+                and o and o["loss_pct"] >= 25:
             v, why = "EXIT", (f"Exit by {'15:15' if kind == 'stocks' else '23:15'}: don't carry it. " + dnote)
         if v == "HOLD" and prem.get("t1") is not None and prem.get("stop") is not None:
             kind_ = "call" if it["type"] == "CE" else "put"
@@ -366,8 +376,13 @@ def read(provider, kind, now):
                          + (" and expiry is close" if close else "") + ". A strike near the price follows the move.")
         # The verdict stays Hold / Book profit / Exit like the index cards; a near-expiry option gets a
         # separate deadline (out by the cut-off, not now), and turns to Exit only from 15:00 / 23:00
-        deadline = ("15:15" if kind == "stocks" else "23:15") if dnote and v != "EXIT" else ""
-        ahead = ("holiday ahead" if o["holiday"] else "weekend ahead" if o["gap_days"] > 1 else "expiry close") if deadline else ""
+        if exp_today:
+            deadline = "12:45" if v != "EXIT" else ""
+            ahead = "expires today, Groww closes it at 1:00 PM" if deadline else ""
+        else:
+            deadline = ("15:15" if kind == "stocks" else "23:15") if dnote and v != "EXIT" else ""
+            ahead = (("holiday ahead" if o["holiday"] else "weekend ahead" if o["gap_days"] > 1 else "expiry close")
+                     if deadline and o else "")
         pos.update(verdict=v, why=why, prem=prem, pstop=pstop, pstop_pct=pstop_pct, pstop_why=pstop_why, reach=reach, exp_rule=exp_rule, decay=dnote if v != "EXIT" else "", deadline=deadline, ahead=ahead, entry_u=entry, stop=stop, t1=lv["t1"], target=lv["target"], t1_hit=t1_hit,
                    ref_note=(None if it["type"] in ("EQ", "FUT") else
                              f"Levels are on {name}'s price; {entry:,.2f} was its price when the dashboard first saw this position."))
