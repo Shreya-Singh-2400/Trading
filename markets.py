@@ -491,7 +491,11 @@ def stocks(provider, now):
             elif dd["prev"] < dd["ma20"] and dd["chg5"] < 0:
                 trend = -1
         side_hits = [h for h in hits if h["tone"] == (1 if up > down else -1 if down > up else 0)]
-        causes = [h for h in side_hits if h.get("kind") == "cause"]
+        # A reason counts when the AI read it as one; keyword-only "causes" count only when the AI read none
+        # of this stock's headlines (otherwise an unread headline could make the card say "gives a reason"
+        # while every headline shown says "price report only")
+        ai_read = any(h.get("ai") for h in hits)
+        causes = [h for h in side_hits if h.get("kind") == "cause" and (h.get("ai") or not ai_read)]
         pin = priced_in(hits, nside, ltp, dd, now) if nside else None
         row = {"news_side": nside, "priced": pin, "early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
                "old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
@@ -502,7 +506,9 @@ def stocks(provider, now):
                "has_cause": bool(causes),
                "symbol": s, "name": names.get(s, s), "ltp": ltp, "open": o, "high": hi, "low": lo, "pos": pos,
                "from_open": from_open, "chg_pct": (ltp / pc - 1) * 100 if pc else None, "chart": chart,
-               "news_side": nside, "headlines": hits[:3]}
+               "news_side": nside,
+               # the headline that gives the reason is always among the three shown
+               "headlines": (causes[:1] + [h for h in hits if not causes or h is not causes[0]])[:3]}
         if chart and chart == nside:
             stop = lo if chart == 1 else hi
             # Room to breathe: at least half a normal day's range (or 0.6%) from the price, so ordinary
