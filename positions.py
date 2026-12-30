@@ -48,6 +48,39 @@ def _parse(symbol, chains):
     return strike, side, None, None, None, None
 
 
+_CACHE = __import__("pathlib").Path(__file__).resolve().parent / ".cache"
+_BACKED = {"day": None, "map": {}}
+
+
+def _now_hm():
+    from data_provider import now_ist
+    return now_ist().strftime("%H:%M")
+
+
+def _backed(sym):
+    """{signal key: first time it agreed} for one position, kept for the day (so a restart doesn't forget it)."""
+    import json
+    from data_provider import now_ist
+    day = now_ist().strftime("%Y-%m-%d")
+    if _BACKED["day"] != day:
+        _BACKED.update(day=day, map={})
+        try:
+            _BACKED["map"] = json.loads((_CACHE / f"backed_{day}.json").read_text())
+        except Exception:
+            pass
+    return _BACKED["map"].setdefault(sym, {})
+
+
+def _save_backed():
+    import json
+    try:
+        p = _CACHE / f"backed_{_BACKED['day']}.json"
+        p.parent.mkdir(exist_ok=True)
+        p.write_text(json.dumps(_BACKED["map"]))
+    except Exception:
+        pass
+
+
 def analyse_positions(raw, symbol, result, chains, quote_fn=None):
     if not raw:
         return []
@@ -87,6 +120,24 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             "delta": delta if isinstance(delta, (int, float)) and delta == delta else None,
             "theta": theta if isinstance(theta, (int, float)) and theta == theta else None,
         }
+
+        if item["delta"] is None and side in ("CE", "PE") and ltp and isinstance(spot, (int, float)) and strike:
+            # Not in the option chain this page loaded (e.g. a later expiry than the nearest one): work the
+            # delta out from its own price, so the index stop can be turned into a premium (and the SL button
+            # offers the stop that comes first, not only the wide % stop)
+            try:
+                import instruments
+                import my_positions
+                from data_provider import now_ist
+                exp = expiry or (instruments.describe(instruments.load(None), sym) or {}).get("expiry")
+                if exp:
+                    item["expiry"] = item["expiry"] or exp
+                    d = my_positions.delta_of(ltp, spot, strike, exp, side, now_ist())
+                    if isinstance(d, (int, float)) and d == d:
+                        item["delta"] = d
+                        delta = d
+            except Exception:
+                pass
 
         if qty < 0:
             item["verdict"] = "WATCH"
@@ -137,6 +188,20 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             if key == "btst":  # an overnight read shouldn't drive an intraday exit
                 continue
             action, lean = rec.get("action"), rec.get("direction")
+            backed = _backed(f"{sym}@{avg}")
+            if action == mine:
+                backed.setdefault(key, _now_hm())
+                lv = rec.get("levels") or {}
+                if isinstance(lv.get("stop"), (int, float)):
+                    # the signal's own stop (its latest while it still agrees): the trade's stop if you bought on it
+                    backed[f"{key}|stop"] = float(lv["stop"])
+                _save_backed()
+            elif key in backed and key != "forecast" and action != opposite and not item.get("signal_stop_hit"):
+                # The signal that backed this trade has gone (No new trade): say so on the card, the same as the bell
+                gone = names.get(key, key)
+                item["signal_gone"] = {"name": gone, "since": backed[key], "at": _now_hm()}
+                reasons_watch.insert(0, f"The {gone} signal that backed this trade has turned to No new trade: "
+                                        f"consider exiting, or tighten the stop.")
             if action == opposite:
                 reasons_exit.append(f"The {names.get(key, key)} signal now says {'buy put' if bullish else 'buy call'}.")
             elif action == mine:
@@ -145,6 +210,22 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             elif lean == ("BEARISH" if bullish else "BULLISH") and key != "forecast":
                 # the forecast's lean only counts once it gives a real signal: without a proven edge it's a coin flip
                 leans.append(f"The {names.get(key, key)} read is leaning {'put' if bullish else 'call'}.")
+        # The stop of the signal you bought on: if it's tighter than the card's chart stop it becomes the stop
+        # (so the card, the SL button and the bell all use the same one), and if it's been crossed: exit
+        sig = [(names.get(k.split("|")[0], k.split("|")[0]), v) for k, v in _backed(f"{sym}@{avg}").items()
+               if k.endswith("|stop") and isinstance(v, (int, float)) and not k.startswith("forecast")]
+        if sig and isinstance(spot, (int, float)):
+            nm, lvl = (max(sig, key=lambda x: x[1]) if bullish else min(sig, key=lambda x: x[1]))   # tightest
+            cur = (item.get("stop") or {}).get("level")
+            if cur is None or (bullish and lvl > cur) or (not bullish and lvl < cur):
+                item["stop"] = {"level": lvl, "name": f"{nm} signal's stop"}
+            item["signal_stop"] = {"name": nm, "level": lvl}
+            if (bullish and spot <= lvl) or (not bullish and spot >= lvl):
+                item["stop_hit"] = item["signal_stop_hit"] = True
+                item.pop("signal_gone", None)
+                reasons_watch[:] = [r for r in reasons_watch if "backed this trade" not in r]
+                reasons_exit.insert(0, f"The {nm} signal you bought on hit its stop: {symbol} {spot:,.2f} is "
+                                       f"{'below' if bullish else 'above'} {lvl:,.2f}. Exit.")
         if leans and reasons_hold:
             # a read giving a buy in your direction outweighs another one only leaning against: hold, note the lean
             reasons_hold += [f"{n[:-1]}, but that's only a lean." for n in leans]

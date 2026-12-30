@@ -432,6 +432,10 @@ def fetch(force=False):
                               positions=not _fast_on(result, provider.uses_real_clock and result["asof"].weekday() < 5
                                                      and config.MARKET_OPEN <= f"{result['asof']:%H:%M}" < config.MARKET_CLOSE))
     st.session_state[snap_key] = alerts.snapshot(result)
+    pnl_now = result.get("fno_pnl") or {}
+    if messages and isinstance(pnl_now.get("total"), (int, float)) and pnl_now["total"] <= -config.DAILY_LOSS_LIMIT:
+        # Past the daily loss limit: no "new signal / new setup" alerts (exits, stops and targets still come)
+        messages = [m for m in messages if ": new " not in m]
     if messages:
         log = st.session_state.setdefault("alert_log", [])
         stamp = f"{result['asof']:%H:%M}"
@@ -608,6 +612,8 @@ def _positions_now(result, market_open, live):
                 pnl["total"] = round(pnl["realised"] + pnl["open"], 2)
                 pnl["live_at"] = time.strftime("%H:%M:%S")
     st.markdown(ui.fno_pnl_strip(pnl), unsafe_allow_html=True)
+    # always drawn (empty when not needed), so nothing below shifts place
+    st.markdown(ui.LOSS_LIMIT_CSS + ui.loss_limit_banner(pnl, config.DAILY_LOSS_LIMIT), unsafe_allow_html=True)
     if provider.name != "dummy" and config.SHOW_POSITIONS:
         import sections
         sections.portfolio_box(provider)
@@ -1142,7 +1148,7 @@ def live_view():
         try:   # keep the Commodities and Stocks reads warm in the background, so those tabs open with data
             import sections
             sections.prefetch(provider)
-            sections.alert_new_trades()      # new Commodities / Stocks trades alert here too
+            sections.alert_new_trades(provider)      # new Commodities / Stocks trades alert here too
         except Exception:
             pass
     # Everything that appears only sometimes (warnings, alert sounds) goes inside containers that are
@@ -1307,6 +1313,11 @@ def live_view():
     # 3. The three charts, full width under the columns
     st.html(ui.col_head("candlestick_chart", "Charts", "NIFTY spot (5-min) with CALL and PUT premiums (1-min)"
                         if symbol == "NIFTY" else "BANKNIFTY spot (5-min) with CALL and PUT premiums (1-min)"))
+    pc = result.get("premium_charts") or {}
+    if result.get("premium_error"):
+        st.markdown(f'<p class="prem-note" style="color:var(--wait);font-size:.86rem;margin:.2rem 0 .4rem">{ui.escape(result["premium_error"])}'
+                    + (f' Showing the CALL and PUT charts from {pc["stale_at"]}.' if pc.get("stale_at") else "")
+                    + "</p>", unsafe_allow_html=True)
     if result.get("premium_charts") or result.get("spot_1m") is not None:
         st.markdown(ui.scalper_view(symbol, result.get("premium_charts"), result.get("spot_1m"), result.get("premium"),
                                     result.get("prev_day"), result.get("day_stats"), result.get("triangle"),

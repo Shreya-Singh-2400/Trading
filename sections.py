@@ -8,6 +8,7 @@ from html import escape
 import streamlit as st
 
 import ask
+import config
 import markets
 import my_positions
 from ui_theme import fmt, html
@@ -80,6 +81,9 @@ CSS = """
 [class*="st-key-stk_"]:has([class*="st-key-ask_"]) .stk,
 [class*="st-key-cmd_card_"]:has([class*="st-key-ask_"]) .cmd,
 [class*="st-key-pos_card_"]:has([class*="st-key-ask_"]) .pos { padding-bottom: 2.9rem !important; }
+/* the button's pull-up shortens its box, so give each card its own gap below (else cards almost touch) */
+[class*="st-key-stk_"]:has([class*="st-key-ask_"]), [class*="st-key-cmd_card_"]:has([class*="st-key-ask_"]),
+[class*="st-key-pos_card_"]:has([class*="st-key-ask_"]) { margin-bottom: 1.9rem; }
 [class*="st-key-stk_"] [class*="st-key-ask_"], [class*="st-key-cmd_card_"] [class*="st-key-ask_"],
 [class*="st-key-pos_card_"] [class*="st-key-ask_"] { margin-top: -3.6rem; padding-left: 1.2rem; position: relative; z-index: 2; }
 [class*="st-key-ask_"] button{min-height:0;padding:.1rem .6rem;font-size:.84rem;border-radius:999px;
@@ -121,7 +125,8 @@ def _heads(items, n=4):
             return ""
         d = {"up": "up", "down": "down"}.get(a["dir"], "no clear effect")
         bits = [f"AI: {d}", ("strength " + str(a["strength"])) if a["strength"] else "",
-                "gives a reason" if a["reason"] else "price report only", "already priced in" if a["priced_in"] else ""]
+                "gives a reason" if a["reason"] else "price report only", "already priced in" if a["priced_in"] else "",
+                {"sector": "whole-sector news", "market": "whole-market news"}.get(a.get("scope"), "")]
         return (f'<span class="tm" style="display:block">{escape(" · ".join(b for b in bits if b))}'
                 + (f' — {escape(a["why"])}' if a.get("why") else "") + "</span>")
     lis = "".join(f'<li>{_tone_mark(h["tone"])}<a href="{escape(h.get("link") or "#")}" target="_blank" rel="noopener">'
@@ -400,7 +405,10 @@ def _checks(r):
     def chk(ok, text):
         rows.append(f'<span class="chk {"ok" if ok else "no" if ok is False else "mid"}">'
                     f'{"✓" if ok else "✗" if ok is False else "–"} {text}</span>')
-    chk(bool(r.get("has_cause")), "News gives a reason" if r.get("has_cause") else "News only reports the price")
+    if r.get("broad_only") and not r.get("has_cause"):
+        chk(False, f"Only whole-{r['broad_only']} news, nothing about the company itself")
+    else:
+        chk(bool(r.get("has_cause")), "News gives a reason" if r.get("has_cause") else "News only reports the price")
     t, side = r.get("trend"), 1 if r.get("action") == "BUY" else -1
     chk(True if t == side else False if t == -side else None,
         "Trend before today agrees" if t == side else "Against the trend before today" if t == -side else "No clear trend before today")
@@ -540,7 +548,7 @@ def commodities_page(provider, now, bell=None):
         if bell:
             bell()       # first, so it never swaps places with the refresh row (no second bell)
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
-        alert_new_trades()
+        alert_new_trades(provider)
 
     @st.fragment(run_every=POS_EVERY)
     def _pos():
@@ -572,7 +580,9 @@ def stocks_page(provider, now, bell=None):
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
                 "company (or its NSE filing) from the last 24 h (after a weekend or holiday: since the last trading day) and "
-                "today's chart point the same way. Stop at today's low (high), "
+                "today's chart point the same way. News about a whole sector or the whole market (\"banks lead losses\", "
+                "\"Sensex dips\") doesn't count: those stocks are only moving with their group, so they show in the news "
+                "pane. Stop at today's low (high), "
                 "but at least half the stock's normal daily range away; target 1.5× the risk. Each trade is graded Strong / Fair / "
                 "Weaker: a headline that gives a reason (results, orders, approvals, ratings…) rather than just reporting the "
                 "price, and the trend before today (Groww's daily candles: 5-day change, 20-day average) pointing the same "
@@ -585,7 +595,7 @@ def stocks_page(provider, now, bell=None):
         if bell:
             bell()       # first, so it never swaps places with the refresh row (no second bell)
         _refresh_row(["stocks"], "stk")
-        alert_new_trades()
+        alert_new_trades(provider)
 
     @st.fragment(run_every=POS_EVERY)
     def _pos():
@@ -760,6 +770,8 @@ def _my_positions(provider, kind, fast=False):
                    f"trigger ₹{p['be_trig']:,.2f}, while the price is above it.")
         be_seen[k] = on
     st.markdown('<div class="sec-h">Your positions</div>', unsafe_allow_html=True)
+    st.markdown(__import__("ui_theme").LOSS_LIMIT_CSS + __import__("ui_theme").loss_limit_banner(
+        day_pnl(provider), config.DAILY_LOSS_LIMIT), unsafe_allow_html=True)
     portfolio_box(provider)
     import stop_review
     st.markdown(f'<p class="sec-note" style="margin:0 0 .5rem">{escape(stop_review.line())}</p>', unsafe_allow_html=True)
@@ -877,7 +889,21 @@ def _current_trades():
     return out
 
 
-def alert_new_trades():
+def day_pnl(provider=None):
+    """Today's F&O P&L (Groww's Overall P&L) from the last positions read, or None."""
+    try:
+        prov = provider or st.session_state.get("_provider_ref")
+        return prov.fno_pnl_today() if prov is not None else None
+    except Exception:
+        return None
+
+
+def limit_hit(provider=None):
+    p = day_pnl(provider)
+    return bool(p and isinstance(p.get("total"), (int, float)) and p["total"] <= -config.DAILY_LOSS_LIMIT)
+
+
+def alert_new_trades(provider=None):
     """Alert once for each new Commodities / Stocks trade (call it on every page refresh)."""
     import time as _t
     day = _t.strftime("%Y-%m-%d")
@@ -897,8 +923,14 @@ def alert_new_trades():
             what = "Commodities" if part == "cmd" else "Stocks"
             _alert(f"{what}: {len(mine)} trade{'s' if len(mine) > 1 else ''} now. " + " ".join(mine[:2])
                    + (" …" if len(mine) > 2 else ""))
+    hit = limit_hit(provider)
+    if hit and not seen.get("limit_told"):
+        seen["limit_told"] = True
+        _alert(f"Daily loss limit reached (₹{config.DAILY_LOSS_LIMIT:,.0f}): stop for today. New-trade alerts are "
+               "paused; manage what's open.", urgent=True)
     for k, msg in now.items():
         part = k.split("|")[0]
         if part in seen["primed"] and k not in seen["keys"]:
             seen["keys"].add(k)
-            _alert("New: " + msg, urgent=True)
+            if not hit:
+                _alert("New: " + msg, urgent=True)

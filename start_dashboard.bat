@@ -20,6 +20,10 @@ if errorlevel 1 (
     pip install -q -r requirements.txt
   )
 )
+REM Stop a dashboard that is still running from before (its window left open): otherwise the new one can't
+REM take port 8501, and the browser keeps showing the old version without the latest changes
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8501 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
+timeout /t 1 /nobreak >nul
 REM Open the dashboard in the default browser as soon as it's ready (waits up to a minute)
 start "" /min powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 60;$i++){try{Invoke-WebRequest http://localhost:8501/_stcore/health -UseBasicParsing -TimeoutSec 2 | Out-Null; Start-Process 'http://localhost:8501'; break}catch{Start-Sleep -Seconds 1}}"
 streamlit run app.py --server.headless true --server.port 8501

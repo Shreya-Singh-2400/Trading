@@ -1618,6 +1618,30 @@ def fno_pnl_strip(pnl):
             + "</div></div>")
 
 
+def loss_limit_banner(pnl, limit):
+    """'Stop for today' once today's F&O P&L is down by the daily limit; a heads-up at 80% of it."""
+    if not pnl or not limit:
+        return ""
+    t = pnl.get("total")
+    if not isinstance(t, (int, float)) or t > -0.8 * limit:
+        return ""
+    if t <= -limit:
+        return (f'<div class="loss-limit hit"><b>Stop for today.</b> Today\'s F&amp;O P&amp;L is −₹{abs(t):,.0f}, past your '
+                f'₹{limit:,.0f} daily loss limit. Manage what\'s open (stops placed, exit by plan) and take no new '
+                "trades today: trying to win it back quickly usually makes the day worse. New-trade alerts are paused.</div>")
+    return (f'<div class="loss-limit near"><b>Close to your daily loss limit:</b> −₹{abs(t):,.0f} of ₹{limit:,.0f}. '
+            "Only take a trade that passes every check, and keep it small.</div>")
+
+
+LOSS_LIMIT_CSS = """<style>
+.loss-limit{border-radius:14px;padding:.7rem 1rem;margin:.3rem 0 .8rem;font-size:.92rem;line-height:1.45}
+.loss-limit.hit{border:1.5px solid var(--put);background:color-mix(in srgb, var(--put) 12%, transparent)}
+.loss-limit.hit b{color:var(--put)}
+.loss-limit.near{border:1.5px solid var(--wait);background:color-mix(in srgb, var(--wait) 10%, transparent)}
+.loss-limit.near b{color:var(--wait)}
+</style>"""
+
+
 def col_head(icon, title, sub=""):
     """Header at the top of each column: icon, title and a one-line hint."""
     return (f'<div class="col-head"><span class="ico">{escape(icon)}</span>'
@@ -2445,6 +2469,11 @@ def positions_cards(symbol, positions, error=None, as_list=False, exit_room=(), 
                        f'{fmt(p["stop"]["level"])}. Exit.</div>')
         elif p.get("exit_text"):
             key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> {escape(short_exit(p["exit_text"]))}</div>')
+        elif p.get("signal_gone"):
+            g = p["signal_gone"]
+            key.append(f'<div class="act"><b style="color:var(--wait)">Consider exiting:</b> the {escape(g["name"])} signal '
+                       f'you bought on (since {escape(g["since"])}) now says No new trade. If you keep it, tighten the '
+                       "stop: the reason for the trade has gone, even though the stop isn't hit.</div>")
         elif vkey == "WATCH" and p.get("notes"):
             key.append(f'<div class="act"><b style="color:{tone}">{word}:</b> '
                        f'{escape(short_exit(plain(p["notes"][0])))} Not an exit yet; keep the stop in place.</div>')
@@ -2739,4 +2768,9 @@ def other_positions(rows, symbol):
 INDEX_ONLY_CSS = """<style>
 [data-stale="true"]:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty),
 .stale-element:has(.stk, .cmd, .sec-note, .sec-h, .sec-empty) { display: none !important; }
+/* Parts that only exist on Commodities / Stocks (their "Ask Claude" buttons, cards, refresh row, chat) never
+   belong on this tab: hide any that linger for a moment after switching here */
+[class*="st-key-ask_"], [class*="st-key-stk_"], [class*="st-key-cmd_card_"], [class*="st-key-pos_card_"],
+[class*="st-key-secrefresh_"], [class*="st-key-refresh_btn_"], .checks
+  { display: none !important; }
 </style>"""
