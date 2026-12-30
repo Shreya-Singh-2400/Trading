@@ -91,8 +91,8 @@ def _context(a, provider):
             bal = (time.time(), None)
         st.session_state["ask_balance"] = bal
     if tab == "stocks":
-        open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
-        mkt = {"open": open_, "intraday_cutoff": "15:15", "close": "15:30"}
+        open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 45)
+        mkt = {"open": open_, "intraday_cutoff": "15:15", "close": "15:45 (F&O; shares 15:30)"}
     else:
         import markets
         mkt = {"open": markets.mcx_open(now), "intraday_cutoff": "23:00", "close": "23:30"}

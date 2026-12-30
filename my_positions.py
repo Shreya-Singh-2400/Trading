@@ -324,7 +324,7 @@ def read(provider, kind, now):
         dnote, o = "", None
         if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry") and bought:
             o = decay.overnight(p_now, u, float(it["strike"]), it["expiry"], it["type"], now,
-                                close_hm=(15, 30) if kind == "stocks" else (23, 30))
+                                close_hm=(15, 45) if kind == "stocks" else (23, 30))
             dnote = decay.warning(o, "call" if it["type"] == "CE" else "put")
         # Stock options on their expiry day: Groww closes open ones after 1:00 PM, so the cut-off is 12:45
         # (not 15:15), and "held overnight" doesn't apply
