@@ -22,7 +22,7 @@ CSS = """
 /* leftovers from Index F&O while this page draws. This page never draws these, so they're hidden outright
    (not only once marked stale, which can take a moment) */
 /* and anything else left over (charts, news...): a stale element that holds none of this page's own parts */
-[data-stale="true"]:not(:has(.sec-note, .sec-h, .sec-empty, .cmd, .stk, .pos.mine, .facts, [class*="st-key-secrefresh_"],
+[data-stale="true"]:not(:has(.sec-note, .sec-h, .sec-empty, .cmd, .stk, .pos.mine, .facts, .pfbox, .pf-empty, [class*="st-key-secrefresh_"],
   .st-key-alerts_bell, .st-key-section, .brand)):not(.st-key-alerts_bell):not([class*="st-key-secrefresh_"]),
 .st-key-main_grid, .st-key-index_row, .st-key-asof_row, .st-key-col_head, .st-key-refresh_btn, .st-key-news_fab,
 [data-stale="true"]:has(.st-key-news_fab),
@@ -78,6 +78,15 @@ CSS = """
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
 [class*="st-key-ask_"] button{min-height:0;padding:0 .2rem;margin:-.35rem 0 .2rem;font-size:.82rem;opacity:.85}
 [class*="st-key-ask_"] button:hover{opacity:1}
+.checks{display:flex;flex-wrap:wrap;gap:.35rem .45rem;align-items:center;margin:.35rem 0 .55rem}
+.checks .grade{font-weight:800;font-size:.95rem;padding:.18rem .7rem;border-radius:999px;letter-spacing:.01em}
+.checks .g-strong{background:var(--accent,#da70d6);color:#14101c}
+.checks .g-fair{border:1.5px solid var(--accent,#da70d6);color:var(--accent,#da70d6)}
+.checks .g-weaker{border:1.5px solid var(--wait);color:var(--wait)}
+.checks .chk{font-size:.82rem;font-weight:600;padding:.12rem .55rem;border-radius:999px;background:rgba(255,255,255,.05)}
+.checks .chk.ok{color:var(--text)}
+.checks .chk.no{color:var(--wait)}
+.checks .chk.mid{color:var(--muted);font-weight:500}
 </style>
 """
 
@@ -370,6 +379,29 @@ def _priced_line(r):
     return ""
 
 
+def _checks(r):
+    """The grade as a badge, then the checks that make a trade worth taking, each ticked or crossed."""
+    from data_provider import now_ist
+    g = r["strength"]
+    badge = f'<span class="grade g-{g.lower()}">{g} trade</span>'
+    rows = []
+
+    def chk(ok, text):
+        rows.append(f'<span class="chk {"ok" if ok else "no" if ok is False else "mid"}">'
+                    f'{"✓" if ok else "✗" if ok is False else "–"} {text}</span>')
+    chk(bool(r.get("has_cause")), "News gives a reason" if r.get("has_cause") else "News only reports the price")
+    t, side = r.get("trend"), 1 if r.get("action") == "BUY" else -1
+    chk(True if t == side else False if t == -side else None,
+        "Trend before today agrees" if t == side else "Against the trend before today" if t == -side else "No clear trend before today")
+    chk(not r.get("late"), "Not late" if not r.get("late") else "Late: already moved a lot")
+    rp = r.get("risk_pct") or 0
+    chk(rp >= 1.5, f"Stop {rp:.1f}% away" + ("" if rp >= 1.5 else " (tight: normal swings can hit it)"))
+    now = now_ist()
+    if now.weekday() < 5 and (now.hour, now.minute) < (9, 45):
+        chk(False, "Before 9:45: opening range not set yet")
+    return f'<div class="checks">{badge}{"".join(rows)}</div>'
+
+
 def stock_card(r):
     word, tone = ACTION.get(r.get("action") or "NO_TRADE")
     lv = _plan(r) if r.get("stop") and r.get("entry") else ""
@@ -387,9 +419,7 @@ def stock_card(r):
         _priced_line(r) if r.get("action") or r.get("early") else "",
         (f'<div class="facts" style="color:var(--wait)"><b>{escape(r["late"].split(":")[0])}:</b>'
          f'{escape(r["late"].split(":", 1)[1])}</div>' if r.get("late") and r.get("action") else ""),
-        (f'<div class="facts"><span><b style="color:{ {"Strong": "var(--call)", "Weaker": "var(--wait)"}.get(r["strength"], "var(--text)") }">'
-         f'{r["strength"]} trade</b></span><span style="color:var(--muted)">{escape(r.get("strength_why", ""))}</span></div>'
-         if r.get("action") and r.get("strength") else ""),
+        _checks(r) if r.get("action") and r.get("strength") else "",
         lv,
         (f'<div class="facts" style="color:var(--put)"><b>F&amp;O ban today:</b> NSE allows no new futures or options '
          f'positions in {escape(r["symbol"])} (only exits). The shares trade normally.</div>' if r.get("fo_ban") else
@@ -639,8 +669,11 @@ def portfolio_box(provider):
     lean = portfolio.lean_note(s)
     if lean:
         lines.append(f'<span style="color:var(--wait)"><b>One-way book:</b> {escape(lean)}</span>')
-    st.markdown('<div class="stk" style="--tone:var(--line);padding:.7rem 1rem;margin:0 0 .7rem">'
-                + "".join(f'<p class="sec-note" style="margin:2px 0">{x}</p>' for x in lines) + "</div>",
+    # Own class names (not .stk / .sec-note): the Index tab hides stale Stocks-tab parts at once, which made
+    # this box blink there on every refresh
+    st.markdown('<div class="pfbox" style="border:1px solid var(--line);border-radius:14px;padding:.7rem 1rem;'
+                'margin:0 0 .7rem">' + "".join(f'<p class="pf-note" style="margin:2px 0;color:var(--muted);'
+                                               f'font-size:.86rem">{x}</p>' for x in lines) + "</div>",
                 unsafe_allow_html=True)
 
 
