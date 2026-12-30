@@ -48,6 +48,39 @@ def _parse(symbol, chains):
     return strike, side, None, None, None, None
 
 
+_CACHE = __import__("pathlib").Path(__file__).resolve().parent / ".cache"
+_BACKED = {"day": None, "map": {}}
+
+
+def _now_hm():
+    from data_provider import now_ist
+    return now_ist().strftime("%H:%M")
+
+
+def _backed(sym):
+    """{signal key: first time it agreed} for one position, kept for the day (so a restart doesn't forget it)."""
+    import json
+    from data_provider import now_ist
+    day = now_ist().strftime("%Y-%m-%d")
+    if _BACKED["day"] != day:
+        _BACKED.update(day=day, map={})
+        try:
+            _BACKED["map"] = json.loads((_CACHE / f"backed_{day}.json").read_text())
+        except Exception:
+            pass
+    return _BACKED["map"].setdefault(sym, {})
+
+
+def _save_backed():
+    import json
+    try:
+        p = _CACHE / f"backed_{_BACKED['day']}.json"
+        p.parent.mkdir(exist_ok=True)
+        p.write_text(json.dumps(_BACKED["map"]))
+    except Exception:
+        pass
+
+
 def analyse_positions(raw, symbol, result, chains, quote_fn=None):
     if not raw:
         return []
@@ -87,6 +120,24 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             "delta": delta if isinstance(delta, (int, float)) and delta == delta else None,
             "theta": theta if isinstance(theta, (int, float)) and theta == theta else None,
         }
+
+        if item["delta"] is None and side in ("CE", "PE") and ltp and isinstance(spot, (int, float)) and strike:
+            # Not in the option chain this page loaded (e.g. a later expiry than the nearest one): work the
+            # delta out from its own price, so the index stop can be turned into a premium (and the SL button
+            # offers the stop that comes first, not only the wide % stop)
+            try:
+                import instruments
+                import my_positions
+                from data_provider import now_ist
+                exp = expiry or (instruments.describe(instruments.load(None), sym) or {}).get("expiry")
+                if exp:
+                    item["expiry"] = item["expiry"] or exp
+                    d = my_positions.delta_of(ltp, spot, strike, exp, side, now_ist())
+                    if isinstance(d, (int, float)) and d == d:
+                        item["delta"] = d
+                        delta = d
+            except Exception:
+                pass
 
         if qty < 0:
             item["verdict"] = "WATCH"
@@ -137,6 +188,16 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             if key == "btst":  # an overnight read shouldn't drive an intraday exit
                 continue
             action, lean = rec.get("action"), rec.get("direction")
+            backed = _backed(sym)
+            if action == mine:
+                backed.setdefault(key, _now_hm())
+                _save_backed()
+            elif key in backed and key != "forecast" and action != opposite:
+                # The signal that backed this trade has gone (No new trade): say so on the card, the same as the bell
+                gone = names.get(key, key)
+                item["signal_gone"] = {"name": gone, "since": backed[key], "at": _now_hm()}
+                reasons_watch.insert(0, f"The {gone} signal that backed this trade has turned to No new trade: "
+                                        f"consider exiting, or tighten the stop.")
             if action == opposite:
                 reasons_exit.append(f"The {names.get(key, key)} signal now says {'buy put' if bullish else 'buy call'}.")
             elif action == mine:
