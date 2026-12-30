@@ -1134,6 +1134,9 @@ _BRIEFS = _brief_store()
 
 @st.fragment(run_every=min(10, config.AUTO_REFRESH_SECONDS) if auto else None)
 def live_view():
+    # The bell first: it's drawn at the same place in this section on every run, so it can't swap places with
+    # an element that comes and goes (that left a second bell, or an "Updated …" line, in its fixed corner)
+    alerts_bell()
     force = st.session_state.pop("force_refresh", False)
     if provider.name != "dummy":
         try:   # keep the Commodities and Stocks reads warm in the background, so those tabs open with data
@@ -1189,10 +1192,9 @@ def live_view():
         _t = _background()["threads"].get(symbol)
         spin = ui.SPIN_CSS.replace("KEY", "refresh_btn") if _t is not None and _t.is_alive() else ""   # goes round while reading
         st.markdown(line[:cut].replace('<p class="asof">', '<p class="asof" style="margin:0">') + spin, unsafe_allow_html=True)
+    rest = st.container()          # always there, filled only when the line has a second part
     if line[cut:]:
-        st.markdown(line[cut:], unsafe_allow_html=True)
-
-    alerts_bell()
+        rest.markdown(line[cut:], unsafe_allow_html=True)
 
     shutdown_box = st.container()
     if not st.session_state.get("_daily_task_checked"):
