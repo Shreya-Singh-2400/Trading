@@ -481,7 +481,8 @@ def stocks(provider, now):
         nside = 1 if up > down else -1 if down > up else 0
         # Early: AI-read news with a real reason and clear strength, not priced in, while the chart hasn't moved
         strong = [h for h in hits if h.get("ai") and h["ai"]["reason"] and h["ai"]["strength"] >= 2
-                  and not h["ai"]["priced_in"] and h["tone"] == nside and nside]
+                  and not h["ai"]["priced_in"] and h["ai"].get("scope", "company") == "company"
+                  and h["tone"] == nside and nside]
         early = nside if (strong and chart == 0) else 0
         if early:
             _EARLY[s] = (now.date(), early)
@@ -499,7 +500,13 @@ def stocks(provider, now):
         # of this stock's headlines (otherwise an unread headline could make the card say "gives a reason"
         # while every headline shown says "price report only")
         ai_read = any(h.get("ai") for h in hits)
-        causes = [h for h in side_hits if h.get("kind") == "cause" and (h.get("ai") or not ai_read)]
+        # ...and only news about the company itself: "banks lead losses" or "Sensex dips" is a reason for the
+        # whole sector or market, not for this stock in particular
+        causes = [h for h in side_hits if h.get("kind") == "cause"
+                  and ((h.get("ai") or {}).get("scope", "company") == "company" if h.get("ai") else not ai_read)]
+        own = [h for h in side_hits if (h.get("ai") or {}).get("scope", "company") == "company"]
+        broad = [h["ai"]["scope"] for h in side_hits if (h.get("ai") or {}).get("scope") in ("sector", "market")]
+        broad_only = ("sector" if "sector" in broad else "market") if (side_hits and not own and broad) else None
         pin = priced_in(hits, nside, ltp, dd, now) if nside else None
         row = {"news_side": nside, "priced": pin, "early": early, "early_why": (strong[0]["ai"]["why"] if early else ""), "was_early": was_early,
                "old_news_only": bool(hits) and all(h.get("before_close") for h in hits),
@@ -507,7 +514,7 @@ def stocks(provider, now):
                "ai_priced_in": bool(hits) and all(h.get("ai_priced_in") for h in hits)
                                and not all(h.get("before_close") for h in hits),
                "trend": trend, "chg5": dd.get("chg5"), "chg20": dd.get("chg20"), "ma20": dd.get("ma20"),
-               "has_cause": bool(causes),
+               "has_cause": bool(causes), "broad_only": broad_only,
                "symbol": s, "name": names.get(s, s), "ltp": ltp, "open": o, "high": hi, "low": lo, "pos": pos,
                "from_open": from_open, "chg_pct": (ltp / pc - 1) * 100 if pc else None, "chart": chart,
                "news_side": nside,
@@ -580,6 +587,13 @@ def stocks(provider, now):
     banned = set(ban.get("symbols") or [])
     for r in rows:
         r["fo_ban"] = r["symbol"] in banned
+        # Only whole-sector / whole-market news behind it: not a trade on this stock (it shows in the news pane)
+        if r.get("broad_only") and r.get("action") and not r["fo_ban"]:
+            r["note"] = (f"Chart and news agree ({'up' if r['action'] == 'BUY' else 'down'}), but the news is about the "
+                         f"whole {r['broad_only']}, not {r['symbol']} itself: it's moving with the group.")
+            for k in ("action", "stop", "target", "t1", "entry", "risk_pct", "strength", "strength_why", "late"):
+                r.pop(k, None)
+            continue
         # A banned stock can't be traded in options today, so it isn't a trade: it goes to the
         # "chart not confirming" pane, with what the news and chart said kept as a note
         if r["fo_ban"] and r.get("action"):
@@ -600,7 +614,7 @@ def stocks(provider, now):
         pass
     try:
         import breakout
-        breaks = breakout.check(provider, [r for r in rows if not r.get("fo_ban")], now, levels)
+        breaks = breakout.check(provider, [r for r in rows if not r.get("fo_ban") and not r.get("broad_only")], now, levels)
     except Exception:
         breaks = []
     return {"model": mrep, "fo_ban": ban, "breakouts": breaks, "trades": trades, "watch": watch[:12], "movers": movers, "scanned": len(rows), "listed": len(syms),

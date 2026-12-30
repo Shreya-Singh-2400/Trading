@@ -121,7 +121,8 @@ def _heads(items, n=4):
             return ""
         d = {"up": "up", "down": "down"}.get(a["dir"], "no clear effect")
         bits = [f"AI: {d}", ("strength " + str(a["strength"])) if a["strength"] else "",
-                "gives a reason" if a["reason"] else "price report only", "already priced in" if a["priced_in"] else ""]
+                "gives a reason" if a["reason"] else "price report only", "already priced in" if a["priced_in"] else "",
+                {"sector": "whole-sector news", "market": "whole-market news"}.get(a.get("scope"), "")]
         return (f'<span class="tm" style="display:block">{escape(" · ".join(b for b in bits if b))}'
                 + (f' — {escape(a["why"])}' if a.get("why") else "") + "</span>")
     lis = "".join(f'<li>{_tone_mark(h["tone"])}<a href="{escape(h.get("link") or "#")}" target="_blank" rel="noopener">'
@@ -400,7 +401,10 @@ def _checks(r):
     def chk(ok, text):
         rows.append(f'<span class="chk {"ok" if ok else "no" if ok is False else "mid"}">'
                     f'{"✓" if ok else "✗" if ok is False else "–"} {text}</span>')
-    chk(bool(r.get("has_cause")), "News gives a reason" if r.get("has_cause") else "News only reports the price")
+    if r.get("broad_only") and not r.get("has_cause"):
+        chk(False, f"Only whole-{r['broad_only']} news, nothing about the company itself")
+    else:
+        chk(bool(r.get("has_cause")), "News gives a reason" if r.get("has_cause") else "News only reports the price")
     t, side = r.get("trend"), 1 if r.get("action") == "BUY" else -1
     chk(True if t == side else False if t == -side else None,
         "Trend before today agrees" if t == side else "Against the trend before today" if t == -side else "No clear trend before today")
@@ -572,7 +576,9 @@ def stocks_page(provider, now, bell=None):
     open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
                 "company (or its NSE filing) from the last 24 h (after a weekend or holiday: since the last trading day) and "
-                "today's chart point the same way. Stop at today's low (high), "
+                "today's chart point the same way. News about a whole sector or the whole market (\"banks lead losses\", "
+                "\"Sensex dips\") doesn't count: those stocks are only moving with their group, so they show in the news "
+                "pane. Stop at today's low (high), "
                 "but at least half the stock's normal daily range away; target 1.5× the risk. Each trade is graded Strong / Fair / "
                 "Weaker: a headline that gives a reason (results, orders, approvals, ratings…) rather than just reporting the "
                 "price, and the trend before today (Groww's daily candles: 5-day change, 20-day average) pointing the same "
