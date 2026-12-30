@@ -228,7 +228,7 @@ def _time_note(now, real_clock, warnings, blockers=None):
     if t < _hhmm(config.BTST_START):
         warnings.append(f"BTST is decided near the close: best checked between {config.BTST_START} and {config.BTST_STOP}. "
                         "This read can change before then.")
-    elif t >= _hhmm(config.BTST_STOP) and blockers is not None and t < _hhmm(config.MARKET_CLOSE):
+    elif t >= _hhmm(config.BTST_STOP) and blockers is not None and t < _hhmm(config.FNO_CLOSE):
         warnings.append(f"After {config.BTST_STOP}: the last minutes are volatile and you may not get a fill near this price.")
-    elif t >= _hhmm(config.MARKET_CLOSE):
+    elif t >= _hhmm(config.FNO_CLOSE):
         warnings.append("Market is closed: this is how today closed, for planning only.")

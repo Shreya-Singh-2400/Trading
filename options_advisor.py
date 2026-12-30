@@ -173,7 +173,10 @@ def _time_checks(now: datetime, expiry_text=None):
     open_t = _hhmm(config.MARKET_OPEN)
     close_t = _hhmm(config.MARKET_CLOSE)
 
-    if t < open_t or t >= close_t:
+    if close_t <= t < _hhmm(config.FNO_CLOSE):
+        warnings.append(f"The index stopped at {config.MARKET_CLOSE}; options trade until {config.FNO_CLOSE}. "
+                        "Manage open positions; no new trade now.")
+    elif t < open_t or t >= close_t:
         warnings.append(
             "Market is closed; view is based on the last completed candles. "
             "Re-check after the open before acting."
