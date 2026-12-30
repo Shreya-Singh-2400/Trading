@@ -475,7 +475,7 @@ def _fast_on(result, market_open):
 
 NEW_TRADE_CHECK_SECONDS = 4   # how often the 3-second loop asks Groww for your positions
 
-@st.cache_data(ttl=max(config.FAST_REFRESH_SECONDS - 1, 1), show_spinner=False)
+@st.cache_data(ttl=0.8, show_spinner=False)
 def _live_prices(option_symbols, index_key):
     """Shared by every open tab (laptop + phone), so two screens don't double the Groww calls."""
     return provider.get_live_prices(list(option_symbols), [index_key])
@@ -523,7 +523,10 @@ def _fast_alert(text, urgent=True, key=None):
 def positions_with_exits(result, market_open):
     """Positions on their own quick loop: every few seconds while the market is open."""
     drafting = any(k.startswith(("sl_draft_", "exit_draft_", "add_draft_")) and v for k, v in st.session_state.items())
-    every = config.FAST_REFRESH_SECONDS if _fast_on(result, market_open) and not drafting else None
+    import live_feed
+    # Live price stream up: prices cost no Groww call, so the cards can check every second
+    every = ((1 if live_feed.alive() else config.FAST_REFRESH_SECONDS)
+             if _fast_on(result, market_open) and not drafting else None)
 
     @st.fragment(run_every=every)
     def _live():
@@ -676,7 +679,9 @@ def _positions_now(result, market_open, live):
             p["add"] = positions_mod.add_lot_suggestion(p, result, lot, result.get("balance"), now_hm) if market_open else None
     title = "Your open positions"
     if live:
-        title += f' <span class="live-tag">● live · {st.session_state.get(f"live_at_{symbol}", "")}</span>'
+        import live_feed
+        title += (f' <span class="live-tag">● live · {st.session_state.get(f"live_at_{symbol}", "")}'
+                  + (" · streaming" if live_feed.alive() else "") + "</span>")
     st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
     details = {}
     for p, card in ui.positions_cards(symbol, positions, as_list=True, exit_room=longs, details_out=details):

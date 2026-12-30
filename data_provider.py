@@ -1130,10 +1130,26 @@ class GrowwDataProvider(BaseDataProvider):
         ) or {}
         return _clean_candles(_groww_candles_to_df(r.get("candles") or []))
 
+    def _feed_on(self):
+        """Start Groww's live price stream (in the background) while a market is open; True when it's up."""
+        import live_feed
+        t = now_ist()
+        if self.client is not None and t.weekday() < 5 and (9, 0) <= (t.hour, t.minute) < (23, 30):
+            live_feed.start(self.client)
+        return live_feed.alive()
+
     def ltps(self, segment, exchange, trading_symbols):
-        """{trading_symbol: last price} for any segment, 50 per call."""
+        """{trading_symbol: last price} for any segment: from the live stream where it has them, else read (50 per call)."""
         out = {}
         syms = list(trading_symbols)
+        if syms and self._feed_on():
+            import live_feed
+            live_feed.want(exchange, segment, syms)
+            for s_ in syms:
+                v = live_feed.price(exchange, segment, s_)
+                if v:
+                    out[s_] = v
+            syms = [s_ for s_ in syms if s_ not in out]
         for i in range(0, len(syms), 50):
             part = syms[i:i + 50]
             r = self._call("get_ltp", segment=self._const(f"SEGMENT_{segment}", segment),
@@ -1257,8 +1273,25 @@ class GrowwDataProvider(BaseDataProvider):
     # ---- live prices (fast loop) ----
 
     def get_live_prices(self, option_symbols, index_keys):
-        """Last prices of option contracts and indices, up to 50 per call (Groww live-data limit 10/s)."""
+        """Last prices of option contracts and indices: from the live stream where it has them, else read
+        (up to 50 per call, Groww live-data limit 10/s)."""
         out = {"options": {}, "index": {}}
+        if self._feed_on():
+            import live_feed
+            for s in option_symbols or []:
+                ex = _exchange(s)
+                live_feed.want(ex, "FNO", [s])
+                v = live_feed.price(ex, "FNO", s)
+                if v:
+                    out["options"][s] = v
+            for k in index_keys or []:
+                n = config.SYMBOLS[k]["trading_symbol"]
+                live_feed.want("NSE", "CASH", [n], kind="index")
+                v = live_feed.price("NSE", "CASH", n, kind="index")
+                if v:
+                    out["index"][k] = v
+            option_symbols = [s for s in option_symbols or [] if s not in out["options"]]
+            index_keys = [k for k in index_keys or [] if k not in out["index"]]
         if option_symbols:
             try:
                 r = self._call("get_ltp", segment=self._const("SEGMENT_FNO", "FNO"),
