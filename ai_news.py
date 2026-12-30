@@ -64,7 +64,7 @@ SYSTEM = """You read market headlines for an Indian intraday trader and label ea
 Universe ({kind}): {universe}
 
 For every headline, return one JSON object per line (JSON Lines, nothing else):
-{{"i": <number>, "about": [<symbols from the universe it is really about>], "dir": "up"|"down"|"none", "reason": true|false, "strength": 0-3, "priced_in": true|false, "why": "<max 12 words>"}}
+{{"i": <number>, "about": [<symbols from the universe it is really about>], "dir": "up"|"down"|"none", "reason": true|false, "strength": 0-3, "priced_in": true|false, "scope": "company"|"sector"|"market", "why": "<max 12 words>"}}
 
 Rules:
 - "about": symbols from the universe above that the headline names or is clearly about (a roundup that lists price moves is about the companies it names; mark it reason=false). Leave out companies that only share a word with the headline. [] if none.
@@ -72,6 +72,11 @@ Rules:
 - "reason": true only if the headline gives a cause (results, guidance, orders, approvals or regulator action, rating or target changes, deals, stake sales, management changes, supply or demand news, policy). false if it only reports that the price moved ("shares fall 2%", "top gainers", "stocks to watch").
 - "strength": 0 none, 1 small, 2 clear, 3 big (e.g. a large order vs company size, a regulator ban, a major war event).
 - "priced_in": true if it is old news or the move it describes has already happened.
+- "scope": "company" if it is about these companies' own news (their results, orders, deals, ratings, a
+  regulator acting on them, their own share move). "sector" if it is about a whole industry or group
+  (banks, PSU banks, IT, pharma, metals, autos) and only names companies as examples of the group.
+  "market" if it is about the whole market (Sensex / Nifty moves, overall FII flows, the rupee, "why is the
+  market down today"). For commodities use "company" for news about that commodity itself.
 Be strict: when unsure, use "none" and strength 0."""
 
 
@@ -96,6 +101,7 @@ def _ask(items, kind, universe):
                 "reason": bool(d.get("reason")),
                 "strength": max(0, min(3, int(d.get("strength") or 0))),
                 "priced_in": bool(d.get("priced_in")),
+                "scope": d.get("scope") if d.get("scope") in ("company", "sector", "market") else "company",
                 "why": str(d.get("why") or "")[:100],
             }
     return out
@@ -146,7 +152,10 @@ def labels(heads, kind, universe):
         have = _load()
         out = {h["title"]: have[_key(h["title"])] for h in heads if _key(h["title"]) in have
                and not have[_key(h["title"])].get("unread")}
-        todo = [(h["title"], h.get("ts")) for h in heads if _key(h["title"]) not in have]
+        # stock headlines read before "scope" existed are read again (in the background; the old reading is
+        # used meanwhile)
+        todo = [(h["title"], h.get("ts")) for h in heads if _key(h["title"]) not in have
+                or (kind.startswith("NSE") and "scope" not in have[_key(h["title"])] and not have[_key(h["title"])].get("unread"))]
         retry_ok = time.time() - _STATE["last_call"] > (300 if _STATE["error"] else 20)
         if todo and not _STATE["busy"] and retry_ok:
             _STATE["busy"] = True
