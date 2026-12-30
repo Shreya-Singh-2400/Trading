@@ -144,6 +144,10 @@ def commodity(provider, key, now):
             if lab:      # the AI's reading of direction / reason, even when it names no commodity
                 h = dict(h, tone={"up": 1, "down": -1}.get(lab["dir"], 0), kind="cause" if lab["reason"] else "report", ai=lab)
             read.append(h)
+        # Same rule as stocks: once the AI has read the headlines, a keyword-only "reason" on one it
+        # hasn't read yet doesn't count as a reason
+        if any(h.get("ai") for h in read):
+            read = [h if h.get("ai") or h.get("kind") != "cause" else dict(h, kind="report") for h in read]
         heads = read
     except Exception:
         pass
