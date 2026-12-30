@@ -577,7 +577,7 @@ def commodities_page(provider, now, bell=None):
 def stocks_page(provider, now, bell=None):
     st.markdown(CSS, unsafe_allow_html=True)
     ask.dialog(provider)
-    open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+    open_ = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 45)   # stock F&O to 15:45
     st.markdown('<p class="sec-note">NSE F&amp;O stocks, intraday. A trade is suggested only when a headline about the '
                 "company (or its NSE filing) from the last 24 h (after a weekend or holiday: since the last trading day) and "
                 "today's chart point the same way. News about a whole sector or the whole market (\"banks lead losses\", "
@@ -674,7 +674,7 @@ def prefetch(provider):
     from data_provider import now_ist
     now = now_ist()
     mcx = markets.mcx_open(now)
-    nse = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+    nse = now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 45)
     for key in markets.COMMODITIES:
         _bg(f"cmd_{key}", lambda key=key: markets.commodity(provider, key, now_ist()), max_age=55 if mcx else 900)
     _bg("stocks", lambda: markets.stocks(provider, now_ist()), max_age=55 if nse else 900)

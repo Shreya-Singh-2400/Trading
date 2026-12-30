@@ -86,6 +86,9 @@ GROWW_MAX_DAYS_PER_REQUEST = {
 # NSE cash session (IST)
 MARKET_OPEN = "09:15"
 MARKET_CLOSE = "15:30"
+# F&O trades until 15:45 since 7 Dec 2026 (index contracts expiring that day: 15:30); the cash market's
+# continuous session still ends 15:30 (closing auction to 15:40), so candles and the index use MARKET_CLOSE
+FNO_CLOSE = os.getenv("FNO_CLOSE", "15:45")
 
 # Legacy settings used by main_flow / data_provider.get_candles default
 CANDLE_INTERVAL_MINUTES = 5

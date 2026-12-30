@@ -430,7 +430,7 @@ def fetch(force=False):
     snap_key = f"snap_{symbol}"
     messages = alerts.changes(symbol, st.session_state.get(snap_key), alerts.snapshot(result),
                               positions=not _fast_on(result, provider.uses_real_clock and result["asof"].weekday() < 5
-                                                     and config.MARKET_OPEN <= f"{result['asof']:%H:%M}" < config.MARKET_CLOSE))
+                                                     and config.MARKET_OPEN <= f"{result['asof']:%H:%M}" < config.FNO_CLOSE))
     st.session_state[snap_key] = alerts.snapshot(result)
     pnl_now = result.get("fno_pnl") or {}
     if messages and isinstance(pnl_now.get("total"), (int, float)) and pnl_now["total"] <= -config.DAILY_LOSS_LIMIT:
@@ -1183,7 +1183,7 @@ def live_view():
     market_open = (
         provider.uses_real_clock
         and asof.weekday() < 5
-        and config.MARKET_OPEN <= f"{asof:%H:%M}" < config.MARKET_CLOSE
+        and config.MARKET_OPEN <= f"{asof:%H:%M}" < config.FNO_CLOSE   # options trade to 15:45
     )
     line = ui.asof_line(asof, result.get("last_candle"), result.get("chart_last"), result.get("chart_interval"), market_open)
     cut = line.index("</p>") + 4

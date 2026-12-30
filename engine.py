@@ -597,7 +597,7 @@ def lead_context(provider, symbol_key, chain, daily, last_5m, stats, timeframes,
             ctx["premium_error"] = ("Groww didn't send the CALL and PUT premium candles just now"
                                     + (" (connection)" if err and any(w in err.lower() for w in ("connection", "timed out", "retries")) else "")
                                     + ". Trying again at the next refresh.")
-    elif pd.Timestamp(asof).weekday() < 5 and (9, 15) <= (pd.Timestamp(asof).hour, pd.Timestamp(asof).minute) < (15, 30):
+    elif pd.Timestamp(asof).weekday() < 5 and (9, 15) <= (pd.Timestamp(asof).hour, pd.Timestamp(asof).minute) < (15, 45):
         ctx["premium_error"] = "The option chain couldn't be read just now, so the CALL and PUT charts are missing. Trying again at the next refresh."
     return ctx
 
