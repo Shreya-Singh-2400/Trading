@@ -1305,6 +1305,11 @@ def live_view():
     # 3. The three charts, full width under the columns
     st.html(ui.col_head("candlestick_chart", "Charts", "NIFTY spot (5-min) with CALL and PUT premiums (1-min)"
                         if symbol == "NIFTY" else "BANKNIFTY spot (5-min) with CALL and PUT premiums (1-min)"))
+    pc = result.get("premium_charts") or {}
+    if result.get("premium_error"):
+        st.markdown(f'<p class="prem-note" style="color:var(--wait);font-size:.86rem;margin:.2rem 0 .4rem">{ui.escape(result["premium_error"])}'
+                    + (f' Showing the CALL and PUT charts from {pc["stale_at"]}.' if pc.get("stale_at") else "")
+                    + "</p>", unsafe_allow_html=True)
     if result.get("premium_charts") or result.get("spot_1m") is not None:
         st.markdown(ui.scalper_view(symbol, result.get("premium_charts"), result.get("spot_1m"), result.get("premium"),
                                     result.get("prev_day"), result.get("day_stats"), result.get("triangle"),
