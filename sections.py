@@ -8,6 +8,7 @@ from html import escape
 import streamlit as st
 
 import ask
+import config
 import markets
 import my_positions
 from ui_theme import fmt, html
@@ -542,7 +543,7 @@ def commodities_page(provider, now, bell=None):
     @st.fragment(run_every=5)
     def _head():
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
-        alert_new_trades()
+        alert_new_trades(provider)
         if bell:
             bell()
 
@@ -589,7 +590,7 @@ def stocks_page(provider, now, bell=None):
     @st.fragment(run_every=5)
     def _head():
         _refresh_row(["stocks"], "stk")
-        alert_new_trades()
+        alert_new_trades(provider)
         if bell:
             bell()
 
@@ -766,6 +767,8 @@ def _my_positions(provider, kind, fast=False):
                    f"trigger ₹{p['be_trig']:,.2f}, while the price is above it.")
         be_seen[k] = on
     st.markdown('<div class="sec-h">Your positions</div>', unsafe_allow_html=True)
+    st.markdown(__import__("ui_theme").LOSS_LIMIT_CSS + __import__("ui_theme").loss_limit_banner(
+        day_pnl(provider), config.DAILY_LOSS_LIMIT), unsafe_allow_html=True)
     portfolio_box(provider)
     import stop_review
     st.markdown(f'<p class="sec-note" style="margin:0 0 .5rem">{escape(stop_review.line())}</p>', unsafe_allow_html=True)
@@ -878,7 +881,21 @@ def _current_trades():
     return out
 
 
-def alert_new_trades():
+def day_pnl(provider=None):
+    """Today's F&O P&L (Groww's Overall P&L) from the last positions read, or None."""
+    try:
+        prov = provider or st.session_state.get("_provider_ref")
+        return prov.fno_pnl_today() if prov is not None else None
+    except Exception:
+        return None
+
+
+def limit_hit(provider=None):
+    p = day_pnl(provider)
+    return bool(p and isinstance(p.get("total"), (int, float)) and p["total"] <= -config.DAILY_LOSS_LIMIT)
+
+
+def alert_new_trades(provider=None):
     """Alert once for each new Commodities / Stocks trade (call it on every page refresh)."""
     import time as _t
     day = _t.strftime("%Y-%m-%d")
@@ -898,8 +915,14 @@ def alert_new_trades():
             what = "Commodities" if part == "cmd" else "Stocks"
             _alert(f"{what}: {len(mine)} trade{'s' if len(mine) > 1 else ''} now. " + " ".join(mine[:2])
                    + (" …" if len(mine) > 2 else ""))
+    hit = limit_hit(provider)
+    if hit and not seen.get("limit_told"):
+        seen["limit_told"] = True
+        _alert(f"Daily loss limit reached (₹{config.DAILY_LOSS_LIMIT:,.0f}): stop for today. New-trade alerts are "
+               "paused; manage what's open.", urgent=True)
     for k, msg in now.items():
         part = k.split("|")[0]
         if part in seen["primed"] and k not in seen["keys"]:
             seen["keys"].add(k)
-            _alert("New: " + msg, urgent=True)
+            if not hit:
+                _alert("New: " + msg, urgent=True)

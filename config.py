@@ -171,6 +171,7 @@ TRADE_BUDGET = {
     "BANKNIFTY": float(os.getenv("BANKNIFTY_BUDGET", "10000") or 10000),
 }
 STOCK_BUDGET = float(os.getenv("STOCK_BUDGET", "5000") or 5000)   # per-lot spend for stock options
+DAILY_LOSS_LIMIT = float(os.getenv("DAILY_LOSS_LIMIT", "5000") or 5000)   # "Stop for today" once the day's F&O P&L is this far down
 BROKERAGE_PER_ORDER = float(os.getenv("BROKERAGE_PER_ORDER", "20") or 20)   # Groww F&O: Rs 20 per order
 LIMIT_BUFFER_PCT = 1.0        # limit price this % above the last price when no ask is quoted
 CHEAPEST_DELTA = 0.20         # cheaper strikes below this |delta| are shown only as a marked "long shot"
