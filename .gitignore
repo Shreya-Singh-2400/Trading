@@ -39,3 +39,8 @@ breadth_log/
 history/
 rules_log.csv
 retrain_last.log
+
+# laptop shutdown helpers (written on the laptop)
+daily_shutdown.ps1
+.shutdown_skip
+.shutdown_daily_v*

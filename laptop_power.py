@@ -55,15 +55,28 @@ def schedule(at: datetime, now: datetime):
     return True, f"Laptop will shut down at {at:%H:%M}."
 
 
-def cancel():
+def skipped_today(now: datetime):
+    try:
+        return SKIP_FILE.read_text().strip() == f"{now:%Y-%m-%d}"
+    except OSError:
+        return False
+
+
+def cancel(now: datetime = None):
+    """Stop a countdown that's running, and skip today's daily shutdown if it's still ahead."""
     if not supported():
         return False, "Shutdown only works on the Windows laptop running the dashboard."
+    now = now or datetime.now()
     result = _run(["shutdown", "/a"])
     STATE_FILE.unlink(missing_ok=True)
+    if daily_time() and now.weekday() < 5:
+        # Before 16:00 there's no countdown to abort yet: the Windows task would start a fresh one at 16:00.
+        # This file tells the task to skip today.
+        SKIP_FILE.write_text(f"{now:%Y-%m-%d}")
     if result.returncode != 0 and "1116" not in (result.stderr + result.stdout):
         # 1116 = no shutdown was in progress; that's fine
         return False, (result.stderr or result.stdout).strip()
-    return True, "Shutdown cancelled."
+    return True, ("Shutdown cancelled, including today's daily one." if daily_time() else "Shutdown cancelled.")
 
 
 # ============================================================
@@ -88,9 +101,21 @@ WATCH_PS = ("$s='{msg}'; shutdown.exe /s /t 120 /c $s; $last=Get-Date; $end=$las
             "if(($n-$last).TotalSeconds -gt 30){{ shutdown.exe /a; break }}; $last=$n }}")
 
 
+SKIP_FILE = Path(__file__).with_name(".shutdown_skip")       # holds a date: no daily shutdown that day
+SCRIPT_FILE = Path(__file__).with_name("daily_shutdown.ps1")   # what the Windows task runs
+
+
 def _daily_action():
+    """The task runs a small script next to the app: it first checks whether today's shutdown was cancelled
+    (Cancel shutdown before 16:00 writes today's date to .shutdown_skip), then starts the 2-minute countdown."""
     ps = WATCH_PS.format(msg="Trading dashboard: daily shutdown in 2 minutes. Run shutdown /a to cancel.")
-    return f'powershell.exe -NoProfile -WindowStyle Hidden -Command "{ps}"'
+    skip = (f"$f='{SKIP_FILE}'; if((Test-Path $f) -and ((Get-Content $f -Raw).Trim() -eq (Get-Date -Format 'yyyy-MM-dd')))"
+            "{ exit }")
+    try:
+        SCRIPT_FILE.write_text(skip + "\r\n" + ps + "\r\n", encoding="utf-8")
+    except OSError:
+        pass
+    return f'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{SCRIPT_FILE}"'
 
 
 def refresh_daily_task():
@@ -98,8 +123,10 @@ def refresh_daily_task():
     hhmm = daily_time()
     if not hhmm or not supported():
         return
-    marker = DAILY_FILE.with_name(".shutdown_daily_v2")
+    marker = DAILY_FILE.with_name(".shutdown_daily_v3")   # v3: runs daily_shutdown.ps1, which honours a skip
     if marker.exists():
+        if not SCRIPT_FILE.exists():
+            _daily_action()          # the script the task runs went missing: write it again
         return
     ok, _ = daily_on(hhmm)
     if ok:
@@ -145,4 +172,6 @@ def next_daily(now: datetime):
         return None
     h, m = (int(x) for x in hhmm.split(":"))
     at = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    if skipped_today(now):
+        return None
     return at if at > now - timedelta(minutes=2) else None

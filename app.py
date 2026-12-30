@@ -1561,7 +1561,7 @@ with st.sidebar:
             ok, msg = laptop_power.schedule(now + timedelta(minutes=5), now)
             (st.success if ok else st.error)(msg)
         if st.button("Cancel shutdown", width="stretch", disabled=not (scheduled or laptop_power.next_daily(now))):
-            ok, msg = laptop_power.cancel()
+            ok, msg = laptop_power.cancel(now)
             (st.success if ok else st.error)(msg)
 
         if daily:
@@ -1576,8 +1576,10 @@ with st.sidebar:
             (st.success if ok else st.error)(msg)
             if ok:
                 st.rerun()
+        if daily and laptop_power.skipped_today(now):
+            st.caption("Today's daily shutdown is cancelled; it runs again next weekday.")
         st.caption("Sound alert 5 minutes before (keep the dashboard open); Windows also warns on the laptop. "
-                   "Cancel shutdown stops today's only; Stop daily shutdown ends the routine.")
+                   "Cancel shutdown skips today's (before or during the countdown); Stop daily shutdown ends the routine.")
 
 
 st.markdown(
