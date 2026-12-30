@@ -76,8 +76,15 @@ CSS = """
   border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .sec-h { font-weight: 800; font-size: 1.15rem; margin: .4rem 0 .6rem; }
 .sec-empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 1rem; }
-[class*="st-key-ask_"] button{min-height:0;padding:0 .2rem;margin:-.35rem 0 .2rem;font-size:.82rem;opacity:.85}
-[class*="st-key-ask_"] button:hover{opacity:1}
+/* "Ask Claude" sits inside the bottom of its card: the card gets room at the bottom, the button moves up into it */
+[class*="st-key-stk_"]:has([class*="st-key-ask_"]) .stk,
+[class*="st-key-cmd_card_"]:has([class*="st-key-ask_"]) .cmd,
+[class*="st-key-pos_card_"]:has([class*="st-key-ask_"]) .pos { padding-bottom: 2.9rem !important; }
+[class*="st-key-stk_"] [class*="st-key-ask_"], [class*="st-key-cmd_card_"] [class*="st-key-ask_"],
+[class*="st-key-pos_card_"] [class*="st-key-ask_"] { margin-top: -3.6rem; padding-left: 1.2rem; position: relative; z-index: 2; }
+[class*="st-key-ask_"] button{min-height:0;padding:.1rem .6rem;font-size:.84rem;border-radius:999px;
+  border:1px solid color-mix(in srgb, var(--accent) 45%, transparent) !important;opacity:.9}
+[class*="st-key-ask_"] button:hover{opacity:1;background:color-mix(in srgb, var(--accent) 14%, transparent)}
 .checks{display:flex;flex-wrap:wrap;gap:.35rem .45rem;align-items:center;margin:.35rem 0 .55rem}
 .checks .grade{font-weight:800;font-size:.95rem;padding:.18rem .7rem;border-radius:999px;letter-spacing:.01em}
 .checks .g-strong{background:var(--accent,#da70d6);color:#14101c}
@@ -163,10 +170,14 @@ def _plan(x, unit_note="", exit_by="15:15"):
 
 
 def commodity_card(c):
+    return failed_note(c) + _commodity_card(c)
+
+
+def _commodity_card(c):
     if c.get("error"):
         return html(f'<div class="cmd" style="--tone:var(--muted)"><div class="top"><span class="nm">{escape(c["name"])}</span>'
                     f'<span class="ct">{escape(c.get("contract") or "")}</span></div>',
-                    f'<p class="sec-note">{escape(c["error"])}</p></div>')
+                    f'<p class="sec-note">{escape(friendly_error(c["error"]))}</p></div>')
     word, tone = ACTION[c["action"]]
     lv = ""
     if c.get("stop") and c.get("entry"):
@@ -445,9 +456,17 @@ def _bg(key, fn, max_age=55):
     fut = j["futs"].get(key)
     if fut is not None and fut.done():
         try:
-            j["res"][key] = (_t.time(), fut.result())
+            new = fut.result()
         except Exception as exc:
-            j["res"][key] = (_t.time(), {"error": str(exc)[:160]})
+            new = {"error": str(exc)[:160]}
+        prev = (j["res"].get(key) or (0, None))[1]
+        if isinstance(new, dict) and new.get("error") and isinstance(prev, dict) and prev and not prev.get("error"):
+            # a failed refresh: keep showing the last good read, with a note (retried at the next refresh)
+            good_at = prev.get("_good_at") or (j["res"].get(key) or (0,))[0]
+            new = dict(prev, _failed="Couldn't update: " + friendly_error(new["error"]), _good_at=good_at)
+        elif isinstance(new, dict) and not new.get("error"):
+            new = dict(new, _good_at=_t.time())
+        j["res"][key] = (_t.time(), new)
         j["futs"].pop(key, None)
         fut = None
     have = j["res"].get(key)
@@ -455,6 +474,28 @@ def _bg(key, fn, max_age=55):
         j["force"].discard(key)
         j["futs"][key] = j["pool"].submit(fn)
     return have[1] if have else None
+
+
+def friendly_error(msg):
+    """Groww / network failures in plain words."""
+    m = str(msg or "")
+    low = m.lower()
+    if any(w in low for w in ("max retries", "connectionpool", "connection", "timed out", "timeout", "name resolution",
+                              "temporarily", "502", "503", "504", "remote end closed")):
+        return "Groww didn't answer just now (internet or Groww busy). Trying again automatically."
+    if "429" in low or "rate" in low:
+        return "Groww asked us to slow down for a moment. Trying again automatically."
+    return m
+
+
+def failed_note(r):
+    """'Couldn't update at hh:mm …; showing the last good read from hh:mm', or ''."""
+    import time as _t
+    if not isinstance(r, dict) or not r.get("_failed"):
+        return ""
+    at = _t.strftime("%H:%M:%S", _t.localtime(r.get("_good_at") or _t.time()))
+    return (f'<p class="sec-note" style="color:var(--wait)">{escape(r["_failed"])} Showing the last good read '
+            f'from {at}.</p>')
 
 
 FIRST_NOTE = " (the first time also downloads Groww's contract list, about a minute)"
@@ -561,8 +602,10 @@ def stocks_page(provider, now, bell=None):
                         unsafe_allow_html=True)
             return
         if r.get("error"):
-            st.markdown(f'<div class="sec-empty">{escape(r["error"])}</div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="sec-empty">{escape(friendly_error(r["error"]))}</div>', unsafe_allow_html=True)
             return
+        if r.get("_failed"):
+            st.markdown(failed_note(r), unsafe_allow_html=True)
         st.markdown(f'<p class="sec-note">Scanned {r["scanned"]} of {r["listed"]} F&amp;O stocks, {r["news_count"]} '
                     f'news headlines (ET, Moneycontrol, Google News) and {r.get("filings_count", 0)} NSE company filings '
                     f'at {escape(r["asof"])}.'
