@@ -545,10 +545,10 @@ def commodities_page(provider, now, bell=None):
 
     @st.fragment(run_every=5)
     def _head():
+        if bell:
+            bell()       # first, so it never swaps places with the refresh row (no second bell)
         _refresh_row([f"cmd_{k}" for k in markets.COMMODITIES], "cmd")
         alert_new_trades(provider)
-        if bell:
-            bell()
 
     @st.fragment(run_every=POS_EVERY)
     def _pos():
@@ -592,10 +592,10 @@ def stocks_page(provider, now, bell=None):
 
     @st.fragment(run_every=5)
     def _head():
+        if bell:
+            bell()       # first, so it never swaps places with the refresh row (no second bell)
         _refresh_row(["stocks"], "stk")
         alert_new_trades(provider)
-        if bell:
-            bell()
 
     @st.fragment(run_every=POS_EVERY)
     def _pos():
@@ -775,6 +775,11 @@ def _my_positions(provider, kind, fast=False):
     portfolio_box(provider)
     import stop_review
     st.markdown(f'<p class="sec-note" style="margin:0 0 .5rem">{escape(stop_review.line())}</p>', unsafe_allow_html=True)
+    # A card for a position that has just closed can linger from an earlier draw (a re-draw can be cut short by
+    # the next one every 2 s): hide any position card that isn't one of the current positions
+    keep = "".join(f":not(.st-key-pos_card_{kind}_{p['trading_symbol']})" for p in pos)
+    st.markdown(f'<style>[class*="st-key-pos_card_{kind}_"]{keep}{{display:none !important}}</style>',
+                unsafe_allow_html=True)
     cols = st.columns(2, gap="medium")
     for i, p in enumerate(pos):
         v = p.get("verdict") or "HOLD"
@@ -856,7 +861,7 @@ def _my_positions(provider, kind, fast=False):
                 + _groww_stop_line(p)
                 + '<p class="sec-note" style="margin:4px 0 0;font-size:.76rem">Exit or set a stop-loss in the Groww app.</p></div>')
         with cols[i % 2]:
-            with st.container(key=f"pos_card_{kind}_{i}"):
+            with st.container(key=f"pos_card_{kind}_{p['trading_symbol']}"):
                 st.markdown(body, unsafe_allow_html=True)
                 ask.button("position", f"pos_{p['trading_symbol']}", name, p, kind)
 
