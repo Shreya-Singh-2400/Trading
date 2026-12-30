@@ -192,6 +192,8 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
             if action == mine:
                 backed.setdefault(key, _now_hm())
                 lv = rec.get("levels") or {}
+                if isinstance(lv.get("target"), (int, float)):
+                    backed[f"{key}|target"] = float(lv["target"])
                 if isinstance(lv.get("stop"), (int, float)):
                     # the signal's own stop (its latest while it still agrees): the trade's stop if you bought on it
                     backed[f"{key}|stop"] = float(lv["stop"])
@@ -226,6 +228,12 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
                 reasons_watch[:] = [r for r in reasons_watch if "backed this trade" not in r]
                 reasons_exit.insert(0, f"The {nm} signal you bought on hit its stop: {symbol} {spot:,.2f} is "
                                        f"{'below' if bullish else 'above'} {lvl:,.2f}. Exit.")
+        tg = [(names.get(k.split("|")[0], k.split("|")[0]), v) for k, v in _backed(f"{sym}@{avg}").items()
+              if k.endswith("|target") and isinstance(v, (int, float)) and not k.startswith("forecast")]
+        if tg:
+            # the nearest target of the signal(s) you bought on: reached -> book (see _signal_target)
+            nm_t, lvl_t = (min(tg, key=lambda x: x[1]) if bullish else max(tg, key=lambda x: x[1]))
+            item["signal_target"] = {"name": nm_t, "level": lvl_t}
         if leans and reasons_hold:
             # a read giving a buy in your direction outweighs another one only leaning against: hold, note the lean
             reasons_hold += [f"{n[:-1]}, but that's only a lean." for n in leans]
@@ -275,6 +283,7 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         asof = result.get("asof")
         profit_guard.apply(item, result, spot, f"{asof:%H:%M}" if asof is not None else "",
                            lot=config.SYMBOLS.get(symbol, {}).get("lot_size", 1))
+        _signal_target(item, spot, symbol)
 
         if expiry and result.get("asof") is not None and str(expiry)[:10] == f"{result['asof']:%Y-%m-%d}":
             item["notes"].append("Expires today: premium decays fast into the close.")
@@ -282,6 +291,24 @@ def analyse_positions(raw, symbol, result, chains, quote_fn=None):
         out.append(item)
 
     return out
+
+
+def _signal_target(item, spot, symbol):
+    """The signal you bought on reached its target and you're in profit: Book profit (the same as the bell)."""
+    t = item.get("signal_target")
+    if not t or item.get("verdict") == "EXIT" or not isinstance(spot, (int, float)):
+        return
+    bullish = item.get("side") == "CE"
+    if not ((bullish and spot >= t["level"]) or (not bullish and spot <= t["level"])):
+        return
+    if not (isinstance(item.get("ltp"), (int, float)) and item.get("avg_price") and item["ltp"] > item["avg_price"]):
+        return
+    why = f"the {t['name']} signal you bought on reached its target"
+    item["verdict"] = "BOOK_PROFIT"
+    item["notes"] = [f"The {t['name']} signal you bought on reached its target: {symbol} {spot:,.2f} is "
+                     f"{'above' if bullish else 'below'} {t['level']:,.2f}. Book the profit."] + \
+                    [n for n in item.get("notes") or [] if not n.startswith("Hold all")]
+    profit_guard.exit_plan(item, config.SYMBOLS.get(symbol, {}).get("lot_size", 1), 100, why)
 
 
 MOSTLY_LOST = 0.15   # premium at or below 15% of the buy price
@@ -300,6 +327,7 @@ def _recheck(p, result, spot, symbol, now_label):
         q.pop(k, None)
     q["verdict"], q["notes"] = base["verdict"], list(base["notes"])
     profit_guard.apply(q, result, spot, now_label, lot=config.SYMBOLS.get(symbol, {}).get("lot_size", 1))
+    _signal_target(q, spot, symbol)
     snap = lambda x: {k: x.get(k) for k in ("verdict", "notes") + _EXIT_KEYS}
     st = _SHOWN.get(p["trading_symbol"])
     if st is None:
