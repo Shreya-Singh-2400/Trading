@@ -266,19 +266,28 @@ def _groww_stop_line(p):
 
 
 def _breakeven_line(p):
-    """Bought and in profit, with room above your price: set (or raise) the Groww stop to lock a no-loss trade."""
+    """Bought and in profit: the Groww stop that locks a no-loss trade, placed a normal swing back so an ordinary
+    dip doesn't knock it out; or, while that isn't possible yet, how far the price still has to go."""
+    import my_positions as mp
+    q = abs(int(p["quantity"]))
+    w = p.get("be_wait")
     t = p.get("be_trig")
+    if not t and w and p.get("pnl", 0) > 0:
+        return (f'<p class="sec-note" style="margin:6px 0 0"><b style="color:var(--wait)">Not yet locked:</b> a no-loss '
+                f'stop (₹{w["be"]:,.2f}, your price + charges) would sit inside normal swings and get knocked out by an '
+                f'ordinary dip. It becomes worth placing once the price is above about ₹{w["at"]:,.2f}. Until then keep '
+                f'the stop below.</p>')
     if not t:
         return ""
-    q = abs(int(p["quantity"]))
     lim = _tick(t - 0.05)
-    keep = (lim - p["avg"]) * q
+    keep = (lim - p["avg"]) * q - mp.charges(p["avg"], q, lim)
     g = (p.get("groww_stop") or {}).get("stop")
     act = (f"Raise your Groww stop-loss from ₹{g:,.2f} to" if g else "Set a Groww stop-loss:")
+    room = f" ({escape(p['be_note'])})" if p.get("be_note") else ""
     return (f'<p class="sec-note" style="margin:6px 0 0"><b style="color:var(--call)">Lock it at no loss:</b> '
-            f'it\'s up {p.get("pnl_pct", 0):.0f}%. {act} <b>Sell SL, trigger ₹{t:,.2f}, limit ₹{lim:,.2f}</b>, qty {q:,}. '
-            f'If it\'s hit you keep about {"+" if keep >= 0 else "−"}₹{abs(keep):,.0f} before charges (the trigger sits a '
-            f'little above your ₹{p["avg"]:,.2f} to cover them). Possible only while the price stays above ₹{t:,.2f}.</p>')
+            f'it\'s up {p.get("pnl_pct", 0):.0f}%. {act} <b>Sell SL, trigger ₹{t:,.2f}, limit ₹{lim:,.2f}</b>, qty {q:,}{room}. '
+            f'If it\'s hit you keep about {"+" if keep >= 0 else "−"}₹{abs(keep):,.0f} after Groww\'s charges. '
+            f'Raise it as the price climbs.</p>')
 
 
 def _tick(v):
