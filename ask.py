@@ -37,6 +37,12 @@ How to answer (this is how she likes it):
   (Groww refuses it otherwise). In profit: suggest locking a no-loss or part-profit stop. Mention that a
   normal SL order lasts only the day and a GTT is needed to protect an overnight position.
 - Give what would change your view (e.g. "a close above ₹2,250").
+- Plain words only: never show the dashboard's internal codes (NO_TRADE, BUY_CALL, BUY_PUT, BOOK_PROFIT,
+  CONSIDER_EXIT, TIGHTEN, HOLD, EXIT, WATCH). Say "No trade", "Buy call", "Buy put", "Book profit",
+  "Consider exiting", "Tighten", "Hold", "Exit", "Caution".
+- She buys options, never futures. For a commodity, talk about the suggested option (its premium x lot = the
+  cost, and the premium at the stop = the loss if hit). If the card has no suggested option (e.g. No trade),
+  say the cost would be one option lot (about premium x lot size) and don't discuss futures margin or exposure.
 - Never invent prices, news or levels not in the data. If she asks about something it doesn't cover, say
   you can't see it from here.
 - Short and scannable: about 200 words at most. Use ₹ and Indian number formatting.
@@ -44,6 +50,17 @@ How to answer (this is how she likes it):
 
 Data:
 """
+
+CODES = {"NO_TRADE": "No trade", "BUY_CALL": "Buy call", "BUY_PUT": "Buy put", "BOOK_PROFIT": "Book profit",
+         "CONSIDER_EXIT": "Consider exiting", "TIGHTEN": "Tighten", "WATCH": "Caution"}
+
+
+def _plain(text):
+    """Any internal code that slips into an answer, in plain words."""
+    for k, v in CODES.items():
+        text = text.replace(k, v)
+    return text
+
 
 QUICK = {
     "trade": ["Shall I buy?", "Is the news strong enough?", "Where would my stop be?", "Is it too late?"],
@@ -132,12 +149,12 @@ def dialog(provider):
                     st.markdown(q)
                 with st.chat_message("assistant", avatar=":material/insights:"):
                     try:
-                        ans = st.write_stream(llm.safe_markdown(p) for p in
+                        ans = st.write_stream(_plain(llm.safe_markdown(p)) for p in
                                               llm.chat_stream(system, hist[-10:], max_tokens=2000, model=config.ASK_MODEL))
                     except Exception as exc:
                         ans = f"Couldn't reach Claude: {exc}"
                         st.markdown(ans)
-                    ans = (ans if isinstance(ans, str) else "".join(map(str, ans))).replace("\\$", "$")
+                    ans = _plain((ans if isinstance(ans, str) else "".join(map(str, ans))).replace("\\$", "$"))
             hist.append({"role": "assistant", "content": ans})
         with st.container(horizontal=True, gap="small"):
             if hist and st.button("Clear this chat", icon=":material/delete_sweep:", key=f"ask_clear_{a['key']}"):
