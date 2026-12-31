@@ -61,7 +61,23 @@ def premium_at(prem_now, u_now, u_level, strike, expiry, typ, now, r=0.065):
     return round(max(v, 0.05) * 20) / 20     # whole 5-paise ticks
 
 
-BE_CHARGES = {"opt": 0.02, "other": 0.002}   # trigger this far above your price covers brokerage and taxes
+BE_CHARGES = {"opt": 0.02, "other": 0.002}   # (older % pad; the trigger now uses the rupee charges below)
+ORDER_FEE = 20 * 1.18      # Groww brokerage per executed F&O order, with 18% GST
+TAX_RATE = 0.0015          # STT on the sell + exchange, SEBI and stamp charges, roughly, of the turnover
+
+
+def charges(avg, qty, sell=None):
+    """Rupees of charges for buying qty at avg and selling at sell (≈ avg): two orders plus taxes."""
+    sell = sell or avg
+    return 2 * ORDER_FEE + TAX_RATE * (avg + sell) * abs(qty)
+
+
+def _tick_up(v):
+    return math.ceil(round(v * 20, 6)) / 20
+
+
+def _tick_down(v):
+    return math.floor(round(v * 20, 6)) / 20
 
 
 def breakeven_trigger(it, p_now, groww_stop=None):
@@ -73,8 +89,8 @@ def breakeven_trigger(it, p_now, groww_stop=None):
         return None
     if groww_stop and (groww_stop.get("stop") or 0) >= avg:
         return None
-    pad = BE_CHARGES["opt"] if it.get("type") in ("CE", "PE") else BE_CHARGES["other"]
-    trig = math.ceil(round(avg * (1 + pad) * 20, 6)) / 20
+    # the real charges spread over the quantity: on a ₹450 position they're ~10%, on ₹25,000 well under 1%
+    trig = _tick_up(avg + charges(avg, q) / q)
     trig = max(trig, avg + 0.05)
     return round(trig, 2) if p_now >= trig + 0.10 else None
 
@@ -223,6 +239,7 @@ def read(provider, kind, now):
         p_now = ltp.get(sym)
         u = ulast.get(us) if us else None
         b = bars.get(us) or {}
+        bought = it["quantity"] > 0          # this position's own (the earlier loop's value was the last item's)
         if it["type"] in ("EQ", "FUT") and p_now:
             u = u or p_now
         pos = {**it, "ltp": p_now, "u": u, "u_sym": us, "groww_stop": ext.get(sym),
@@ -235,11 +252,11 @@ def read(provider, kind, now):
             pos.update(verdict="HOLD", why="No live price for the underlying yet.")
             out.append(pos)
             continue
-        key = f"{sym}|{it['avg']:.2f}|{it['quantity']:.0f}"
+        key = f"{sym}|{it['avg']:.2f}"        # not the quantity: booking half keeps the same entry, peak and trail
         ref = refs.get(key)
         if not ref:
             entry = it["avg"] if it["type"] in ("EQ", "FUT") else u
-            ref = refs[key] = {"entry": entry, "peak": u}
+            ref = refs[key] = {"entry": entry, "peak": u, "qty0": it["quantity"]}
             changed = True
         entry, side = ref["entry"], it["side"]
         if side * (u - ref["peak"]) > 0:
@@ -259,8 +276,18 @@ def read(provider, kind, now):
             stop = min(max(hi, entry + room), entry + widest)
         lv = markets.levels(entry, stop, side)
         t1_hit = side * (ref["peak"] - lv["t1"]) >= 0
+        # A normal swing for it now: the stop room, or a third of today's range if that's wider. Stops that
+        # lock a gain sit at least this far back, so an ordinary dip doesn't knock you out before the move
+        swing = max(room, 0.35 * ((max(b.get("high") or u, u)) - min(b.get("low") or u, u)))
+        trail = None
         if t1_hit:
-            stop = entry
+            # after Target 1: the stop trails the best price by a normal swing, never below your entry
+            trail = max(entry, ref["peak"] - swing) if side > 0 else min(entry, ref["peak"] + swing)
+            stop = trail
+        lot = int(float(it.get("lot") or 0))
+        lots = (int(abs(it["quantity"]) // lot) or 1) if lot else None
+        qty0 = abs(ref.get("qty0") or it["quantity"])
+        half_done = abs(it["quantity"]) < qty0
         o = b.get("open")
         rng = hi - lo
         where = (u - lo) / rng if rng > 0 else 0.5
@@ -277,8 +304,14 @@ def read(provider, kind, now):
                               + (", back to your entry after Target 1." if t1_hit else "."))
         elif side * (u - lv["target"]) >= 0:
             v, why = "BOOK_PROFIT", f"{name} reached Target 2 ({lv['target']:,.2f}): exit the rest."
+        elif t1_hit and not half_done and (lots is None or lots >= 2):
+            part = f"{lots // 2} of {lots} lots" if lots else "half your quantity"
+            v, why = "BOOK_PROFIT", (f"Target 1 ({lv['t1']:,.2f}) reached: book half ({part}) and trail the rest: exit it if "
+                                     f"{name} {'falls back to' if side > 0 else 'rises back to'} {trail:,.2f}.")
         elif t1_hit:
-            v, why = "TIGHTEN", f"Target 1 ({lv['t1']:,.2f}) reached: book half and keep the stop at your entry ({entry:,.2f})."
+            v, why = "TIGHTEN", ((f"Half booked; trailing the rest" if half_done else f"Target 1 ({lv['t1']:,.2f}) reached; trailing it")
+                                 + f": exit if {name} {'falls back to' if side > 0 else 'rises back to'} {trail:,.2f} "
+                                 f"(it moves up with the best price, a normal swing behind).")
         elif chart == -side:
             v, why = "CONSIDER_EXIT", (f"The chart turned against you: {name} is {from_open:+.1f}% from today's open, near the "
                                        f"day's {'low' if side > 0 else 'high'}.")
@@ -289,6 +322,23 @@ def read(provider, kind, now):
         if it["type"] in ("CE", "PE") and p_now and it.get("strike") and it.get("expiry"):
             for nm, lvl in (("stop", stop), ("t1", lv["t1"]), ("target", lv["target"]), ("entry", entry)):
                 prem[nm] = premium_at(p_now, u, lvl, float(it["strike"]), it["expiry"], it["type"], now)
+        # "Lock it at no loss" only where a normal dip can't reach it: the stop sits a swing below the price (in the
+        # option, the premium if the underlying slipped back one swing), and only once that's above your price +
+        # charges. Before then the card says how far it still has to go.
+        if pos.get("be_trig") or (p_now and it["avg"] and bought and side * (u - entry) > 0):
+            q_ = abs(it["quantity"])
+            be = max(_tick_up(it["avg"] + charges(it["avg"], q_) / q_), it["avg"] + 0.05) if q_ else None  # no-loss level
+            if it["type"] in ("CE", "PE") and it.get("strike") and it.get("expiry"):
+                back = premium_at(p_now, u, u - side * swing, float(it["strike"]), it["expiry"], it["type"], now)
+            else:
+                back = u - swing if it["quantity"] > 0 else None
+            if be and back:
+                if back >= be and back < p_now - 0.05:
+                    pos["be_trig"] = _tick_down(back)
+                    pos["be_note"] = f"{name} can dip a normal swing ({swing:,.2f}) before it's hit"
+                else:
+                    pos["be_trig"] = None
+                    pos["be_wait"] = {"at": _tick_up(be + (p_now - back)), "be": be}
         # Premium stop, scaled to how far the option is from its strike (25 / 40 / 50%): whichever comes first
         pstop = pstop_pct = dlt = None
         pstop_why = ""
