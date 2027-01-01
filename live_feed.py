@@ -8,6 +8,7 @@ the stream isn't up (no connection, an SDK without GrowwFeed, outside market hou
     live_feed.want("NSE", "FNO", symbols)   # subscribe (new ones only), from the instrument list's exchange_token
     live_feed.price("NSE", "FNO", symbol)   # last price, or None when the stream can't be trusted for it
 """
+import logging
 import threading
 import time
 
@@ -19,7 +20,8 @@ _S = {
     "cache": (0.0, {}, {}),   # (built at, ltp dict, index dict) parsed from the feed
 }
 _LOCK = threading.Lock()
-RETRY_S = 60          # after a failed start, try again this much later
+RETRY_S = 60          # after a failed start (or a dropped stream), try again this much later
+MAX_RESTARTS = 8      # a day; past this, stay on the normal price reads (the stream keeps failing)
 STALE_S = 20          # no message at all for this long while subscribed: treat the stream as down
 INDEX_TOKENS = {"NIFTY": "NIFTY", "BANKNIFTY": "BANKNIFTY", "FINNIFTY": "FINNIFTY", "MIDCPNIFTY": "MIDCPNIFTY"}
 
@@ -28,12 +30,53 @@ def _on_data(meta=None):
     _S["last_msg"] = time.time()
 
 
+class _Quiet(logging.Handler):
+    """The SDK logs every drop ("Disconnected", "Error: nats: unexpected EOF") and, with the old connection
+    details, retries them every couple of seconds, filling the dashboard's window. Keep them out of the window
+    and only note them here; a dropped stream is restarted with a fresh connection (see _check)."""
+    def emit(self, record):
+        msg = record.getMessage()
+        if "Reconnected" in msg:
+            _S["dropped"] = 0.0
+        elif "Disconnected" in msg or "Error" in msg or "closed" in msg.lower():
+            if not _S.get("dropped"):
+                _S["dropped"] = time.time()
+            _S["err"] = "Groww's stream dropped"
+
+
+def _quiet_sdk():
+    for name in ("growwapi.groww.nats_client", "growwapi.groww.feed", "nats", "nats.aio.client"):
+        lg = logging.getLogger(name)
+        if not any(isinstance(h, _Quiet) for h in lg.handlers):
+            lg.addHandler(_Quiet())
+        lg.propagate = False
+        lg.setLevel(logging.INFO)
+
+
+def _check():
+    """A stream that dropped (and didn't come back within STALE_S) or went quiet: mark it down, so prices
+    are read normally, and let start() open a fresh one (new socket token) after RETRY_S."""
+    if not _S["ok"]:
+        return
+    dropped = _S.get("dropped") or 0
+    quiet = _S["subs"] and time.time() - _S["last_msg"] > STALE_S
+    if (dropped and time.time() - dropped > STALE_S) or quiet:
+        with _LOCK:
+            _S.update(ok=False, feed=None, subs=set(), dropped=0.0, tried=time.time(),
+                      err=_S.get("err") or "Groww's stream went quiet")
+
+
 def start(client):
     """Open the stream in the background (no-op if it's up or a recent attempt failed)."""
+    _check()
     if client is None or _S["ok"] or time.time() - _S["tried"] < RETRY_S:
         return
+    if _S.get("starts", 0) >= MAX_RESTARTS:
+        return
     _S["tried"] = time.time()
+    _S["starts"] = _S.get("starts", 0) + 1
     _S["client"] = client
+    _quiet_sdk()
 
     def run():
         try:
@@ -55,8 +98,11 @@ def status():
 
 
 def alive():
+    _check()
     if not _S["ok"] or _S["feed"] is None:
         return False
+    if _S.get("dropped"):
+        return False          # dropped: read prices normally until it's back (or restarted)
     if _S["subs"] and time.time() - _S["last_msg"] > STALE_S:
         return False
     return True
