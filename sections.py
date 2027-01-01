@@ -652,12 +652,32 @@ def stocks_page(provider, now, bell=None):
                         st.markdown(_breakout_card(b), unsafe_allow_html=True)
                         ask.button("trade", f"brk_{b['symbol']}", f"{b['symbol']} breakout", b, "stocks")
             st.markdown('<div class="sec-h">Trades: news and chart agree</div>', unsafe_allow_html=True)
-            if r["trades"]:
-                for t in r["trades"]:
+            # Only what you can actually buy gets a full card: trades whose cheapest usable option costs more
+            # than your Groww balance go in one short list below
+            bal = _bg("balance", provider.get_balance, max_age=60)
+            fits, big = [], []
+            for t in r["trades"]:
+                need = (t.get("contract") or {}).get("cheapest_ok")
+                (big if (isinstance(bal, (int, float)) and need and need > bal) else fits).append(t)
+            if fits:
+                for t in fits:
                     with st.container(key=f"stk_trade_{t['symbol']}"):
                         st.markdown(stock_card(t), unsafe_allow_html=True)
                         ask.button("trade", f"trade_{t['symbol']}", t["symbol"], t, "stocks")
-            else:
+            elif r["trades"]:
+                st.markdown(f'<div class="sec-empty">None you can buy with your balance (₹{bal:,.0f}) right now.</div>',
+                            unsafe_allow_html=True)
+            if big:
+                rows = "".join(
+                    f'<li><b>{escape(t["symbol"])}</b> {"buy call" if t["action"] == "BUY" else "buy put"} · '
+                    f'{escape(t.get("strength") or "")} · cheapest usable option ₹{t["contract"]["cheapest_ok"]:,.0f}</li>'
+                    for t in big)
+                st.markdown(f'<div class="stk too-big" style="--tone:var(--line)"><p class="sec-note" style="margin:0 0 4px">'
+                            f'<b>Too big for your balance (₹{bal:,.0f})</b>: the cheapest option that still follows the stock '
+                            f'costs more than you have. Listed so you know they exist; add funds to trade them.</p>'
+                            f'<ul class="sec-note" style="margin:0;padding-left:1.1rem">{rows}</ul></div>',
+                            unsafe_allow_html=True)
+            if not r["trades"]:
                 st.markdown('<div class="sec-empty">None right now. When a stock in the news also moves that way on the '
                             "chart, it shows here.</div>", unsafe_allow_html=True)
         with right:
@@ -892,7 +912,11 @@ def _current_trades():
             out[f"cmd|{key}|{c['action']}"] = (f"{c['name']}: {word} (news and chart agree), {c['contract']} "
                                                f"at ₹{fmt(c['ltp'])}, stop ₹{fmt(c['stop'])}.")
     r = (j["res"].get("stocks") or (0, None))[1] or {}
+    bal = (j["res"].get("balance") or (0, None))[1]
     for t in r.get("trades") or []:
+        need = (t.get("contract") or {}).get("cheapest_ok")
+        if isinstance(bal, (int, float)) and need and need > bal:
+            continue          # no alert for a trade you can't buy with your balance
         out[f"stk|{t['symbol']}|{t['action']}"] = (("Moving now (was on the early list): " if t.get("was_early") else "")
                                                    + f"{t['symbol']}: {'Buy call / buy' if t['action'] == 'BUY' else 'Buy put / sell'} intraday "
                                                    f"at ₹{fmt(t['ltp'])}, stop ₹{fmt(t['stop'])}, target ₹{fmt(t['target'])}.")
